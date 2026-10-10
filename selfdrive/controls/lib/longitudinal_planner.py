@@ -29,6 +29,7 @@ from exopilot.common.speed_zones import (CRAWL_SPEED_MPS, HIGHWAY_SPEED_MPS, MAX
                                     longitudinal_accel_max, longitudinal_jerk_up)
 from openpilot.selfdrive.controls.lib.tja import TrafficJamAssist
 from exopilot.selfdrive.controls.lib.runtime_policy import limit_accel_in_turns
+from exopilot.selfdrive.controls.lib.driver_activity import monitoring_speed_target
 from exopilot.selfdrive.controls.lib.feature_keys import EOP_KEYS
 from exopilot.selfdrive.controls.lib.longitudinal_params import LongitudinalSettings
 from exopilot.selfdrive.controls.lib.rule_channel import RuleChannelConsumer, apply_accel
@@ -531,7 +532,18 @@ class LongitudinalPlanner:
     # EOP: Adaptive Gap — adjust t_follow and jerk based on lead relative speed
     # Merged from FrogPilot. Only active when enabled via param (default off for safety).
     # Disabled in traffic mode — traffic personality uses its own tight-gap tables.
+    self._adaptive_gap_t_follow = None
+    self._adaptive_gap_jerk_factor = None
     personality = sm['selfdriveState'].personality
+    if self._adaptive_gap_enabled and personality != log.LongitudinalPersonality.traffic:
+      lead_one = sm['radarState'].leadOne
+      if lead_one.status:
+        d_rel = lead_one.dRel
+        v_lead = lead_one.vLead
+        t_follow_base = get_T_FOLLOW(personality)
+        jerk_base = get_jerk_factor(personality)
+        self._adaptive_gap_t_follow, self._adaptive_gap_jerk_factor = adaptive_follow_gap(
+          v_ego, d_rel, v_lead, t_follow_base, jerk_base, STOP_DISTANCE, COMFORT_BRAKE)
 
     # EOP: LHLC - Long Horizon Lateral Controller (500m trajectory from pathd)
     self.lhlc_v_target = None
@@ -556,9 +568,16 @@ class LongitudinalPlanner:
           v_cruise = self._apply_speed_limit(v_cruise, target_speed)
 
     # Apply speed offset to final v_cruise (after all other limits)
-    v_cruise_kph = v_cruise * CV.MS_TO_KPH
-    v_cruise_kph_with_offset = self.driver_prefs.get_speed_with_offset(v_cruise_kph)
-    v_cruise = max(0.0, v_cruise_kph_with_offset * CV.KPH_TO_MS)  # NGP10 a48c4ecc8: never negative
+    if not force_slow_decel:
+      v_cruise_kph = v_cruise * CV.MS_TO_KPH
+      v_cruise_kph_with_offset = self.driver_prefs.get_speed_with_offset(v_cruise_kph)
+      v_cruise = v_cruise_kph_with_offset * CV.KPH_TO_MS
+
+    # Apply adaptive-gap adjusted jerk factor to MPC weights
+    jerk_override = self._adaptive_gap_jerk_factor if self._adaptive_gap_jerk_factor is not None else None
+    self.mpc.set_weights(prev_accel_constraint, personality=sm['selfdriveState'].personality, jerk_factor=jerk_override)
+    self.mpc.set_cur_state(self.v_desired_filter.x, self.a_desired)
+    t_follow_override = self._adaptive_gap_t_follow if self._adaptive_gap_t_follow is not None else None
 
     # EOP: Lane Change Lead Handoff — pure camera adjacent lead tracking
     # If laneChangeStarting, replace radarState.leadOne with the lead in the target lane
@@ -573,21 +592,6 @@ class LongitudinalPlanner:
         v_ego=sm['carState'].vEgo,
         now=time.monotonic(),
       )
-
-    # Adaptive gap reads the lead MPC will actually track, so it runs after the
-    # lane-change handoff (NGP10 a48c4ecc8: handoff ordering before adaptive_follow_gap).
-    self._adaptive_gap_t_follow = None
-    self._adaptive_gap_jerk_factor = None
-    if self._adaptive_gap_enabled and personality != log.LongitudinalPersonality.traffic:
-      lead_one = radar_state_for_mpc.leadOne
-      if lead_one.status:
-        self._adaptive_gap_t_follow, self._adaptive_gap_jerk_factor = adaptive_follow_gap(
-          v_ego, lead_one.dRel, lead_one.vLead, get_T_FOLLOW(personality),
-          get_jerk_factor(personality), STOP_DISTANCE, COMFORT_BRAKE)
-
-    # Apply adaptive-gap adjusted jerk factor to MPC weights
-    self.mpc.set_weights(prev_accel_constraint, personality=personality, jerk_factor=self._adaptive_gap_jerk_factor)
-    self.mpc.set_cur_state(self.v_desired_filter.x, self.a_desired)
 
     # TLSC virtual stop-line lead (CarrotPilot / FrogPilot pattern): when a red/yellow traffic
     # light is active ahead with no closer real lead, feed a stationary stop-line lead into
