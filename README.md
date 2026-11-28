@@ -1,9 +1,9 @@
 <div align="center" style="text-align: center;">
 
-<h1>ExoPilot 01M 🚀</h1>
+<h1>ExoPilot 02M 🚀</h1>
 
 <p>
-  <b>Themed 1024×600 native C++ Qt ADAS for ExoPilot 01M (Rockchip RK3588) — inheriting the full verified NGP10 + EOP10 stack, Drive Mode settings restructure, multi-camera RKNN/Hailo/DX perception, corner/forward radar, and BrownPanda gateway.</b>
+  <b>Wide 1600×600 native C++ Qt ADAS for ExoPilot 02M (Rockchip RK3576) — inheriting the full verified NGP10 + EOP10 + 01M stack, 8-camera RKNN/Hailo/DX perception (with telephoto road camera), corner/forward/Wi-Fi radar, and BrownPanda gateway.</b>
 </p>
 
 <h3>
@@ -23,8 +23,8 @@
 </h3>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Branch](https://img.shields.io/badge/Branch-dev%2F01M-blue)](https://github.com/exo-elec/openpilot/tree/dev/01M)
-[![Latest commit](https://img.shields.io/github/last-commit/exo-elec/openpilot/dev%2F01M?label=Latest%20commit)](https://github.com/exo-elec/openpilot/commits/dev/01M)
+[![Branch](https://img.shields.io/badge/Branch-dev%2F02M-blue)](https://github.com/exo-elec/openpilot/tree/dev/02M)
+[![Latest commit](https://img.shields.io/github/last-commit/exo-elec/openpilot/dev%2F02M?label=Latest%20commit)](https://github.com/exo-elec/openpilot/commits/dev/02M)
 [![Issues](https://img.shields.io/github/issues/exo-elec/openpilot?label=Issues)](https://github.com/exo-elec/openpilot/issues)
 
 </div>
@@ -62,12 +62,12 @@ flowchart LR
 
 ### Platform, Vehicle Integration & Display
 
-| Capability | openpilot v0.10.0 | EDP10 | NGP10 | EOP10 | 01M (this branch) | 02M |
+| Capability | openpilot v0.10.0 | EDP10 | NGP10 | EOP10 | 01M | 02M (this branch) |
 |---|---|---|---|---|---|---|
-| Platform / SoC | comma 3/3X | comma 3/3X | comma 3/3X | Rockchip RK3588 / RK3576 HAL | **RK3588 default (`8 GB` 01M)** | RK3576 default (`8 GB` 02M) |
-| Vehicle interface | `card` + OpenDBC | `card` + vendored OpenDBC (BYD/Chery) | `card` + pinned OpenDBC | `socketd` + Tesla DBC + BrownPanda gateway | **Carried** | Carried |
-| UI backend | Native C++ Qt | DragonPilot C++ Qt | Native C++ Qt (`features_panel`) | Native C++ Qt (`1024×600`, `DISPLAY_SIZE` profile) | **Dark Automotive C++ Qt 5.15 (`1024×600`, Drive Mode + QSS + M1 Alerts/BEV/BT/Onboarding)** | Native C++ Qt 5.15 (`1600×600` wide, 100% shared Qt5 tree) |
-| Driving inference | Tinygrad (QCOM) | Tinygrad (QCOM) | Tinygrad + Phone BigModel | Split RKNN (`driving_vision` + `driving_policy`) + ONNX PC + Flagship Phone BigModel (iOS Apple Silicon & Snapdragon 8-series: S25/S26, POCO F8/F9 Ultra; one-way RKNN fallback) | **Carried** | Carried (RK3576 RKNN) |
+| Platform / SoC | comma 3/3X | comma 3/3X | comma 3/3X | Rockchip RK3588 / RK3576 HAL | RK3588 default (`8 GB` 01M) | **RK3576 default (`8 GB` 02M)** |
+| Vehicle interface | `card` + OpenDBC | `card` + vendored OpenDBC (BYD/Chery) | `card` + pinned OpenDBC | `socketd` + Tesla DBC + BrownPanda gateway | Carried | **Carried** |
+| UI backend | Native C++ Qt | DragonPilot C++ Qt | Native C++ Qt (`features_panel`) | Native C++ Qt (`1024×600`, `DISPLAY_SIZE` profile) | Dark Automotive C++ Qt 5.15 (`1024×600`) | **Wide Dark Automotive C++ Qt 5.15 (`1600×600`, 100% shared Qt5 tree + M1 Alerts/BEV/BT/Onboarding)** |
+| Driving inference | Tinygrad (QCOM) | Tinygrad (QCOM) | Tinygrad + Phone BigModel | Split RKNN (`driving_vision` + `driving_policy`) + ONNX PC + Flagship Phone BigModel (iOS Apple Silicon & Snapdragon 8-series: S25/S26, POCO F8/F9 Ultra; one-way RKNN fallback) | Carried | **Carried (RK3576 RKNN)** |
 | Multi-camera & accel card | Front + Wide | Front + Wide | Front + Wide + exp `monod` | **RKNN YOLO (road/tele/side/rear @ 20 Hz) + Hailo-8 / DX-M1M `segd` drivable** | Carried (7 cam) | Carried (8 cam + tele) |
 | Phone link | — | — | PLP v5 USB/TCP (`plpd` `:5601`) | **Single-owner NavPilot `PilotLinkManager`: PLP v5 USB/TCP (`:5601`) → legacy NCP cable (`:5598`) → BLE GATT (`0x0602` BlindSpot + `radarUnknown`)** | Carried | Carried |
 
@@ -102,11 +102,11 @@ flowchart LR
 
 | | Feature | Behavior |
 |---|---|---|
-| 🧠 | **Shared NGP10 Core (`lineage.py` 129/129)** | Adaptive `DLON`, `DLAT`, `ALCC`, `SAM`, `VTSC`, `MTSC`, `MSLC`/`NSLC`, `TLSC`, `BRSC`, `DDSC`, `RCSC`, `TJA`, `DPP`, and PLP v5 companion handlers flow byte-identical from `dev/NGP10` into `EOP10 → 01M → 02M` |
+| 🧠 | **Shared NGP10 Core (`lineage.py` 128/128)** | Adaptive `DLON`, `DLAT`, `ALCC`, `SAM`, `VTSC`, `MTSC`, `MSLC`/`NSLC`, `TLSC`, `BRSC`, `DDSC`, `RCSC`, `TJA`, and `DPP` flow byte-identical from `dev/NGP10` into `EOP10 → 01M → 02M` |
 | 🚦 | **End-to-End TLSC Red-Light Stopping** | `monod` road YOLO + HSV lamp classifier → `gridd` `stereoObjects` (`trafficLight`) → `LongitudinalPlanner` virtual stop-line MPC (`3.0 m` stop buffer, full standstill hold, immediate green/gas release) |
 | 👁️ | **RKNN Detects, Card Segments** | YOLOv8 runs on on-die RKNN across road/side/rear cameras (20 Hz); optional Hailo-8 or DX-M1M runs TwinLiteNet+ drivable segmentation via `segd` → `gridd` `DrivableFusion` and degrades gracefully if absent |
 | 📡 | **Dual-Layer Vehicle Safety, `SideUnits` & Radar** | `socketd` Tesla-DBC adapter + `SafetyManager` (Layer 1) backed by BrownPanda hardware gateway (Layer 2), paired with forward 77 GHz UART `radar3d`, BLE surround `radar4d`/`radar2d` (`SideUnitsCache`), silent-radar LCA blocking (`"Side Radar Not Reporting"` vs OEM CAN BSM), and NavPilot `radarUnknown` telemetry |
-| 📱 | **NavPilot Companion (`PLP v5` USB + BLE Parity + Flagship Phone Offload)** | Single-owner break-before-make `PilotLinkManager` (`plpd :5601` → NCP `:5598` → BLE) carrying `core`/`device`/`vehicle`/`drive`/`perception`/`locate` (USB strict superset of BLE GATT `plp_gatt`, [`PLP_SERVICE_INVENTORY.md`](exopilot/docs/PLP_SERVICE_INVENTORY.md)) with zero duplicate sends; phone driving-model offload targets **iOS Apple Silicon** and **Android Snapdragon 8-series (`SM8450+`: Samsung Galaxy S25/S26, POCO F8/F9 Ultra)** with one-way fallback to on-board RKNN |
+| 📱 | **NavPilot Companion (`PLP v5` + Flagship Phone Offload)** | Single-owner break-before-make `PilotLinkManager` (`plpd :5601` → NCP `:5598` → BLE) with zero duplicate sends & capability reconciliation; phone driving-model offload targets **iOS Apple Silicon** and **Android Snapdragon 8-series (`SM8450+`: Samsung Galaxy S25/S26, POCO F8/F9 Ultra)** with one-way fallback to on-board RKNN |
 | 🖥️ | **Unified C++ Qt UI & Rockchip HAL** | Native C++ Qt UI compiled via SCons (`1024×600` on `EOP10`/`01M`, `1600×600` on `02M`) with independent `RK3588Hardware` & `RK3576Hardware` adapters, exact NUL-delimited DT detection, and correct A55 (`0–3`) / A76·A72 (`4–7`) core affinity |
 
 ---
@@ -116,15 +116,15 @@ flowchart LR
 Full telemetry & `/scrutinize` bug log: [`exopilot/tests/METADRIVE_VERIFICATION_LOG.md`](exopilot/tests/METADRIVE_VERIFICATION_LOG.md)
 
 Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU EGL + PoCL 5.0 OpenCL + Android 14 AVD):
-- **Build & Gate (`dev/01M`)**: `scons -j8 cereal common selfdrive/ui/ui selfdrive/ui/tests/ui_snapshot` clean; `test_01m_profile_and_ui.py` verified `cpp`/`rk3588`/`(1024, 600)` and offscreen `ui_snapshot` rendering of Device, WiFi, Bluetooth, Driving (with Drive Mode), Safety, Display, plus hidden Advanced panel; `exopilot/tools/lineage.py --parent dev/NGP10` **129/129** match; `./test.sh` **74/74** hardware + lint + shebang passed; `test_boundaries.py` **4/4** passed; `bluetoothd` + PLP companion & `phone_fix`/`crosscheck` unit suites passed.
-- **01M & EOP10 Core MetaDrive 3D (`test_eop10_metadrive_loop.py` — 3/3 PASS + `DlonMode` Drive Mode)**:
-  - **VTSC + DLON + DLAT + `CameraSim` (`v4l2d`)**: R=60 m curve slowdown & straight exit recovery (`8.65 -> 10.38 m/s`), `320/320` on-lane, OpenCL NV12 VisionIPC (`16` frames), plus `01M` `DlonMode` Drive Mode transitions.
+- **Build & Gate (`dev/02M`)**: `scons -j8 cereal common selfdrive/ui/ui selfdrive/ui/tests/ui_snapshot` clean; `test_02m_profile_and_ui.py` verified `cpp`/`rk3576`/`(1600, 600)`, `Jenkinsfile` targeting `rk3576`, and offscreen `ui_snapshot` rendering of Device, WiFi, Bluetooth, Driving (with Drive Mode), Safety, Display at `1600×600`, plus hidden Advanced panel; `exopilot/tools/lineage.py --parent dev/NGP10` **128/128** match; `./test.sh` **74/74** hardware + lint + shebang passed; `test_boundaries.py` **4/4** passed; `phone_fix`/`crosscheck` **29/29** passed.
+- **02M & EOP10 Core MetaDrive 3D (`test_eop10_metadrive_loop.py` — 3/3 PASS + 4-camera/tele, `radar4d` costmap & `DlonMode`)**:
+  - **VTSC + DLON + DLAT + `CameraSim` (`v4l2d` + `tele_camera`)**: R=60 m curve slowdown & straight exit recovery (`8.65 -> 10.38 m/s`), `320/320` on-lane, OpenCL NV12 VisionIPC (`16` frames), plus `02M` 4-camera/telephoto, Wi-Fi `radar4d` costmap & `DlonMode` verification.
   - **TLSC P0 + MSLC/NSLC + BRSC + Live Tesla CAN + `GridD`**: red-light stop (`41.2 m / 60 m`, `0.11 m/s`) + green release; `SpeedPolicy.LOWEST` (`8.99 m/s`); BRSC vertical `-v[0]` roughness + dropout reset; `SimulatedCar` Tesla CAN checksums; `GridD` `leadsV3` `yRel` flip & `DrivableFusion` ego-motion shift.
   - **3D Perception, RSS AEB, BSD, SQSC, RCSC, LHLC, SAM/DDSC, `SideD`, `AdaptD`, `SafetyManager`**: radar-only RSS AEB stops into `HOLD` (`gap=2.11 m`, `-3.48 m/s²`) & cancels on steering override; pixel-to-brake TLSC (`-1.80 m/s²`); `SideD` BEV + `Radar2D` → `RadarZoneMonitor` BSD/LCA; `AdaptD` derating & `SafetyManager` TX block.
 - **ExoPilot HAL / BrownPanda / `SideUnits` MetaDrive 3D (`test_hal_brownpanda_metadrive_loop.py` — 4/4 PASS)**:
   - HAL `SideRearCalibration` → `sensors_tf.yaml` → `hal_geometry()` (`0.0000 m` BEV round-trip error) + HAL BLE `radar_ble`, HAL `Radar3D` UART + `Radar4D` live UDP → `GridD` + `AEB` latched `HOLD`, BrownPanda Tesla CAN `SafetyManager` RX/TX enforcement (`80` allowed / `6` blocked), and `SideUnits` handover + silent-radar LCA blocking + `selfdrived` alert text + `NCPSession` driving→parked→daemon-dead `radarUnknown` loop.
-- **Cross-Repo Big-Model / NavPilot / PLP v5 / JetLink v3 & Live Android 14 APK (`6/6` + `2/2` PASS)**:
-  - Real ONNX Big-Model TCP + `BigModelFacade(ONE_WAY)` unplug fallback, NavPilot Dart NPBM (`12` bit-exact frames), NavPilot Dart PLP v5 (`MTU=16384` → `MTSC`), `jetlink` v3 (`15` frames, `p50=0.78 ms`), live Flutter `PilotLinkManager` BLE ↔ `plpd` break-before-make failover & capability reconciliation (`dupes=0`, `core_only_locate_null=True`), live Flutter `Client` ↔ `plpd` PLP v5 companion services (`device`/`vehicle`/`drive`/`perception`: `eco=17.28 < sport=17.67 m/s`, `telem=4`, `radar_unknown=True`, `dupes=0`, `failover=ble`) with BLE GATT `plp_gatt` parity, and live Android 14 AOT APK ↔ `adb reverse` ↔ MetaDrive 3D (`48 MB` `arm64-v8a` `--release` APK, `navpilot` **239/239 PASS**).
+- **Cross-Repo Big-Model / NavPilot / PLP v5 / JetLink v3 & Live Android 14 APK (`5/5` + `2/2` PASS)**:
+  - Real ONNX Big-Model TCP + `BigModelFacade(ONE_WAY)` unplug fallback, NavPilot Dart NPBM (`12` bit-exact frames), NavPilot Dart PLP v5 (`MTU=16384` → `MTSC`), `jetlink` v3 (`15` frames, `p50=0.78 ms`), live Flutter `PilotLinkManager` BLE ↔ `plpd` break-before-make failover & capability reconciliation (`dupes=0`, `core_only_locate_null=True`), and live Android 14 AOT APK ↔ `adb reverse` ↔ MetaDrive 3D (`48 MB` `arm64-v8a` `--release` APK, `navpilot` **236/236 PASS**).
 
 ---
 
@@ -145,10 +145,10 @@ All three EOP branches share one runtime tree; `common/build_profile.py` selects
 ## 🧰 How to Install
 
 ```bash
-git clone -b dev/01M https://github.com/exo-elec/openpilot.git
+git clone -b dev/02M https://github.com/exo-elec/openpilot.git
 ```
 
-Install the ExoPilot BSP on real RK3588 hardware first (`sudo ~/pilot/exopilot/scripts/install/setup_rk3588.sh && sudo reboot`).
+Install the ExoPilot RK3576 BSP on real 02M hardware first (`sudo ~/pilot/exopilot/scripts/install/setup_rk3576.sh && sudo reboot`).
 
 ---
 
