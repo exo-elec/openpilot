@@ -1,9 +1,9 @@
 #include "selfdrive/ui/qt/widgets/controls.h"
 
+#include "selfdrive/ui/qt/theme.h"
+
 #include <QPainter>
 #include <QStyleOption>
-
-#include "selfdrive/ui/qt/palette.h"
 
 AbstractControl::AbstractControl(const QString &title, const QString &desc, const QString &icon, QWidget *parent) : QFrame(parent) {
   QVBoxLayout *main_layout = new QVBoxLayout(this);
@@ -32,7 +32,7 @@ AbstractControl::AbstractControl(const QString &title, const QString &desc, cons
   // value next to control button
   value = new ElidedLabel();
   value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-  value->setStyleSheet(QString("color: %1").arg(theme::css(theme::TEXT_MUTED)));
+  value->setStyleSheet("color: #aaaaaa");
   value->setMaximumWidth(320);
   hlayout->addWidget(value);
 
@@ -41,7 +41,7 @@ AbstractControl::AbstractControl(const QString &title, const QString &desc, cons
   // description
   description = new QLabel(desc);
   description->setContentsMargins(40, 12, 40, 12);
-  description->setStyleSheet(QString("font-size: 22px; color: %1").arg(theme::css(theme::TEXT_SECONDARY)));
+  description->setStyleSheet("font-size: 22px; color: grey");
   description->setWordWrap(true);
   description->setVisible(false);
   main_layout->addWidget(description);
@@ -69,8 +69,8 @@ void AbstractControl::hideEvent(QHideEvent *e) {
 
 ButtonControl::ButtonControl(const QString &title, const QString &text, const QString &desc, QWidget *parent) : AbstractControl(title, desc, "", parent) {
   btn.setText(text);
-  btn.setStyleSheet(theme::buttonStyle(12, 26));
-  btn.setFixedSize(200, 52);
+  btn.setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
+  btn.setMinimumWidth(160);  // short labels line up; longer ones grow
   QObject::connect(&btn, &QPushButton::clicked, this, &ButtonControl::clicked);
   hlayout->addWidget(&btn);
 }
