@@ -16,6 +16,7 @@ from enum import Enum
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.object_drivable_area_filter import ObjectDrivableAreaFilter
 from openpilot.selfdrive.controls.radar_corner_geometry import corner_id_from_track_id, is_corner_track_id
+from openpilot.selfdrive.controls.lib.side_units import Side, SideHealth, SideUnits
 
 # ISO 17387 (Lane change decision aid systems) sets the closing-vehicle-warning
 # criterion at these TTC values, selected by subject-vehicle speed. Recorded
@@ -217,6 +218,13 @@ class RadarZoneMonitor:
         self.lca_blocked_left  = False
         self.lca_blocked_right = False
 
+        # Side units (side camera + front/rear radar): which radars are installed and whether a side's coverage is
+        # known. Set by controlsd each frame; the default (nothing installed) changes no behaviour.
+        self.side_units = SideUnits()
+        self.side_health: dict[Side, SideHealth] = {Side.LEFT: SideHealth.ABSENT, Side.RIGHT: SideHealth.ABSENT}
+        self.side_unknown_left = False
+        self.side_unknown_right = False
+
         # Camera caches used for object-level association and camera-only
         # degradation when a corner radar is unavailable.
         self._side_dets: list[dict] = []
@@ -230,7 +238,19 @@ class RadarZoneMonitor:
 
         self._n_updates = 0
         self.last_fused_objects: list[dict] = []
-        self._motion_tracks: dict[tuple[str, int], tuple[float, float, float, float, float, int]] = {}
+        # key -> (dRel, yRel, t, vx, vy, samples, corner of the radar that reported it; None for non-corner tracks)
+        self._motion_tracks: dict[tuple[str, int], tuple[float, float, float, float, float, int, int | None]] = {}
+
+    def set_side_units(self, units: SideUnits, health: dict[Side, SideHealth]) -> None:
+        """Install the side-unit view (radars installed per side, coverage health) for the next update()."""
+        for side, state in health.items():
+            before = self.side_health.get(side, SideHealth.ABSENT)
+            if state != before and SideHealth.UNKNOWN in (state, before):
+                # Blocking a lane change with no visible reason is hard to diagnose: say it once per change.
+                cloudlog.warning("side unit %s radar coverage %s -> %s%s", side.name, before.name, state.name,
+                                 " (lane change toward it is blocked)" if state == SideHealth.UNKNOWN else "")
+        self.side_units = units
+        self.side_health = dict(health)
 
     # ------------------------------------------------------------------
     # Camera fallback input (populated by controlsd before update())
@@ -338,6 +358,12 @@ class RadarZoneMonitor:
           self._rear_seen  = t
 
         self.lca_blocked_left, self.lca_blocked_right = self._compute_lca_blocked(all_objs)
+        # An installed radar that is not reporting makes that side UNKNOWN, and unknown is never clear: block the lane
+        # change toward it. A side with no radar installed (ABSENT) is not affected.
+        self.side_unknown_left = self.side_health.get(Side.LEFT) == SideHealth.UNKNOWN
+        self.side_unknown_right = self.side_health.get(Side.RIGHT) == SideHealth.UNKNOWN
+        self.lca_blocked_left = self.lca_blocked_left or self.side_unknown_left
+        self.lca_blocked_right = self.lca_blocked_right or self.side_unknown_right
         # Canonical forward FCW is owned by radard/longitudinalPlan using the
         # built-in forward 77 GHz radar (with the existing model warning path).
         # Short-range corner tracks must not create a duplicate forward FCW.
@@ -424,20 +450,33 @@ class RadarZoneMonitor:
     def _update_track_motion(self, objects: list[dict], t: float) -> None:
         """Estimate vehicle-frame XY velocity from stable radar/camera tracks."""
         live_keys: set[tuple[str, int]] = set()
+        frame_motion: dict[tuple[str, int], tuple[float, float, int]] = {}
         for obj in objects:
             track_id = int(obj.get('trackId', 0))
             if track_id == 0:
                 continue
             source = 'corner_radar' if is_corner_track_id(track_id) else obj.get('source', 'other')
-            key = (source, track_id)
+            # A gateway side keeps one motion identity through front<->rear handover (SideUnits.track_key).
+            key = (source, self.side_units.track_key(track_id))
+            corner = corner_id_from_track_id(track_id)
+            if key in frame_motion:
+                # Same identity seen twice in one frame (both radars of a gateway see the object): the first
+                # observation owns the history. A second update at dt=0 would reset it to zero velocity.
+                obj['vxRel'], obj['vyRel'], obj['motionSamples'] = frame_motion[key]
+                continue
             live_keys.add(key)
             previous = self._motion_tracks.get(key)
             vx = vy = 0.0
             samples = 1
             if previous is not None:
-                px, py, pt, pvx, pvy, psamples = previous
+                px, py, pt, pvx, pvy, psamples, pcorner = previous
                 dt = t - pt
-                if 0.02 <= dt <= 0.5:
+                if 0.02 <= dt <= 0.5 and corner != pcorner:
+                    # Another radar of the same gateway now reports this identity (front<->rear handover or one
+                    # radar leaving an overlap). Each radar carries its own pose error, so differencing against the
+                    # other radar's position would invent a velocity. Hold the estimate and re-anchor the position.
+                    vx, vy, samples = pvx, pvy, psamples
+                elif 0.02 <= dt <= 0.5:
                     alpha = 0.35
                     vx = alpha * ((obj['dRel'] - px) / dt) + (1.0 - alpha) * pvx
                     vy = alpha * ((obj['yRel'] - py) / dt) + (1.0 - alpha) * pvy
@@ -445,7 +484,8 @@ class RadarZoneMonitor:
             obj['vxRel'] = vx
             obj['vyRel'] = vy
             obj['motionSamples'] = samples
-            self._motion_tracks[key] = (obj['dRel'], obj['yRel'], t, vx, vy, samples)
+            self._motion_tracks[key] = (obj['dRel'], obj['yRel'], t, vx, vy, samples, corner)
+            frame_motion[key] = (vx, vy, samples)
 
         stale = [key for key, value in self._motion_tracks.items()
                  if key not in live_keys and t - value[2] > self.CAM_TIMEOUT_S]
