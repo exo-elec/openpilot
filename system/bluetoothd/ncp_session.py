@@ -30,9 +30,9 @@ from openpilot.system.bluetoothd import protocol
 
 logger = logging.getLogger('bluetoothd.ncp')
 
-from openpilot.selfdrive.controls.lib.side_units import SideUnits, SideUnitsCache
+from openpilot.selfdrive.controls.lib.side_units import SideUnits, SideUnitsCache, read_installed_pairs
 from openpilot.system.bluetoothd.blindspot_payload import (  # noqa: F401  (re-exported: tests and callers import from here)
-    _RADAR_SIDE_KEYS, _blindspot_side, build_blindspot_payload)
+    _RADAR_SIDE_KEYS, _blindspot_side, build_blindspot_payload, radar_source)
 
 RADAR_PAIR_STATUS_HZ = 1.0  # status cadence while the pairing window is open
 
@@ -100,7 +100,7 @@ class NCPSession:
             self.sm = messaging.SubMaster([
                 'carState', 'navInstruction', 'navRoute', 'obdState',
                 'selfdriveState', 'controlsState', 'deviceState', 'alertDebug',
-                'blindSpotAlert', 'radar2d',
+                'blindSpotAlert', 'radar2d', 'radarCornerTracks',
             ])
         else:
             self.pm = None
@@ -426,9 +426,21 @@ class NCPSession:
             logger.exception('%s: radar pair control error', self._name)
             return protocol.make_error(f'Radar pair control failed: {e}')
 
+    def _send_blind_spot(self) -> None:
+        """Build and send one BlindSpot (0x0602) frame from the current cereal state."""
+        decision_valid = bool(self.sm.valid['blindSpotAlert'] and self.sm.alive['blindSpotAlert'])
+        bsa = self.sm['blindSpotAlert'] if decision_valid else None
+        source = radar_source(self.sm.alive)
+        radar2d = self.sm[source] if source else None
+        self._send_frame(protocol.MessageType.BLIND_SPOT, {
+            'protocolVersion': protocol.PROTOCOL_VERSION,
+            'msgType': 'BlindSpot',
+            **build_blindspot_payload(bsa, radar2d, decision_valid, self._side_units(time.monotonic())),
+        })
+
     def _side_units(self, now: float) -> SideUnits:
         """Which radars are installed on each side, for the phone's radarUnknown field."""
-        return self._side_units_cache.get(lambda: self.params.get('BLECornerPairs') if self.params else None, now)
+        return self._side_units_cache.get(lambda: read_installed_pairs(self.params), now)
 
     def _maybe_send_radar_pair_status(self) -> None:
         """RADAR_PAIR_STATUS cadence: ~1 Hz while the window is open, plus one
@@ -611,22 +623,13 @@ class NCPSession:
             except Exception as e:
                 logger.debug('%s: alert telem error: %s', self._name, e)
 
-        # Blind-spot feed — fused decision from controlsd (ignition_on only)
-        # plus raw corner presence from radar2d (always_run). Emitted at
-        # telemetry cadence whenever either source updates. Parked /
-        # walk-around mode: blindSpotAlert stale → valid=false, decision
-        # fields nulled, radarPresence still sent (see build_blindspot_payload).
-        if self.sm.updated.get('blindSpotAlert') or self.sm.updated.get('radar2d'):
+        # Blind-spot feed — fused decision from controlsd (ignition_on only) plus corner presence from radar2d, or from
+        # radarCornerTracks while radar2d is not published (parked, see radar_source). Emitted at telemetry cadence
+        # whenever a source updates. Parked / walk-around mode: blindSpotAlert stale → valid=false, decision fields
+        # nulled, radarPresence still sent (see build_blindspot_payload).
+        if any(self.sm.updated.get(name) for name in ('blindSpotAlert', 'radar2d', 'radarCornerTracks')):
             try:
-                decision_valid = bool(self.sm.valid['blindSpotAlert'] and
-                                      self.sm.alive['blindSpotAlert'])
-                bsa = self.sm['blindSpotAlert'] if decision_valid else None
-                radar2d = self.sm['radar2d'] if self.sm.alive.get('radar2d') else None
-                self._send_frame(protocol.MessageType.BLIND_SPOT, {
-                    'protocolVersion': protocol.PROTOCOL_VERSION,
-                    'msgType': 'BlindSpot',
-                    **build_blindspot_payload(bsa, radar2d, decision_valid, self._side_units(time.monotonic())),
-                })
+                self._send_blind_spot()
             except Exception as e:
                 logger.debug('%s: blindspot telem error: %s', self._name, e)
 

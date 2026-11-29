@@ -317,7 +317,7 @@ board's independent adapter. See SHARED_PIPELINE.md for tests and limitations.
   becomes `radar4d` objects plus the planar `radar2d` view (`Radar2DReturn.stale` = this side is not
   reporting, never clear). The WiFi point-cloud receiver only runs on RK3576 (02M).
 - **Side units** (`selfdrive/controls/lib/side_units.py`): one side = side camera + front radar + rear
-  radar (corners 0/2 left, 1/3 right). The pair set `BLECornerPairs` says which radars are installed and
+  radar (corners 0/2 left, 1/3 right). The pair set `BLECornerPairs` (counted only while `BluetoothRadarEnabled` is on) says which radars are installed and
   which sides are served by one gateway (front and rear corner under one BLE address, as the CornerPilot
   gateway does). An installed radar that is not reporting makes its side UNKNOWN and
   `RadarZoneMonitor` blocks the lane change toward it; a side with no radar is unaffected. To clear

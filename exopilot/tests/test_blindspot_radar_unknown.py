@@ -15,6 +15,7 @@ _spec = importlib.util.spec_from_file_location('blindspot_payload', Path(__file_
 _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)
 build_blindspot_payload = _module.build_blindspot_payload
+radar_source = _module.radar_source
 
 KEYS = {'frontLeft', 'frontRight', 'rearLeft', 'rearRight'}
 ALL_FOUR = parse_corner_pairs({'L': [0, 2], 'R': [1, 3]})
@@ -106,3 +107,22 @@ def test_cache_keeps_the_last_good_value_when_a_read_fails():
     raise OSError('params unavailable')
 
   assert cache.get(boom, 5.0) is good                                             # an unreadable pair set is not "no radars"
+
+
+# -- radar source: radar2d while published, radarCornerTracks while parked -----------------------------------------------
+
+def test_radar_source_prefers_radar2d_and_falls_back_to_radar_corner_tracks():
+  assert radar_source({'radar2d': True, 'radarCornerTracks': True}) == 'radar2d'              # driving: planar view wins
+  assert radar_source({'radar2d': False, 'radarCornerTracks': True}) == 'radarCornerTracks'   # parked: radar4d is not running
+  assert radar_source({'radarCornerTracks': True}) == 'radarCornerTracks'
+  assert radar_source({'radar2d': False, 'radarCornerTracks': False}) is None
+  assert radar_source({}) is None
+
+
+def test_parked_feed_keeps_presence_and_does_not_report_a_reporting_radar_unknown():
+  """Same Radar2D shape from either service: with radarCornerTracks as the source, a reporting radar is not unknown."""
+  corner_tracks = radar2d(s0=(True, False), s1=(False, False), s2=(False, False), s3=(False, False))
+  p = payload(corner_tracks, {'L': [0, 2], 'R': [1, 3]})
+  assert p['radarPresence']['frontLeft'] is True
+  assert not any(p['radarUnknown'].values())
+

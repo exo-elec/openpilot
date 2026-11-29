@@ -27,7 +27,7 @@ from exopilot.selfdrive.controls.lib.red import RED, curvature_nudge
 from exopilot.selfdrive.controls.lib.alcc import ALCCInput, ALCC, BrakeMode
 from exopilot.selfdrive.controls.lib.lateral_authorization import lateral_authorized
 from openpilot.selfdrive.controls.lib.radar_zones import RadarZoneMonitor, ZoneSide
-from openpilot.selfdrive.controls.lib.side_units import SideUnits, parse_corner_pairs
+from openpilot.selfdrive.controls.lib.side_units import SideUnits, parse_corner_pairs, read_installed_pairs
 from openpilot.selfdrive.controls.lib.aeb import AEB
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from exopilot.selfdrive.controls.lib.steering_policy import SteeringResumeRamp
@@ -180,8 +180,9 @@ class Controls:
         'AEBEnabled': self.params.get_bool("AEBEnabled"),
         'DLPCurvesEnabled': self.params.get_bool("DLPCurvesEnabled"),
       }
-      # Side units: which BLE radars are installed per side (pair set written by bluetoothd's ble_central)
-      pairs_raw = self.params.get("BLECornerPairs")
+      # Side units: which BLE radars are installed per side (pair set written by bluetoothd's ble_central), and only
+      # while the BLE radar feature is enabled
+      pairs_raw = read_installed_pairs(self.params)
       if pairs_raw != self._side_pairs_raw:
         self._side_pairs_raw = pairs_raw
         self._side_units = SideUnits(parse_corner_pairs(pairs_raw))

@@ -8,7 +8,7 @@ import pytest
 
 from openpilot.selfdrive.controls.lib.radar_zones import RadarZoneMonitor, ZoneAlertLevel
 from openpilot.selfdrive.controls.lib.side_units import (
-  CORNER_UNIT, RADAR2D_SIDE_UNIT, Role, Side, SideHealth, SideUnits, parse_corner_pairs)
+  CORNER_UNIT, RADAR2D_SIDE_UNIT, Role, Side, SideHealth, SideUnits, parse_corner_pairs, read_installed_pairs)
 from openpilot.selfdrive.controls.radar_corner_geometry import (
   corner_id_from_track_id, encode_corner_track_id, is_corner_track_id)
 
@@ -240,3 +240,37 @@ def test_health_from_submaster_covers_alive_valid_and_missing_message():
   assert units.health_from_submaster(_FakeSubMaster(True, False, _all_reporting())) == unknown     # published, marked invalid
   empty = SideUnits()
   assert set(empty.health_from_submaster(_FakeSubMaster(False, False, [])).values()) == {SideHealth.ABSENT}
+
+
+# -- the BLE radar feature switch ---------------------------------------------------------------------------------
+
+class _Params:
+  def __init__(self, enabled, pairs, fail=False):
+    self.enabled, self.pairs, self.fail = enabled, pairs, fail
+
+  def get_bool(self, key):
+    assert key == 'BluetoothRadarEnabled'
+    return self.enabled
+
+  def get(self, key):
+    assert key == 'BLECornerPairs'
+    if self.fail:
+      raise OSError('unavailable')
+    return self.pairs
+
+
+def test_pair_set_only_counts_while_the_ble_radar_feature_is_on():
+  pairs = '{"L": [0, 2], "R": [1, 3]}'
+  assert read_installed_pairs(_Params(True, pairs)) == pairs
+  assert read_installed_pairs(_Params(False, pairs)) is None        # persistent pair set, feature switched off
+  assert read_installed_pairs(None) is None
+
+
+def test_feature_off_means_no_side_is_unknown_and_nothing_is_blocked():
+  units = SideUnits(parse_corner_pairs(read_installed_pairs(_Params(False, '{"L": [0, 2], "R": [1, 3]}'))))
+  assert set(units.health([], fresh=False).values()) == {SideHealth.ABSENT}
+  monitor = RadarZoneMonitor()
+  monitor.set_side_units(units, units.health([], fresh=False))
+  monitor.update(None, _carstate(), None, None, 10.0)
+  assert not monitor.lca_blocked_left and not monitor.lca_blocked_right
+
