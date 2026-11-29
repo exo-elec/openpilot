@@ -7,6 +7,7 @@ Builds synthetic cereal messages and verifies the emitted payload schema
 """
 import math
 
+from openpilot.selfdrive.controls.lib.side_units import Side
 from openpilot.system.bluetoothd import protocol
 from openpilot.system.bluetoothd.ncp_session import (
     NCPSession, build_blindspot_payload,
@@ -123,11 +124,12 @@ class TestBuildBlindspotPayload:
         p = build_blindspot_payload(make_bsa(), make_radar2d({0: True}),
                                     decision_valid=True)
         assert set(p) == {'valid', 'left', 'right', 'rearCrossTraffic',
-                          'lcaBlocked', 'radarPresence'}
+                          'lcaBlocked', 'radarPresence', 'radarUnknown'}   # radarUnknown: additive 2026-11-29
         assert set(p['left']) == {'alertLevel', 'detected', 'distanceM', 'relativeSpeedMps'}
         assert set(p['rearCrossTraffic']) == {'left', 'right'}
         assert set(p['lcaBlocked']) == {'left', 'right'}
         assert set(p['radarPresence']) == {'frontLeft', 'frontRight', 'rearLeft', 'rearRight'}
+        assert set(p['radarUnknown']) == set(p['radarPresence'])
 
 
 class TestNCPSessionWiring:
@@ -139,3 +141,24 @@ class TestNCPSessionWiring:
             return  # cereal.messaging unavailable in this environment
         assert 'blindSpotAlert' in session.sm.services
         assert 'radar2d' in session.sm.services
+
+    def test_side_units_come_from_the_pair_set_and_survive_a_failed_read(self):
+        class _Params:
+            def __init__(self):
+                self.raw = '{"L": [0, 2]}'
+                self.fail = False
+
+            def get(self, key):
+                assert key == 'BLECornerPairs'
+                if self.fail:
+                    raise OSError('params unavailable')
+                return self.raw
+
+        params = _Params()
+        session = NCPSession(params=params)
+        units = session._side_units(100.0)
+        assert units.is_gateway(Side.LEFT) and not units.is_gateway(Side.RIGHT)
+        params.fail = True
+        assert session._side_units(105.0) is units          # an unreadable pair set keeps the last good value
+        assert NCPSession(params=None)._side_units(0.0).installed_roles(Side.LEFT) == frozenset()
+

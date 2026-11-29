@@ -22,7 +22,8 @@ Pure Python: no cereal, no Params, no I/O.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+import math
+from collections.abc import Callable, Iterable
 from enum import IntEnum
 
 from openpilot.selfdrive.controls.radar_corner_geometry import (
@@ -108,26 +109,37 @@ class SideUnits:
     """True when one BLE address serves both the front and the rear radar of this side."""
     return side in self._gateway_sides
 
-  def health(self, radar2d_returns: Iterable, fresh: bool) -> dict[Side, SideHealth]:
-    """Per-side coverage state from the latest radar2d returns (objects with .side and .stale).
-
-    fresh=False means there is no usable radar2d message at all; every installed side is then UNKNOWN.
-    """
+  @staticmethod
+  def _reporting(radar2d_returns: Iterable, fresh: bool) -> dict[tuple[Side, Role], bool]:
+    """(side, role) -> True when that radar's radar2d return is present and not stale."""
     reporting: dict[tuple[Side, Role], bool] = {}
     if fresh:
       for ret in radar2d_returns:
         unit = RADAR2D_SIDE_UNIT.get(int(ret.side))
         if unit is not None:
-          reporting[unit] = not bool(ret.stale)
+          reporting[unit] = not bool(getattr(ret, 'stale', False))
+    return reporting
+
+  def unknown_radars(self, radar2d_returns: Iterable, fresh: bool) -> frozenset[tuple[Side, Role]]:
+    """The installed radars that are not reporting. A radar that was never paired is not in this set."""
+    reporting = self._reporting(radar2d_returns, fresh)
+    return frozenset((side, role) for side in Side for role in self._installed[side]
+                     if not reporting.get((side, role), False))
+
+  def health(self, radar2d_returns: Iterable, fresh: bool) -> dict[Side, SideHealth]:
+    """Per-side coverage state from the latest radar2d returns (objects with .side and .stale).
+
+    fresh=False means there is no usable radar2d message at all; every installed side is then UNKNOWN.
+    """
+    unknown = self.unknown_radars(radar2d_returns, fresh)
     result = {}
     for side in Side:
-      roles = self._installed[side]
-      if not roles:
+      if not self._installed[side]:
         result[side] = SideHealth.ABSENT
-      elif all(reporting.get((side, role), False) for role in roles):
-        result[side] = SideHealth.OK
-      else:
+      elif any((side, role) in unknown for role in self._installed[side]):
         result[side] = SideHealth.UNKNOWN
+      else:
+        result[side] = SideHealth.OK
     return result
 
   def health_from_submaster(self, sm, service: str = 'radar2d') -> dict[Side, SideHealth]:
@@ -151,3 +163,28 @@ class SideUnits:
     if unit is None or unit[0] not in self._gateway_sides:
       return track_id
     return CORNER_TRACK_TAG | ((_GATEWAY_KEY_FLAG | int(unit[0])) << 48) | (track_id & _ID_MASK)
+
+
+class SideUnitsCache:
+  """Reads the pair set at most once per interval and rebuilds SideUnits only when it changed.
+
+  A failing read keeps the last good value: an unreadable pair set must not make an installed radar look absent.
+  """
+
+  def __init__(self, interval_s: float = 1.0):
+    self._interval_s = interval_s
+    self._read_t = -math.inf
+    self._raw = None
+    self._units = SideUnits()
+
+  def get(self, read_raw: Callable[[], object], now: float) -> SideUnits:
+    if now - self._read_t >= self._interval_s:
+      self._read_t = now
+      try:
+        raw = read_raw()
+      except Exception:
+        raw = self._raw
+      if raw != self._raw:
+        self._raw = raw
+        self._units = SideUnits(parse_corner_pairs(raw))
+    return self._units

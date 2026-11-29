@@ -43,14 +43,26 @@ Phone (CMD_VEHICLE_DATA) ───► SPPD / GATTD ──► ncpVehicleData ─�
 ## Blind-spot feed (BLIND_SPOT 0x0602, 10 Hz)
 
 Sources: cereal `blindSpotAlert` (fused BSD/RCTA/LCA decision from controlsd)
-+ cereal `radar2d` (raw corner presence, published by `ble_central.py`).
++ cereal `radar2d` (corner presence per side, published by the `radar4d` daemon from `ble_central.py`'s `radarCornerTracks`).
 Payload schema is the cross-repo contract with navpilot — see
 `ncp_session.build_blindspot_payload`, do not rename fields.
 
 Parked-degraded semantics: controlsd runs ignition_on only, so when parked
-`valid=false` and the decision fields are nulled — but `radarPresence`
-(frontLeft/frontRight/rearLeft/rearRight booleans) keeps streaming from
-radar2d, which bluetoothd receives always_run (walk-around mode).
+`valid=false` and the decision fields are nulled. `radar2d` is published by the
+`radar4d` daemon, which is also ignition_on (checked 2026-11-29 in
+`process_config.py`), so while parked there is no `radar2d`: `radarPresence`
+(frontLeft/frontRight/rearLeft/rearRight booleans) is all false and, for every
+installed radar, `radarUnknown` is true. The earlier "walk-around mode" claim
+(presence keeps streaming while parked) does not hold in this tree; it would
+need the phone feed to read `radarCornerTracks`, which bluetoothd itself
+publishes always_run.
+`radarUnknown` (additive, 2026-11-29, same four keys): true when that radar is
+installed (paired in `BLECornerPairs`) and NOT reporting (`Radar2DReturn.stale`,
+no return, or no `radar2d` at all). Then `radarPresence=false` means unknown,
+never clear. A radar that was never paired is never unknown. Old apps ignore the
+field (navpilot's parser is not in this repo: unverified). The payload builder is
+`blindspot_payload.py` (pure; re-exported by `ncp_session`).
+
 Single-publisher rule untouched: NCP telemetry is read-only on cereal;
 `radar2d` remains solely owned by `ble_central.py`.
 
