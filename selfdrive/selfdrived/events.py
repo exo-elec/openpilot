@@ -226,6 +226,25 @@ def user_soft_disable_alert(alert_text_2: str) -> AlertCallbackType:
     return UserSoftDisableAlert(alert_text_2)
   return func
 
+def lane_change_blocked_text(direction_left: bool, bsa) -> str:
+  """Why the lane change is refused. A silent side radar is not "a car": say the radar is the reason."""
+  unknown = bsa is not None and (bsa.lcaRadarUnknownLeft if direction_left else bsa.lcaRadarUnknownRight)
+  seen = bsa is not None and ((bsa.leftDetected or bsa.leftAlertLevel >= 1) if direction_left else (bsa.rightDetected or bsa.rightAlertLevel >= 1))
+  if unknown and not seen:
+    return "Side Radar Not Reporting"
+  return "Car Detected in Blindspot"
+
+
+def lane_change_blocked_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  bsa = sm['blindSpotAlert'] if sm.valid.get('blindSpotAlert') else None
+  left = sm['modelV2'].meta.laneChangeDirection == log.LaneChangeDirection.left
+  return Alert(
+    lane_change_blocked_text(left, bsa),
+    "",
+    AlertStatus.userPrompt, AlertSize.small,
+    Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1)
+
+
 def startup_master_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   branch = get_short_branch()  # Ensure get_short_branch is cached to avoid lags on startup
   if "REPLAY" in os.environ:
@@ -579,11 +598,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.laneChangeBlocked: {
-    ET.WARNING: Alert(
-      "Car Detected in Blindspot",
-      "",
-      AlertStatus.userPrompt, AlertSize.small,
-      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1),
+    ET.WARNING: lane_change_blocked_alert,
   },
 
   EventName.laneChange: {

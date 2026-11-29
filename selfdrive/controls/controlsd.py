@@ -232,6 +232,8 @@ class Controls:
       # Wide TTC-based LCA gate (reads radar3d far-range adjacent objects)
       zone_msg.blindSpotAlert.lcaBlockedLeft  = zm.lca_blocked_left
       zone_msg.blindSpotAlert.lcaBlockedRight = zm.lca_blocked_right
+      zone_msg.blindSpotAlert.lcaRadarUnknownLeft  = zm.side_unknown_left
+      zone_msg.blindSpotAlert.lcaRadarUnknownRight = zm.side_unknown_right
 
       should_chime, _ = zm.chime_request(now)
       zone_msg.blindSpotAlert.chimeRequest = should_chime and p.get('BSDChimeEnabled', False)
