@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import threading
 import time
 from collections.abc import Callable
@@ -31,62 +30,9 @@ from openpilot.system.bluetoothd import protocol
 
 logger = logging.getLogger('bluetoothd.ncp')
 
-# radar2d legacy-return side → navpilot payload key (cereal side: 0=LF,1=LR,2=RF,3=RR)
-_RADAR_SIDE_KEYS = {0: 'frontLeft', 1: 'rearLeft', 2: 'frontRight', 3: 'rearRight'}
-
-
-def _blindspot_side(bsa, prefix: str) -> dict:
-    """One side of the BlindSpot payload. distance/relativeSpeed are null when
-    nothing is detected — radar_zones' ZoneState.off uses distance_m=inf as
-    its absence sentinel, so non-finite values also map to null."""
-    detected = bool(getattr(bsa, f'{prefix}Detected'))
-    distance = float(getattr(bsa, f'{prefix}Distance'))
-    v_rel = float(getattr(bsa, f'{prefix}RelativeSpeed'))
-    return {
-        'alertLevel': int(getattr(bsa, f'{prefix}AlertLevel')),
-        'detected': detected,
-        'distanceM': round(distance, 2) if detected and math.isfinite(distance) else None,
-        'relativeSpeedMps': round(v_rel, 2) if detected and math.isfinite(v_rel) else None,
-    }
-
-
-def build_blindspot_payload(bsa, radar2d, decision_valid: bool) -> dict:
-    """BlindSpot (0x0602) JSON payload — CROSS-REPO WIRE CONTRACT with the
-    navpilot Flutter app: do not rename fields.
-
-    decision_valid=False is the parked / walk-around mode: controlsd runs
-    ignition_on only, so blindSpotAlert goes stale when parked while
-    bluetoothd (always_run) keeps receiving radar2d — the decision fields are
-    then nulled but radarPresence is STILL populated.
-    """
-    null_side = {'alertLevel': 0, 'detected': False, 'distanceM': None, 'relativeSpeedMps': None}
-    valid = decision_valid and bsa is not None
-    payload = {
-        'valid': valid,
-        'left': _blindspot_side(bsa, 'left') if valid else dict(null_side),
-        'right': _blindspot_side(bsa, 'right') if valid else dict(null_side),
-        # cereal carries a single rearCrossTrafficDetected (no per-side split) —
-        # both keys faithfully mirror it
-        'rearCrossTraffic': {
-            'left': bool(bsa.rearCrossTrafficDetected) if valid else False,
-            'right': bool(bsa.rearCrossTrafficDetected) if valid else False,
-        },
-        'lcaBlocked': {
-            'left': bool(bsa.lcaBlockedLeft) if valid else False,
-            'right': bool(bsa.lcaBlockedRight) if valid else False,
-        },
-        'radarPresence': {'frontLeft': False, 'frontRight': False,
-                          'rearLeft': False, 'rearRight': False},
-    }
-    if radar2d is not None:
-        for ret in radar2d.returns:
-            if getattr(ret, 'stale', False):
-                continue
-            key = _RADAR_SIDE_KEYS.get(int(ret.side))
-            if key:
-                payload['radarPresence'][key] = payload['radarPresence'][key] or bool(ret.present)
-    return payload
-
+from openpilot.selfdrive.controls.lib.side_units import SideUnits, SideUnitsCache
+from openpilot.system.bluetoothd.blindspot_payload import (  # noqa: F401  (re-exported: tests and callers import from here)
+    _RADAR_SIDE_KEYS, _blindspot_side, build_blindspot_payload)
 
 RADAR_PAIR_STATUS_HZ = 1.0  # status cadence while the pairing window is open
 
@@ -129,6 +75,8 @@ class NCPSession:
 
     def __init__(self, params: Params | None = None, ble_central=None):
         self.params = params or (Params() if Params else None)
+        # Installed radars per side (BLECornerPairs, written by ble_central), re-read at most once per second.
+        self._side_units_cache = SideUnitsCache()
         self._name = 'ncp'  # used in log messages only
 
         # Radar pairing service tool (RADAR_PAIR_CONTROL/STATUS) — the
@@ -478,6 +426,10 @@ class NCPSession:
             logger.exception('%s: radar pair control error', self._name)
             return protocol.make_error(f'Radar pair control failed: {e}')
 
+    def _side_units(self, now: float) -> SideUnits:
+        """Which radars are installed on each side, for the phone's radarUnknown field."""
+        return self._side_units_cache.get(lambda: self.params.get('BLECornerPairs') if self.params else None, now)
+
     def _maybe_send_radar_pair_status(self) -> None:
         """RADAR_PAIR_STATUS cadence: ~1 Hz while the window is open, plus one
         frame on any windowOpen / pair-set transition — quiet otherwise."""
@@ -673,7 +625,7 @@ class NCPSession:
                 self._send_frame(protocol.MessageType.BLIND_SPOT, {
                     'protocolVersion': protocol.PROTOCOL_VERSION,
                     'msgType': 'BlindSpot',
-                    **build_blindspot_payload(bsa, radar2d, decision_valid),
+                    **build_blindspot_payload(bsa, radar2d, decision_valid, self._side_units(time.monotonic())),
                 })
             except Exception as e:
                 logger.debug('%s: blindspot telem error: %s', self._name, e)
