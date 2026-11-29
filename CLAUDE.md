@@ -312,9 +312,16 @@ board's independent adapter. See SHARED_PIPELINE.md for tests and limitations.
   repo, same ownership split as BGT60TR13C. See
   `docs/eop/04_Integration/TC375_RADAR.md` for the full wire contract,
   sign-convention bench-verify items, and file map.
-- EOP10 has no `radar4d` daemon. Its ESP32 corner-radar input is BLE-only
-  `radar2d` from `dev/TR13`; WiFi point-cloud radar support is a 02M board-layer
-  addition.
+- `radar4d` (`exopilot/system/radar4d/radar4d.py`, registered in `process_config.py`) is the canonical
+  surround producer on every board: BLE `radarCornerTracks` (from `system/bluetoothd/ble_central.py`)
+  becomes `radar4d` objects plus the planar `radar2d` view (`Radar2DReturn.stale` = this side is not
+  reporting, never clear). The WiFi point-cloud receiver only runs on RK3576 (02M).
+- **Side units** (`selfdrive/controls/lib/side_units.py`): one side = side camera + front radar + rear
+  radar (corners 0/2 left, 1/3 right). The pair set `BLECornerPairs` says which radars are installed and
+  which sides are served by one gateway (front and rear corner under one BLE address, as the CornerPilot
+  gateway does). An installed radar that is not reporting makes its side UNKNOWN and
+  `RadarZoneMonitor` blocks the lane change toward it; a side with no radar is unaffected. To clear
+  a removed radar, clear `BLECornerPairs`. Tests: `selfdrive/controls/tests/test_side_units.py`.
 - 01M WiFi (2026-09-24): the RTL8822CE PCIe card serves only the vehicle LAN
   (no corner-node hotspot), so `wlan0` uses 5GHz. exopilot's
   `setup_wifi_lan.sh` (run by `setup_rk3588.sh`) writes
