@@ -27,6 +27,7 @@ from exopilot.selfdrive.controls.lib.red import RED, curvature_nudge
 from exopilot.selfdrive.controls.lib.alcc import ALCCInput, ALCC, BrakeMode
 from exopilot.selfdrive.controls.lib.lateral_authorization import lateral_authorized
 from openpilot.selfdrive.controls.lib.radar_zones import RadarZoneMonitor, ZoneSide
+from openpilot.selfdrive.controls.lib.side_units import SideUnits, parse_corner_pairs
 from openpilot.selfdrive.controls.lib.aeb import AEB
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from exopilot.selfdrive.controls.lib.steering_policy import SteeringResumeRamp
@@ -66,6 +67,7 @@ class Controls:
                                    'surfaceStatus', 'radarState',
                                    'monoDetections', 'stereoDetections', 'stereoObjects', 'pathAdjust',
                                    'sideDetections', 'rearDetections',  # EOP: camera fallback for zone monitor
+                                   'radar2d',  # EOP: per-side radar coverage (Radar2DReturn.stale) for the zone monitor
                                    'gridObjects',  # EOP: fused drivable layer for the zone monitor's off-road check
                                    'adaptiveDrivingState'],  # EOP: adaptd
                                   poll='selfdriveState')
@@ -99,6 +101,8 @@ class Controls:
 
     # EOP: radar zone monitor — adjacent-lane + rear threat assessment
     self.zone_monitor = RadarZoneMonitor()
+    self._side_units = SideUnits()
+    self._side_pairs_raw = None
 
     # EOP: AEB (Autonomous Emergency Braking)
     self.aeb = AEB()
@@ -176,6 +180,11 @@ class Controls:
         'AEBEnabled': self.params.get_bool("AEBEnabled"),
         'DLPCurvesEnabled': self.params.get_bool("DLPCurvesEnabled"),
       }
+      # Side units: which BLE radars are installed per side (pair set written by bluetoothd's ble_central)
+      pairs_raw = self.params.get("BLECornerPairs")
+      if pairs_raw != self._side_pairs_raw:
+        self._side_pairs_raw = pairs_raw
+        self._side_units = SideUnits(parse_corner_pairs(pairs_raw))
     p = self._cached_feature_params
 
     # EOP: radar zone monitor — advisory only, never intervenes in steering/braking
@@ -185,6 +194,9 @@ class Controls:
     if p.get('BSDEnabled'):
       if self.sm.updated['gridObjects'] and self.sm.valid.get('gridObjects'):
         self.zone_monitor.cache_drivable(self.sm['gridObjects'], now)
+      # An installed radar that is not reporting makes its side UNKNOWN (never clear). No radar2d message at all
+      # (radar4d not running, or no data) counts as not reporting.
+      self.zone_monitor.set_side_units(self._side_units, self._side_units.health_from_submaster(self.sm))
       self.zone_monitor.update(
         stereo_objects_msg=self.sm['stereoObjects'] if self.sm.valid.get('stereoObjects') else None,
         carstate=CS,
