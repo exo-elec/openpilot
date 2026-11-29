@@ -416,8 +416,10 @@ class SelfdriveD:
     if self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
       direction = self.sm['modelV2'].meta.laneChangeDirection
       bsa = self.sm['blindSpotAlert'] if self.sm.valid.get('blindSpotAlert') else None
-      left_blocked = CS.leftBlindspot or (bsa is not None and (bsa.leftDetected or bsa.leftAlertLevel >= 1))
-      right_blocked = CS.rightBlindspot or (bsa is not None and (bsa.rightDetected or bsa.rightAlertLevel >= 1))
+      # lcaBlocked* is the gate desire_helper really uses (wide zone, unknown radar); without it the driver was told
+      # "steer once safe" while the planner refused the change
+      left_blocked = CS.leftBlindspot or (bsa is not None and (bsa.leftDetected or bsa.leftAlertLevel >= 1 or bsa.lcaBlockedLeft))
+      right_blocked = CS.rightBlindspot or (bsa is not None and (bsa.rightDetected or bsa.rightAlertLevel >= 1 or bsa.lcaBlockedRight))
       if (left_blocked and direction == LaneChangeDirection.left) or \
          (right_blocked and direction == LaneChangeDirection.right):
         self.events.add(EventName.laneChangeBlocked)

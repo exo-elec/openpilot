@@ -1172,6 +1172,10 @@ struct BlindSpotAlert @0xdfe4530cb12ad9eb {
   # Distinct from leftDetected/rightDetected which cover only the immediate ±15m zone.
   lcaBlockedLeft  @14 :Bool;
   lcaBlockedRight @15 :Bool;
+  # EOP: the lane toward this side is blocked because an installed side radar is not reporting (coverage unknown),
+  # not because a vehicle was seen. Lets the driver alert say why.
+  lcaRadarUnknownLeft  @16 :Bool;
+  lcaRadarUnknownRight @17 :Bool;
 }
 
 struct UiCommand @0xf2b7863fe45d0c1e {
