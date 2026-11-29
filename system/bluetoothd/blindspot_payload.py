@@ -13,6 +13,22 @@ from openpilot.selfdrive.controls.lib.side_units import RADAR2D_SIDE_UNIT, SideU
 _RADAR_SIDE_KEYS = {0: 'frontLeft', 1: 'rearLeft', 2: 'frontRight', 3: 'rearRight'}
 
 
+RADAR_SOURCES = ('radar2d', 'radarCornerTracks')
+
+
+def radar_source(alive) -> str | None:
+    """Which service feeds the radar part of the payload: radar2d while it is published, else radarCornerTracks.
+
+    radar2d is the planar view built by the radar4d daemon (ignition_on). radarCornerTracks is the same Radar2D
+    message straight from ble_central (bluetoothd, always_run), with the same `returns` and `stale` fields, so presence
+    and radarUnknown keep working while the car is parked. None means neither is alive.
+    """
+    for name in RADAR_SOURCES:
+        if alive.get(name):
+            return name
+    return None
+
+
 def _blindspot_side(bsa, prefix: str) -> dict:
     """One side of the BlindSpot payload. distance/relativeSpeed are null when
     nothing is detected — radar_zones' ZoneState.off uses distance_m=inf as
@@ -40,8 +56,9 @@ def build_blindspot_payload(bsa, radar2d, decision_valid: bool, units: SideUnits
     radarUnknown (additive, 2026-11-29): same four keys as radarPresence. True means that radar is installed (paired,
     from `units`) and NOT reporting, so its radarPresence=False means "unknown", never "clear". Old apps ignore it.
     With units=None nothing is known to be installed and every value is False.
-    Note: radar2d is published by the radar4d daemon, which is ignition_on (bluetoothd is always_run). While parked
-    there is no radar2d, radarPresence is all False and every installed radar reads radarUnknown=True.
+    radar2d here is whichever Radar2D message radar_source() chose. radar2d itself is published by the radar4d daemon
+    (ignition_on); while parked the feed falls back to radarCornerTracks from ble_central (always_run). Only when neither
+    exists is radarPresence all False and every installed radar radarUnknown=True.
     """
     null_side = {'alertLevel': 0, 'detected': False, 'distanceM': None, 'relativeSpeedMps': None}
     valid = decision_valid and bsa is not None

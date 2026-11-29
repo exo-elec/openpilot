@@ -49,22 +49,25 @@ Payload schema is the cross-repo contract with navpilot — see
 
 Parked-degraded semantics: controlsd runs ignition_on only, so when parked
 `valid=false` and the decision fields are nulled. `radar2d` is published by the
-`radar4d` daemon, which is also ignition_on (checked 2026-11-29 in
-`process_config.py`), so while parked there is no `radar2d`: `radarPresence`
-(frontLeft/frontRight/rearLeft/rearRight booleans) is all false and, for every
-installed radar, `radarUnknown` is true. The earlier "walk-around mode" claim
-(presence keeps streaming while parked) does not hold in this tree; it would
-need the phone feed to read `radarCornerTracks`, which bluetoothd itself
-publishes always_run.
+`radar4d` daemon, which is also ignition_on (`process_config.py`), so while parked
+the radar part of the feed falls back to `radarCornerTracks` (the same Radar2D
+message, published by `ble_central.py` in bluetoothd, always_run;
+`blindspot_payload.radar_source`). `radarPresence`
+(frontLeft/frontRight/rearLeft/rearRight booleans) therefore keeps streaming
+while parked (walk-around mode) as long as the BLE radars are connected. When
+neither service is alive, `radarPresence` is all false and every installed
+radar reads `radarUnknown=true`.
+Single-publisher rule untouched: NCP telemetry is read-only on cereal;
+`radarCornerTracks` remains solely owned by `ble_central.py` and `radar2d` by
+`radar4d`.
+
 `radarUnknown` (additive, 2026-11-29, same four keys): true when that radar is
-installed (paired in `BLECornerPairs`) and NOT reporting (`Radar2DReturn.stale`,
+installed (paired in `BLECornerPairs`, and only while `BluetoothRadarEnabled` is on: the pair set is persistent, a radar that is not being monitored is not installed) and NOT reporting (`Radar2DReturn.stale`,
 no return, or no `radar2d` at all). Then `radarPresence=false` means unknown,
 never clear. A radar that was never paired is never unknown. Old apps ignore the
 field (navpilot's parser is not in this repo: unverified). The payload builder is
 `blindspot_payload.py` (pure; re-exported by `ncp_session`).
 
-Single-publisher rule untouched: NCP telemetry is read-only on cereal;
-`radar2d` remains solely owned by `ble_central.py`.
 
 ## Corner-radar BLE central (ble_central.py)
 

@@ -141,12 +141,17 @@ class TestNCPSessionWiring:
             return  # cereal.messaging unavailable in this environment
         assert 'blindSpotAlert' in session.sm.services
         assert 'radar2d' in session.sm.services
+        assert 'radarCornerTracks' in session.sm.services     # parked fallback
 
     def test_side_units_come_from_the_pair_set_and_survive_a_failed_read(self):
         class _Params:
             def __init__(self):
                 self.raw = '{"L": [0, 2]}'
                 self.fail = False
+
+            def get_bool(self, key):
+                assert key == 'BluetoothRadarEnabled'
+                return True
 
             def get(self, key):
                 assert key == 'BLECornerPairs'
@@ -161,4 +166,42 @@ class TestNCPSessionWiring:
         params.fail = True
         assert session._side_units(105.0) is units          # an unreadable pair set keeps the last good value
         assert NCPSession(params=None)._side_units(0.0).installed_roles(Side.LEFT) == frozenset()
+
+    def test_parked_blind_spot_frame_is_fed_from_radar_corner_tracks(self):
+        from types import SimpleNamespace
+
+        class _FakeSm:
+            def __init__(self, alive):
+                self.alive = alive
+                self.valid = {'blindSpotAlert': False, 'radar2d': False, 'radarCornerTracks': True}
+                self.updated = {'radarCornerTracks': True}
+                ret = lambda side, present, stale: SimpleNamespace(side=side, present=present, stale=stale)  # noqa: E731
+                self._msgs = {'radarCornerTracks': SimpleNamespace(returns=[
+                    ret(0, True, False), ret(1, False, True), ret(2, False, False), ret(3, False, False)])}
+
+            def __getitem__(self, key):
+                return self._msgs[key]
+
+        class _Params:
+            def get_bool(self, key):
+                return True
+
+            def get(self, key):
+                return '{"L": [0, 2], "R": [1, 3]}'
+
+        session = NCPSession(params=_Params())
+        session.sm = _FakeSm({'blindSpotAlert': False, 'radar2d': False, 'radarCornerTracks': True})
+        frames = []
+        session._send_frame = lambda msg_type, data: frames.append(data)
+        session._send_blind_spot()
+        assert len(frames) == 1
+        frame = frames[0]
+        assert frame['valid'] is False                                   # parked: no controlsd decision
+        assert frame['radarPresence']['frontLeft'] is True               # presence still streams
+        assert frame['radarUnknown'] == {'frontLeft': False, 'frontRight': False, 'rearLeft': True, 'rearRight': False}
+
+        session.sm.alive['radarCornerTracks'] = False                    # nothing alive at all
+        frames.clear()
+        session._send_blind_spot()
+        assert not any(frames[0]['radarPresence'].values()) and all(frames[0]['radarUnknown'].values())
 

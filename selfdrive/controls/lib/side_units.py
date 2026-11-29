@@ -165,6 +165,22 @@ class SideUnits:
     return CORNER_TRACK_TAG | ((_GATEWAY_KEY_FLAG | int(unit[0])) << 48) | (track_id & _ID_MASK)
 
 
+PAIRS_PARAM = 'BLECornerPairs'
+ENABLED_PARAM = 'BluetoothRadarEnabled'
+
+
+def read_installed_pairs(params):
+  """The raw pair set, or None while the BLE radar feature is off.
+
+  ble_central does nothing when BluetoothRadarEnabled is off, but BLECornerPairs is persistent and stays set. Radars that
+  are not being monitored are not "installed": reporting them UNKNOWN would block lane changes for a feature the owner
+  switched off. Every consumer reads the pair set through this function.
+  """
+  if params is None or not params.get_bool(ENABLED_PARAM):
+    return None
+  return params.get(PAIRS_PARAM)
+
+
 class SideUnitsCache:
   """Reads the pair set at most once per interval and rebuilds SideUnits only when it changed.
 
