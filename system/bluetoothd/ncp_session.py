@@ -27,6 +27,7 @@ except ImportError:
     Ratekeeper = None
 
 from openpilot.system.bluetoothd import protocol
+from exopilot.system.plp.companion import build_adas_state, build_vehicle_telemetry
 
 logger = logging.getLogger('bluetoothd.ncp')
 
@@ -73,11 +74,13 @@ class NCPSession:
 
     TELEMETRY_RATE = 10.0  # Hz
 
-    def __init__(self, params: Params | None = None, ble_central=None):
+    def __init__(self, params: Params | None = None, ble_central=None, plp_sink=None):
         self.params = params or (Params() if Params else None)
         # Installed radars per side (BLECornerPairs, written by ble_central), re-read at most once per second.
         self._side_units_cache = SideUnitsCache()
         self._last_blindspot_liveness: tuple[bool, str | None] | None = None
+        self._plp_sink = plp_sink
+        self._last_plp_session = None
         self._name = 'ncp'  # used in log messages only
 
         # Radar pairing service tool (RADAR_PAIR_CONTROL/STATUS) — the
@@ -133,6 +136,9 @@ class NCPSession:
     def is_connected(self) -> bool:
         with self._transport_lock:
             return bool(self._transports)
+
+    def _plp_connected(self) -> bool:
+        return self._plp_sink is not None and self._plp_sink.is_connected()
 
     # ── Send ─────────────────────────────────────────────────────────────────
 
@@ -429,16 +435,19 @@ class NCPSession:
             return protocol.make_error(f'Radar pair control failed: {e}')
 
     def _send_blind_spot(self) -> None:
-        """Build and send one BlindSpot (0x0602) frame from the current cereal state."""
+        """Build and send one BlindSpot (0x0602 / PLP perception.blind_spot) frame from current cereal state."""
         decision_valid = bool(self.sm.valid['blindSpotAlert'] and self.sm.alive['blindSpotAlert'])
         bsa = self.sm['blindSpotAlert'] if decision_valid else None
         source = radar_source(self.sm.alive)
         radar2d = self.sm[source] if source else None
+        bs_payload = build_blindspot_payload(bsa, radar2d, decision_valid, self._side_units(time.monotonic()))
         self._send_frame(protocol.MessageType.BLIND_SPOT, {
             'protocolVersion': protocol.PROTOCOL_VERSION,
             'msgType': 'BlindSpot',
-            **build_blindspot_payload(bsa, radar2d, decision_valid, self._side_units(time.monotonic())),
+            **bs_payload,
         })
+        if self._plp_connected():
+            self._plp_sink.send_blind_spot(bs_payload)
 
     def _maybe_send_blind_spot(self) -> bool:
         """Emit BlindSpot (0x0602) on any source update or source liveness transition (including all radar feeds going silent)."""
@@ -479,6 +488,8 @@ class NCPSession:
                     'msgType': 'RadarPairStatus',
                     **payload,
                 })
+                if self._plp_connected():
+                    self._plp_sink.send_radar_pair_status(payload)
         except Exception as e:
             logger.debug('%s: radar pair status error: %s', self._name, e)
 
@@ -504,7 +515,11 @@ class NCPSession:
             return
         rk = Ratekeeper(self.TELEMETRY_RATE)
         while self._running:
-            if self.is_connected():
+            plp_session = getattr(self._plp_sink, 'session', None) if self._plp_sink is not None else None
+            if plp_session is not self._last_plp_session:
+                self._last_plp_session = plp_session
+                self._last_blindspot_liveness = None
+            if self.is_connected() or self._plp_connected():
                 try:
                     self._send_telemetry()
                 except Exception as e:
@@ -553,6 +568,19 @@ class NCPSession:
                     if obd.inverterTemp > -40:
                       data['inverterTemp']   = round(obd.inverterTemp, 1)
                 self._send_frame(protocol.MessageType.TELEMETRY_VEHICLE, data)
+                if self._plp_connected():
+                    extra = {k: v for k, v in data.items() if k not in ('protocolVersion', 'msgType', 'speed', 'steering', 'gear')}
+                    self._plp_sink.send_vehicle_telemetry(
+                        build_vehicle_telemetry(
+                            speed_mps=float(cs.vEgo),
+                            steering_angle_deg=float(cs.steeringAngleDeg),
+                            gear=str(cs.gearShifter),
+                            left_turn_signal=bool(getattr(cs, 'leftBlinker', False)),
+                            right_turn_signal=bool(getattr(cs, 'rightBlinker', False)),
+                            timestamp_ms=int(time.time() * 1000),  # noqa: TID251
+                            extra=extra or None,
+                        )
+                    )
             except Exception as e:
                 logger.debug('%s: carState telem error: %s', self._name, e)
 
@@ -597,16 +625,32 @@ class NCPSession:
             try:
                 ss = self.sm['selfdriveState']
                 cs_ctrl = self.sm['controlsState']
+                engaged = bool(getattr(ss, 'active', getattr(cs_ctrl, 'active', False)))
+                cs_v = self.sm['carState'] if 'carState' in self.sm.updated else None
+                v_cruise = float(getattr(cs_ctrl, 'vCruise', getattr(cs_v, 'vCruise', 0.0) if cs_v is not None else 0.0))
+                lat_active = bool(getattr(cs_ctrl, 'latActive', engaged))
+                long_active = bool(getattr(cs_ctrl, 'longActive', engaged))
                 self._send_frame(protocol.MessageType.TELEMETRY_ADAS, {
                     'protocolVersion': protocol.PROTOCOL_VERSION,
                     'msgType': 'ADASState',
                     'enabled': ss.enabled,
                     'state': ss.state,
-                    'engaged': cs_ctrl.active,
-                    'vCruise': round(cs_ctrl.vCruise, 2),
-                    'latActive': cs_ctrl.latActive,
-                    'longActive': cs_ctrl.longActive,
+                    'engaged': engaged,
+                    'vCruise': round(v_cruise, 2),
+                    'latActive': lat_active,
+                    'longActive': long_active,
                 })
+                if self._plp_connected():
+                    self._plp_sink.send_adas_state(
+                        build_adas_state(
+                            enabled=bool(ss.enabled),
+                            state=str(ss.state),
+                            engaged=engaged,
+                            v_cruise=v_cruise,
+                            lat_active=lat_active,
+                            long_active=long_active,
+                        )
+                    )
             except Exception as e:
                 logger.debug('%s: ADAS telem error: %s', self._name, e)
 

@@ -25,7 +25,13 @@ except ImportError:
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.bluetoothd import spp, pairing_agent, ble_gatt, ncp_session, ble_central, ncp_cable, plp_gatt
+from openpilot.system.hardware import HARDWARE
 from exopilot.selfdrive.modeld.bigmodel import platform as bigmodel_platform
+from exopilot.system.plp.companion import (
+    CompanionHandlers,
+    apply_profile_to_params,
+    apply_radar_pair_open_to_params,
+)
 
 
 def _set_adapter_name(bus: dbus.Bus, name: str) -> None:
@@ -75,13 +81,26 @@ class BluetoothD:
         # service-tool messages (RADAR_PAIR_CONTROL/STATUS) against it.
         self.ble_central = ble_central.BLECentral(params=self.params)
 
+        # PLP v5 over BLE on its own GATT service, sharing portable companion handlers with USB plpd.
+        # NCP v4.1 stays active alongside for older apps.
+        plp_companion = CompanionHandlers(
+            hardware=HARDWARE.get_device_type(),
+            requires_pairing=True,
+            is_paired=True,
+            enable_vehicle=True,
+            enable_drive=True,
+            enable_perception=True,
+            on_profile=lambda cmd: apply_profile_to_params(self.params, cmd),
+            on_radar_pair_control=lambda open_window: apply_radar_pair_open_to_params(self.params, open_window),
+        )
+        self.plp_gatt = plp_gatt.PlpGATT(companion=plp_companion)
+
         # ONE shared NCP session — ensures a single PubMaster per service in this process
-        self._session = ncp_session.NCPSession(params=self.params, ble_central=self.ble_central)
+        self._session = ncp_session.NCPSession(params=self.params, ble_central=self.ble_central, plp_sink=self.plp_gatt)
 
         self.sppd  = spp.SPPD(params=self.params,      session=self._session)
         self.gattd = ble_gatt.GATTD(params=self.params, session=self._session)
         self._cable = ncp_cable.CableNCP(self._session)  # NCP over the iPhone's USB cable, same session
-        self.plp_gatt = plp_gatt.PlpGATT()  # PLP v5 over BLE on its own GATT service; NCP v4.1 above stays for older apps
         self._pairing_agent = None
 
     def _device_name(self) -> str:

@@ -17,6 +17,7 @@ import logging
 import threading
 
 from exopilot.system.plp.ble_stream import DEFAULT_ATT_MTU, BleStream
+from exopilot.system.plp.companion import CompanionHandlers
 from exopilot.system.plp.hello import Hello
 from exopilot.system.plp.locate import LocateSink
 from exopilot.system.plp.session import PlpSession
@@ -38,8 +39,9 @@ SERVICES = (('core', 1, 1), ('locate', 1, 1))
 _Base = dbus.service.Object if DBUS_AVAILABLE else object
 
 
-def device_hello() -> Hello:
-    return Hello(max_payload=512, max_message=1 << 20, services=SERVICES, link='ble')
+def device_hello(companion: CompanionHandlers | None = None) -> Hello:
+    services = SERVICES + (companion.advertised_services() if companion is not None else ())
+    return Hello(max_payload=512, max_message=1 << 20, services=services, link='ble')
 
 
 class _Service(_Base):  # type: ignore[misc]
@@ -155,13 +157,38 @@ class _Application(_Base):  # type: ignore[misc]
 class PlpGATT:
     """The PLP BLE transport: owns the D-Bus application and one PlpSession per subscribed phone."""
 
-    def __init__(self, sink: LocateSink | None = None):
+    def __init__(self, sink: LocateSink | None = None, companion: CompanionHandlers | None = None):
         self.sink = sink or LocateSink()
+        self.companion = companion
         self._bus = None
         self._app = None
         self._tx: _TX | None = None
         self._stream: BleStream | None = None
         self.session: PlpSession | None = None
+
+    def is_connected(self) -> bool:
+        session = self.session
+        return session is not None and session.agreed is not None
+
+    def send_vehicle_telemetry(self, payload: dict) -> bool:
+        if self.companion is None:
+            return False
+        return self.companion.send_vehicle_telemetry(self.session, payload)
+
+    def send_adas_state(self, payload: dict) -> bool:
+        if self.companion is None:
+            return False
+        return self.companion.send_adas_state(self.session, payload)
+
+    def send_blind_spot(self, payload: dict) -> bool:
+        if self.companion is None:
+            return False
+        return self.companion.send_blind_spot(self.session, payload)
+
+    def send_radar_pair_status(self, payload: dict) -> bool:
+        if self.companion is None:
+            return False
+        return self.companion.send_radar_pair_status(self.session, payload)
 
     def setup(self, bus) -> bool:
         if not DBUS_AVAILABLE:
@@ -186,8 +213,10 @@ class PlpGATT:
         self._drop_session()
         assert self._tx is not None
         stream = BleStream(self._tx.notify_chunk, on_dead=self._drop_session)
-        session = PlpSession(device_hello(), stream.send, role='device')
+        session = PlpSession(device_hello(self.companion), stream.send, role='device')
         self.sink.attach(session)
+        if self.companion is not None:
+            self.companion.attach(session)
         stream.start()
         self._stream, self.session = stream, session
         logger.info('PLP BLE: phone subscribed')
