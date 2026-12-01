@@ -3,6 +3,19 @@
 Branch: `EOP10`
 Goal: Complete the EOP schema/runtime alignment changes so the working tree is coherent and the modified daemons are syntactically and import-clean.
 
+## Progress Log (2026-12-01)
+
+1. [x] **SideUnits / BlindSpot (`0x0602` `radarUnknown`) / `selfdrived` LCA alert audit & MetaDrive 3D loop** (2026-12-01):
+   - Audited remote commits `8752fb65d..bd26e21cd`; fixed `ncp_session.py` (`_maybe_send_blind_spot()` emits on liveness drop), `selfdrived.py` / `events.py` (alive-gated `blindSpotAlert` + OEM CAN BSM distinction vs `"Side Radar Not Reporting"`), `controlsd.py` (`SideUnitsCache`), and `navpilot` `BlindSpotModel` + `TelemetryScreen` amber `?` UI. Verified end-to-end in `test_metadrive_3d_side_units_unknown_radar_handover_selfdrived_and_phone_blindspot_loop`.
+2. [x] **NavPilot Slice 3: single-owner `PilotLinkManager` + `PlpTcpLink` (`:5601`) + capability reconciliation** (2026-12-01, `navpilot` `5160116`, `d9f1165`):
+   - Hardened `PlpSession.close()` and `PlpTcpLink` (fast-fail hello error, `locate`, `request`, `done`, `onDisconnected`), added `PlpCablePilotLink` / `NcpCablePilotLink` / `BlePilotLink` behind one `PilotLinkManager` with higher-rank-only polling and `Client` session ownership tokens. Verified **236/236** NavPilot tests, `check_navpilot_plp_interop.py`, live MetaDrive 3D BLE ↔ `plpd` failover (`test_metadrive_3d_navpilot_pilot_link_manager_plp_failover_loop`), and rebuilt `48 MB` `--release` `arm64-v8a` APK targeting **iOS Apple Silicon** and **Android Snapdragon 8-series (`SM8450+`: Samsung S25/S26, POCO F8/F9 Ultra)**.
+3. [x] **NGP10 MetaDrive 3D full driving-pipeline closure & `locationd` NaN/malformed fix** (2026-12-01, `dev/NGP10` `97b41cfc7`, inherited byte-identical across `EOP10 → 01M → 02M`, `lineage.py` **128/128**):
+   - Fixed `phone_fix.parse()` & `crosscheck.combine()` non-finite `bearing` / malformed `mount` crash & `NaN`-poisoning seams; verified `DriveMode`, full `monod -> gridd -> pathd -> controlsd/planner`, and `locationd` phone-GNSS crosscheck/lever-arm/`LaneFilter` in `test_ngp10_metadrive_loop.py` (**4/4 PASS** + **778/778** host tests).
+4. [ ] **Remaining open software slices** (see `docs/integration/EOP10_LINEAGE_JETLINK_TASKS.md` & `navpilot/docs/architecture/NAVPILOT_JETLINK_PLP_TASK_PLAN.md`):
+   - Slice 1: freeze upstream JetLink v3 contracts & golden fixtures + native iOS/Android v3 engine (replacing NPBM v1).
+   - Slice 2: inventory & implement PLP v5 service handlers beyond `locate` (nav, telemetry, OBD, pairing, radar, auth, voice) on USB & BLE.
+   - Hardware bench/car items listed below (real RK3588/RK3576 board bring-up, Hailo-8/DX-M1M bench, physical side/rear calibration, Android USB bulk + thermal runs on S25/S26 & POCO F8/F9 Ultra).
+
 ## Next up (2026-10-04) — in this order
 
 Branch order is NGP10 > EOP10 > 01M > 02M; land a change on the earliest branch it belongs to, then rebase 01M and

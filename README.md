@@ -48,7 +48,7 @@ ExoPilot is in active development and has not been road-certified on a real vehi
 
 ## Feature Comparison: openpilot → EDP10 → NGP10 → EOP10 → 01M → 02M
 
-**Reviewed:** 2026-11-28 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**128 portable Python files** match `dev/NGP10` byte-for-byte across `EOP10 → 01M → 02M`).
+**Reviewed:** 2026-12-01 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**128 portable Python files** match `dev/NGP10` byte-for-byte across `EOP10 → 01M → 02M`).
 
 ```mermaid
 flowchart LR
@@ -67,9 +67,9 @@ flowchart LR
 | Platform / SoC | comma 3/3X | comma 3/3X | comma 3/3X | **Rockchip RK3588 / RK3576 HAL** | RK3588 default | RK3576 default |
 | Vehicle interface | `card` + OpenDBC | `card` + vendored OpenDBC (BYD/Chery) | `card` + pinned OpenDBC | **`socketd` + Tesla DBC + BrownPanda gateway** | Carried | Carried |
 | UI backend | Native C++ Qt | DragonPilot C++ Qt | Native C++ Qt (`features_panel`) | **Native C++ Qt (`1024×600`, `exopilot_panel` + `MapdAreaRows`)** | Native C++ Qt (`1024×600` themed) | Native C++ Qt (`1600×600` wide) |
-| Driving inference | Tinygrad (QCOM) | Tinygrad (QCOM) | Tinygrad + Phone BigModel | **Split RKNN (`driving_vision` + `driving_policy`) + ONNX PC + Phone BigModel** | Carried | Carried (RK3576 RKNN) |
+| Driving inference | Tinygrad (QCOM) | Tinygrad (QCOM) | Tinygrad + Phone BigModel | **Split RKNN (`driving_vision` + `driving_policy`) + ONNX PC + Flagship Phone BigModel (iOS Apple Silicon & Snapdragon 8-series: S25/S26, POCO F8/F9 Ultra; one-way RKNN fallback)** | Carried | Carried (RK3576 RKNN) |
 | Multi-camera & accel card | Front + Wide | Front + Wide | Front + Wide + exp `monod` | **RKNN YOLO (road/tele/side/rear @ 20 Hz) + Hailo-8 / DX-M1M `segd` drivable** | Carried (7 cam) | Carried (8 cam + tele) |
-| Phone link | — | — | PLP v5 USB/TCP (`plpd`) | **PLP v5 USB/TCP + BLE GATT + legacy NCP v4.1** | Carried | Carried |
+| Phone link | — | — | PLP v5 USB/TCP (`plpd` `:5601`) | **Single-owner NavPilot `PilotLinkManager`: PLP v5 USB/TCP (`:5601`) → legacy NCP cable (`:5598`) → BLE GATT (`0x0602` BlindSpot + `radarUnknown`)** | Carried | Carried |
 
 ### Cruise, Braking & Speed Controllers
 
@@ -105,22 +105,26 @@ flowchart LR
 | 🧠 | **Shared NGP10 Core (`lineage.py` 128/128)** | Adaptive `DLON`, `DLAT`, `ALCC`, `SAM`, `VTSC`, `MTSC`, `MSLC`/`NSLC`, `TLSC`, `BRSC`, `DDSC`, `RCSC`, `TJA`, and `DPP` flow byte-identical from `dev/NGP10` into `EOP10 → 01M → 02M` |
 | 🚦 | **End-to-End TLSC Red-Light Stopping** | `monod` road YOLO + HSV lamp classifier → `gridd` `stereoObjects` (`trafficLight`) → `LongitudinalPlanner` virtual stop-line MPC (`3.0 m` stop buffer, full standstill hold, immediate green/gas release) |
 | 👁️ | **RKNN Detects, Card Segments** | YOLOv8 runs on on-die RKNN across road/side/rear cameras (20 Hz); optional Hailo-8 or DX-M1M runs TwinLiteNet+ drivable segmentation via `segd` → `gridd` `DrivableFusion` and degrades gracefully if absent |
-| 📡 | **Dual-Layer Vehicle Safety & Radar** | `socketd` Tesla-DBC adapter + `SafetyManager` (Layer 1) backed by BrownPanda hardware gateway (Layer 2), paired with forward 77 GHz UART `radar3d` and BLE surround `radar4d`/`radar2d` |
+| 📡 | **Dual-Layer Vehicle Safety, `SideUnits` & Radar** | `socketd` Tesla-DBC adapter + `SafetyManager` (Layer 1) backed by BrownPanda hardware gateway (Layer 2), paired with forward 77 GHz UART `radar3d`, BLE surround `radar4d`/`radar2d` (`SideUnitsCache`), silent-radar LCA blocking (`"Side Radar Not Reporting"` vs OEM CAN BSM), and NavPilot `radarUnknown` telemetry |
+| 📱 | **NavPilot Companion (`PLP v5` + Flagship Phone Offload)** | Single-owner break-before-make `PilotLinkManager` (`plpd :5601` → NCP `:5598` → BLE) with zero duplicate sends & capability reconciliation; phone driving-model offload targets **iOS Apple Silicon** and **Android Snapdragon 8-series (`SM8450+`: Samsung Galaxy S25/S26, POCO F8/F9 Ultra)** with one-way fallback to on-board RKNN |
 | 🖥️ | **Unified C++ Qt UI & Rockchip HAL** | Native C++ Qt UI compiled via SCons (`1024×600` on `EOP10`/`01M`, `1600×600` on `02M`) with independent `RK3588Hardware` & `RK3576Hardware` adapters, exact NUL-delimited DT detection, and correct A55 (`0–3`) / A76·A72 (`4–7`) core affinity |
 
 ---
 
-### 🧪 Host Simulation & MetaDrive Verification (2026-11-28)
+### 🧪 Host Simulation & MetaDrive 3D Verification (2026-12-01)
 
-Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU + PoCL 5.0 OpenCL):
-- **Build & Gate**: `scons -j8 cereal common selfdrive/ui/ui selfdrive/ui/tests/ui_snapshot` clean; offscreen C++ Qt `ui_snapshot` rendered `1024×600` PNG; `lineage.py` **128/128** match `dev/NGP10`; `./test.sh` **74/74** hardware + lint + shebang passed; `test_boundaries.py` **4/4** passed.
-- **Unit, Integration, Closed-Loop & Regressions**: **`1,023 passed`** across `exopilot/tests/`, `selfdrive/controls/tests/`, and `system/inferenced/tests/`, plus **`57/57`** `tools/sim/tests/run_tests.py` and **`657+`** messaging/recordd/build-profile/simulated-component checks (zero failures).
-- **MetaDrive 3D Behavioral Suite** (`exopilot/tests/test_eop10_metadrive_loop.py`, WSLg RTX 4050 EGL + PoCL OpenCL `CameraSim` → `v4l2d` VisionIPC):
-  - **VTSC + DLON + DLAT + CameraSim**: R=60 m curve slowdown & straight exit recovery, 100% in-lane, DLAT laneful↔laneless arbitration, DLON sharp-curve trigger, OpenCL NV12 VisionIPC streaming.
-  - **TLSC P0 Safety**: virtual stop-line MPC stops MetaDrive car cleanly before 60 m red light (`x <= stop_line`, `v < 0.5 m/s`), holds standstill, and immediately accelerates on confirmed green.
-  - **MTSC + MSLC/NSLC (`SpeedPolicy.LOWEST`)**: caps MetaDrive speed to lower posted limit (36 km/h vs 50 km/h) and recovers cleanly when limits rise.
-  - **BRSC & Brake Release**: rejects longitudinal `v[2]` excitation, slows on vertical `-v[0]` roughness, resets immediately on IMU dropout, and never throttles brake release from `-2.5 m/s²`.
-  - **Live Tesla CAN Checksums + GridD `leadsV3` & `DrivableFusion`**: `SimulatedCar` (`CANPacker("tesla_model3_party")`) round-trips live MetaDrive speed/blinkers through `CarState.update()`; `GridD._fuse_modeld_detections` fuses real `leadsV3` with single `yRel = -y` flip; `DrivableFusion` shifts road log-odds with live ego speed.
+Full telemetry & `/scrutinize` bug log: [`exopilot/tests/METADRIVE_VERIFICATION_LOG.md`](exopilot/tests/METADRIVE_VERIFICATION_LOG.md)
+
+Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU EGL + PoCL 5.0 OpenCL + Android 14 AVD):
+- **Build & Gate**: `scons -j8 cereal common selfdrive/ui/ui selfdrive/ui/tests/ui_snapshot` clean; offscreen C++ Qt `ui_snapshot` rendered `1024×600` PNG; `exopilot/tools/lineage.py --parent dev/NGP10` **128/128** match; `./test.sh` **74/74** hardware + lint + shebang passed; `test_boundaries.py` **4/4** passed; `phone_fix`/`crosscheck` **29/29** passed.
+- **EOP10 Core MetaDrive 3D (`test_eop10_metadrive_loop.py` — 3/3 PASS)**:
+  - **VTSC + DLON + DLAT + `CameraSim` (`v4l2d`)**: R=60 m curve slowdown & straight exit recovery (`8.65 -> 10.38 m/s`), `320/320` on-lane, OpenCL NV12 VisionIPC (`16` frames).
+  - **TLSC P0 + MSLC/NSLC + BRSC + Live Tesla CAN + `GridD`**: red-light stop (`41.2 m / 60 m`, `0.11 m/s`) + green release; `SpeedPolicy.LOWEST` (`8.99 m/s`); BRSC vertical `-v[0]` roughness + dropout reset; `SimulatedCar` Tesla CAN checksums; `GridD` `leadsV3` `yRel` flip & `DrivableFusion` ego-motion shift.
+  - **3D Perception, RSS AEB, BSD, SQSC, RCSC, LHLC, SAM/DDSC, `SideD`, `AdaptD`, `SafetyManager`**: radar-only RSS AEB stops into `HOLD` (`gap=2.11 m`, `-3.48 m/s²`) & cancels on steering override; pixel-to-brake TLSC (`-1.80 m/s²`); `SideD` BEV + `Radar2D` → `RadarZoneMonitor` BSD/LCA; `AdaptD` derating & `SafetyManager` TX block.
+- **ExoPilot HAL / BrownPanda / `SideUnits` MetaDrive 3D (`test_hal_brownpanda_metadrive_loop.py` — 4/4 PASS)**:
+  - HAL `SideRearCalibration` → `sensors_tf.yaml` → `hal_geometry()` (`0.0000 m` BEV round-trip error) + HAL BLE `radar_ble`, HAL `Radar3D` UART + `Radar4D` live UDP → `GridD` + `AEB` latched `HOLD`, BrownPanda Tesla CAN `SafetyManager` RX/TX enforcement (`80` allowed / `6` blocked), and `SideUnits` handover + silent-radar LCA blocking + `selfdrived` alert text + `NCPSession` driving→parked→daemon-dead `radarUnknown` loop.
+- **Cross-Repo Big-Model / NavPilot / PLP v5 / JetLink v3 & Live Android 14 APK (`5/5` + `2/2` PASS)**:
+  - Real ONNX Big-Model TCP + `BigModelFacade(ONE_WAY)` unplug fallback, NavPilot Dart NPBM (`12` bit-exact frames), NavPilot Dart PLP v5 (`MTU=16384` → `MTSC`), `jetlink` v3 (`15` frames, `p50=0.78 ms`), live Flutter `PilotLinkManager` BLE ↔ `plpd` break-before-make failover & capability reconciliation (`dupes=0`, `core_only_locate_null=True`), and live Android 14 AOT APK ↔ `adb reverse` ↔ MetaDrive 3D (`48 MB` `arm64-v8a` `--release` APK, `navpilot` **236/236 PASS**).
 
 ---
 

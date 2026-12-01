@@ -203,3 +203,10 @@ core model/inference fault handling remains. See
 `docs/eop/STEREO_POINTCLOUD_UPSTREAM_CONTRACT.md` for exact pins, conventions and
 unfinished calibration/frame/mapping contracts. Host tests pass; target GPU
 and full-gate acceptance remain pending.
+
+### Slice 3 PLP Ownership & Verification Update (2026-12-01)
+
+- **Lineage & Gates**: Strict linear ancestry maintained `dev/NGP10 → dev/EOP10 → dev/01M → dev/02M`; `exopilot/tools/lineage.py --parent dev/NGP10` reports **128/128** portable Python modules matching byte-identical across all descendants; `./test.sh` and `test_boundaries.py` pass on every branch.
+- **NavPilot Slice 3 (`5160116`, `d9f1165`)**: `PlpTcpLink` (`:5601`) is now wired through one application owner (`PilotLinkManager` in `providers.dart`, started by `AppInitializer`) with `PlpCablePilotLink`, `NcpCablePilotLink` (`:5598`), and `BlePilotLink`, `PlpSession.close()` rejecting pending requests on link drop, `Client` session ownership tokens, higher-rank-only polling, and capability reconciliation. Validated with **236/236** NavPilot tests, `check_navpilot_plp_interop.py`, and live MetaDrive 3D closed-loop BLE ↔ `plpd` failover (`test_metadrive_3d_navpilot_pilot_link_manager_plp_failover_loop`, `dupes=0`, `core_only_locate_null=True`).
+- **NGP10 `locationd` & MetaDrive closure (`97b41cfc7`)**: Fixed non-finite `bearing` and malformed `mount`/`speed` seams in `phone_fix.py` / `crosscheck.py`, and verified `DriveMode`, full `monod -> gridd -> pathd -> controlsd/planner`, and `locationd` GNSS crosscheck/lever-arm/`LaneFilter` in MetaDrive 3D (`4/4` NGP10 + `5/5` cross-repo + `2/2` live Android 14 AOT APK).
+- **Still open**: Slice 1 upstream JetLink v3 native engine + contract freeze (current runtime remains NPBM v1 on phone offload, gated to iOS Apple Silicon & Android Snapdragon 8-series such as Samsung S25/S26 and POCO F8/F9 Ultra), Slice 2 PLP handlers beyond `locate`, and physical hardware/car bench validation.
