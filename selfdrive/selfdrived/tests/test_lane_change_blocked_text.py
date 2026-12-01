@@ -36,5 +36,11 @@ def test_a_seen_car_wins_over_unknown():
   assert f(False, bsa(lcaRadarUnknownRight=True, rightAlertLevel=1)) == "Car Detected in Blindspot"
 
 
+def test_native_car_blindspot_wins_over_unknown_radar():
+  f = _load()
+  assert f(True, bsa(lcaRadarUnknownLeft=True), car_blindspot=True) == "Car Detected in Blindspot"
+  assert f(False, bsa(lcaRadarUnknownRight=True), car_blindspot=True) == "Car Detected in Blindspot"
+
+
 def test_no_message_keeps_legacy_text():
   assert _load()(True, None) == "Car Detected in Blindspot"

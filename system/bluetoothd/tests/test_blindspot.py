@@ -205,3 +205,44 @@ class TestNCPSessionWiring:
         session._send_blind_spot()
         assert not any(frames[0]['radarPresence'].values()) and all(frames[0]['radarUnknown'].values())
 
+    def test_maybe_send_blind_spot_emits_unknown_when_last_radar_source_dies(self):
+        from types import SimpleNamespace
+
+        class _FakeSm:
+            def __init__(self):
+                self.alive = {'blindSpotAlert': False, 'radar2d': False, 'radarCornerTracks': True}
+                self.valid = {'blindSpotAlert': False, 'radar2d': False, 'radarCornerTracks': True}
+                self.updated = {'blindSpotAlert': False, 'radar2d': False, 'radarCornerTracks': True}
+                ret = lambda side, present, stale: SimpleNamespace(side=side, present=present, stale=stale)  # noqa: E731
+                self._msgs = {'radarCornerTracks': SimpleNamespace(returns=[
+                    ret(0, True, False), ret(1, False, False), ret(2, False, False), ret(3, False, False)])}
+
+            def __getitem__(self, key):
+                return self._msgs[key]
+
+        class _Params:
+            def get_bool(self, key):
+                return True
+
+            def get(self, key):
+                return '{"L": [0, 2], "R": [1, 3]}'
+
+        session = NCPSession(params=_Params())
+        session.sm = _FakeSm()
+        frames = []
+        session._send_frame = lambda msg_type, data: frames.append(data)
+
+        assert session._maybe_send_blind_spot() is True
+        assert len(frames) == 1 and not any(frames[0]['radarUnknown'].values())
+
+        # Daemon stops publishing: updated is False everywhere, alive drops to False.
+        session.sm.updated['radarCornerTracks'] = False
+        session.sm.alive['radarCornerTracks'] = False
+        assert session._maybe_send_blind_spot() is True
+        assert len(frames) == 2
+        assert all(frames[1]['radarUnknown'].values()) and not any(frames[1]['radarPresence'].values())
+
+        # Subsequent idle ticks stay quiet until state changes again.
+        assert session._maybe_send_blind_spot() is False
+        assert len(frames) == 2
+
