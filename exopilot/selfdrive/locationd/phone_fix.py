@@ -46,24 +46,32 @@ def parse(payload: bytes | str, arrival_s: float, clock: ClockOffset) -> tuple[F
   """Validate one message; return the fix on the comma's clock and the phone's mount. Raises BadFix."""
   try:
     d = json.loads(payload)
+    if not isinstance(d, dict):
+      raise TypeError('payload is not a JSON object')
     lat, lon = float(d['lat']), float(d['lon'])
     acc = float(d['h_acc'])
     t_phone = float(d['t_ms']) / 1000.0
+    speed_raw = d.get('speed')
+    bearing_raw = d.get('bearing')
+    speed = float(speed_raw) if speed_raw is not None else 0.0
+    bearing = float(bearing_raw) if bearing_raw is not None else 0.0
+    mount = d.get('mount')
+    if mount is None:
+      mount = {}
+    if not isinstance(mount, dict):
+      raise TypeError('mount must be a JSON object')
+    side = mount.get('side', lever_arm.LEFT)
+    off = float(mount.get('offset_m', lever_arm.DEFAULT_OFFSET_M))
   except (ValueError, KeyError, TypeError) as e:
     raise BadFix(f'unreadable GNSS fix: {e}') from e
-  if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0) or not all(math.isfinite(v) for v in (lat, lon, acc, t_phone)):
+  if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0) or not all(
+      math.isfinite(v) for v in (lat, lon, acc, t_phone, speed, bearing, off)):
     raise BadFix('position out of range')
   if not 0.0 <= acc <= MAX_H_ACC_M:
     raise BadFix(f'accuracy {acc} m is not usable')
-  speed = d.get('speed')
-  bearing = d.get('bearing')
-  speed = float(speed) if speed is not None else 0.0
   if not 0.0 <= speed <= MAX_SPEED_MPS:
     raise BadFix(f'speed {speed} m/s is not usable')
-  bearing = float(bearing) % 360.0 if bearing is not None else 0.0
-  mount = d.get('mount') or {}
-  side = mount.get('side', lever_arm.LEFT)
-  off = float(mount.get('offset_m', lever_arm.DEFAULT_OFFSET_M))
+  bearing = bearing % 360.0
   if side not in (lever_arm.LEFT, lever_arm.RIGHT) or not 0.0 <= off <= lever_arm.MAX_OFFSET_M:
     raise BadFix('bad mount')
   clock.add(t_phone, arrival_s)

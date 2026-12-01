@@ -69,11 +69,19 @@ def _sigma(fix: Fix) -> float:
   return max(fix.h_acc_m, MIN_SIGMA_M)
 
 
+def _fix_ok(fix: Fix | None, now: float) -> bool:
+  if fix is None or not math.isfinite(now):
+    return False
+  if not all(math.isfinite(v) for v in (fix.t, fix.lat, fix.lon, fix.h_acc_m, fix.speed_mps, fix.bearing_deg)):
+    return False
+  return abs(now - fix.t) <= FRESH_S and fix.h_acc_m >= 0.0
+
+
 def combine(comma: Fix | None, phone: Fix | None, now: float, side: str, offset_m: float = lever_arm.DEFAULT_OFFSET_M,
             prior: Position | None = None) -> Position:
   """One position at time `now` from the comma's and the phone's latest fixes (either may be None)."""
-  comma_ok = comma is not None and abs(now - comma.t) <= FRESH_S
-  phone_ok = phone is not None and abs(now - phone.t) <= FRESH_S
+  comma_ok = _fix_ok(comma, now)
+  phone_ok = _fix_ok(phone, now)
   c = advance(comma, now) if comma_ok else None
   p = None
   if phone_ok:

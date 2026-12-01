@@ -38,8 +38,10 @@ def test_a_phone_clock_that_is_wrong_by_an_hour_still_lines_up():
 
 
 @pytest.mark.parametrize('bad', [
-  'not json', json.dumps({}), msg(lat=95.0), msg(lon=-181.0), msg(h_acc=-1.0), msg(h_acc=900.0), msg(speed=400.0), msg(t_ms='x'),
+  'not json', '[]', json.dumps({}), msg(lat=95.0), msg(lon=-181.0), msg(h_acc=-1.0), msg(h_acc=900.0), msg(speed=400.0),
+  msg(t_ms='x'), msg(speed=[]), msg(bearing='NaN'), msg(bearing='inf'), msg(mount='left'),
   msg(mount={'side': 'centre', 'offset_m': 0.2}), msg(mount={'side': 'left', 'offset_m': 5.0}),
+  msg(mount={'side': 'left', 'offset_m': 'NaN'}),
 ])
 def test_bad_messages_are_refused_and_do_not_disturb_the_clock(bad):
   clock = P.ClockOffset()

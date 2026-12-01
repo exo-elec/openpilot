@@ -18,6 +18,7 @@ and add-on speed/safety controllers (VTSC, MTSC, MSLC, NSLC, TLSC, DDSC, BRSC):
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import time
@@ -42,10 +43,13 @@ from exopilot.selfdrive.controls.lib.alcc import ALCC, ALCCInput, ALCCState, Bra
 from exopilot.selfdrive.controls.lib.blinker_pause import BlinkerPause
 from exopilot.selfdrive.controls.lib.cat import SteerRatioFilter
 from exopilot.selfdrive.controls.lib.dlat import DLAT, DLATSuggestion
+from exopilot.selfdrive.controls.lib.drive_mode import AGGRESSIVE, CUSTOM, RELAXED, STANDARD, DriveModeApplier
 from exopilot.selfdrive.controls.lib.driver_activity import DriverActivityMonitor
 from exopilot.selfdrive.controls.lib.green_light import GreenLightNotice
 from exopilot.selfdrive.controls.lib.lead_departure import LeadDepartureNotice
+from exopilot.selfdrive.controls.lib import longitudinal_params
 from exopilot.selfdrive.controls.lib.map_speed import MapSpeed
+from exopilot.selfdrive.controls.lib.pathd_consumer import PathAdjustFollower
 from exopilot.selfdrive.controls.lib.policy_arbiter import Mode as ArbiterMode
 from exopilot.selfdrive.controls.lib.rcsc import RoadCondition, RoadConditionCap, from_surface_score
 from exopilot.selfdrive.controls.lib.red import RED, REDState, curvature_nudge
@@ -53,6 +57,13 @@ from exopilot.selfdrive.controls.lib.rule_channel import RuleChannelConsumer
 from exopilot.selfdrive.controls.lib.soc import SOC
 from exopilot.selfdrive.controls.lib.soc_policy import SOCInput
 from exopilot.selfdrive.controls.lib.steering_policy import SteeringResumeRamp
+from exopilot.selfdrive.gridd.gridd import Gridd
+from exopilot.selfdrive.locationd import crosscheck, lever_arm, phone_fix
+from exopilot.selfdrive.locationd.lane_filter import LaneFilter, Observation
+from exopilot.selfdrive.monod.ground_ranging import GroundRanging
+from exopilot.selfdrive.pathd.nudge_extras import NudgeExtras
+from exopilot.selfdrive.pathd.object_sources import GriddSource
+from exopilot.selfdrive.pathd.pathd import SharedPathdHost
 
 metadrive = pytest.importorskip("metadrive")
 
@@ -1073,6 +1084,369 @@ def test_ngp10_metadrive_3d_traffic_mtsc_rcsc_tja_red_alcc_cat_lca_and_notices()
     print(
       f"METADRIVE_REPORT NGP10 LATERAL: alcc_modes=3/3 red_nudge={curvature_nudge(out_warn):.5f}",
       f"cat_sr={st_cat.steer_ratio:.2f} 3d_lc_handoff={v_pre_lc:.2f}->{v_lc_min:.2f}m/s 3d_soc={soc_offset_m:+.3f}m",
+    )
+  finally:
+    _clear_3d_vehicles(env, spawned)
+    env.close()
+
+
+class _CapPM:
+  def __init__(self):
+    self.sent: dict[str, list] = {}
+
+  def send(self, service: str, msg) -> None:
+    self.sent.setdefault(service, []).append(msg)
+
+
+def test_ngp10_metadrive_3d_drivemode_monod_gridd_pathd_and_locationd_loop(tmp_path, monkeypatch):
+  """Closed-loop MetaDrive 3D verification of the 3 remaining NGP10 pipelines:
+    1. DriveModeApplier + real Params + LongitudinalSettings + LongitudinalPlanner (eco < normal < sport + custom override).
+    2. End-to-end monod GroundRanging -> gridd Gridd/CameraTrackAnnotator -> pathd SharedPathdHost/GriddSource/NudgeExtras
+       -> controlsd PathAdjustFollower & LongitudinalPlanner(FeatureFlags.PATHD) with real 3D vehicles, conflict cancellation & stale drop.
+    3. locationd phone_fix + ClockOffset + lever_arm + crosscheck (AGREE / spoof DISAGREE_COMMA / PHONE_ONLY / BadFix)
+       + LaneFilter across a real MetaDrive 3D lane change (lane 0 -> lane 1).
+  """
+  from metadrive.envs.metadrive_env import MetaDriveEnv
+  from openpilot.common.params import Params
+
+  env = MetaDriveEnv(_straight_env_config())
+  spawned = []
+  try:
+    # --- Phase 1: DriveMode (eco < normal < sport + manual custom override) in MetaDrive 3D ---
+    params = Params(str(tmp_path / "params"))
+    clk = [10.0]
+    monkeypatch.setattr(
+      longitudinal_params,
+      "_default_settings",
+      longitudinal_params.LongitudinalSettings(params_factory=lambda: params, clock=lambda: clk[0]),
+    )
+    applier = DriveModeApplier(params)
+    expected_pers = {"eco": RELAXED, "normal": STANDARD, "sport": AGGRESSIVE}
+    peak_a: dict[str, float] = {}
+    v_end: dict[str, float] = {}
+
+    for mode in ("eco", "normal", "sport"):
+      clk[0] += 3.0  # past POLL_S (1.0s) and LongitudinalSettings CACHE_S (2.0s)
+      params.put("DriveMode", mode)
+      assert applier.update(now=clk[0]) is True
+      assert params.get("AccelerationProfile") == mode
+      assert params.get("LongitudinalPersonality") == expected_pers[mode]
+      assert params.get_bool("AdaptiveGapEnabled") is False
+      assert applier.current() == mode
+
+      env.reset()
+      v_init = _warmup_to_speed(env, 16.0, max_steps=180)
+      planner = LongitudinalPlanner(_make_cp(), init_v=v_init)
+      prev_v = v_init
+      pedal = _PedalPI()
+      mode_peak_a = -99.0
+      for _ in range(50):
+        v_ego = float(env.vehicle.speed)
+        a_ego = (v_ego - prev_v) / DT_MDL
+        prev_v = v_ego
+        steer_cmd, _, on_lane = _lane_center_steer(env)
+        assert on_lane
+        sm = _make_sm(v_ego=v_ego, v_cruise_kph=110.0, a_ego=a_ego)
+        planner.update(sm, feature_flags=0)
+        a_tgt = float(planner.output_a_target)
+        mode_peak_a = max(mode_peak_a, a_tgt)
+        env.step([steer_cmd, pedal.step(a_tgt, a_ego)])
+      peak_a[mode] = mode_peak_a
+      v_end[mode] = float(env.vehicle.speed)
+
+    assert peak_a["eco"] < peak_a["normal"] < peak_a["sport"], f"DriveMode accel ceilings not ordered: {peak_a}"
+    assert v_end["eco"] < v_end["normal"] < v_end["sport"], f"DriveMode 3D exit speeds not ordered: {v_end}"
+
+    # Driver changes personality manually (steering-wheel distance button) -> detected as custom and never overwritten.
+    params.put("LongitudinalPersonality", RELAXED)
+    assert applier.current() == CUSTOM
+    clk[0] += 3.0
+    assert applier.update(now=clk[0]) is False
+    assert params.get("LongitudinalPersonality") == RELAXED
+
+    # --- Phase 2: End-to-end monod GroundRanging -> gridd -> pathd (GriddSource + NudgeExtras) -> controlsd/planner ---
+    env.reset()
+    v_p2_start = _warmup_to_speed(env, 15.0, max_steps=180)
+    _, ego_lat_before = env.vehicle.lane.local_coordinates(env.vehicle.position)
+    # Spawn real 3D radar anchor lead (34m ahead, center) + slower encroaching vehicle on right lane edge (+1.70m right).
+    radar_lead_car = _spawn_3d_vehicle(env, long_offset_m=34.0, lat_offset_m=0.0)
+    encroacher = _spawn_3d_vehicle(env, long_offset_m=22.0, lat_offset_m=1.70)
+    spawned.extend([radar_lead_car, encroacher])
+
+    focal, img_h, img_w, cam_h = 2648.0, 1208, 1928, 1.22
+    cx, cy = img_w / 2.0, img_h / 2.0
+    gr = GroundRanging(focal_px=focal, frame_hw=(img_h, img_w), min_range_m=1.0, max_range_m=120.0)
+    gr.set_calibration([0.0, 0.0, 0.0], height=cam_h, view_from_calib_fn=lambda r, p, y: np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]))
+    g_t = [100.0]
+    gridd = Gridd(clock=lambda: g_t[0])
+    pm_g = _CapPM()
+    pm_p = _CapPM()
+    nudges = NudgeExtras()
+    pathd_host = SharedPathdHost(
+      _DictParams({"DPPMaxMode": 1}),
+      pm_p,
+      source=GriddSource(),
+      clock=lambda: g_t[0],
+      extras_provider=lambda sm_, objs_, v_: nudges.update(sm_["modelV2"], objs_, v_),
+    )
+    follower = PathAdjustFollower()
+    planner_pd = LongitudinalPlanner(_make_cp(), init_v=v_p2_start)
+    prev_v = v_p2_start
+    pedal = _PedalPI()
+
+    def _project_bbox(x_fwd: float, y_left: float, obj_h: float = 1.5, obj_w: float = 1.8) -> list[float]:
+      u = cx - y_left * focal / x_fwd
+      v_bot = cy + cam_h * focal / x_fwd
+      h_px = obj_h * focal / x_fwd
+      w_px = obj_w * focal / x_fwd
+      return [u - w_px / 2.0, v_bot - h_px, u + w_px / 2.0, v_bot]
+
+    first_frame_confirmed = None
+    max_path_offset_m = 0.0
+    min_path_speed_factor = 1.0
+    min_ego_lat = float(ego_lat_before)
+    confirmed_vrel_seen = False
+
+    for step in range(45):
+      g_t[0] += DT_MDL
+      v_ego = float(env.vehicle.speed)
+      a_ego = (v_ego - prev_v) / DT_MDL
+      prev_v = v_ego
+      _drive_3d_actor(radar_lead_car, target_v=max(v_ego, 14.0), target_lat_offset=0.0, ref_lane=env.vehicle.lane)
+      _drive_3d_actor(encroacher, target_v=8.0, target_lat_offset=1.70, ref_lane=env.vehicle.lane)
+
+      lane = env.vehicle.lane
+      ego_long, ego_lat = lane.local_coordinates(env.vehicle.position)
+      lead_long, lead_lat = lane.local_coordinates(radar_lead_car.position)
+      enc_long, enc_lat = lane.local_coordinates(encroacher.position)
+      dx_lead = max(5.0, float(lead_long - ego_long) - 4.5)
+      y_left_lead = -float(lead_lat - ego_lat)
+      dx_enc = max(3.0, float(enc_long - ego_long) - 4.5)
+      y_left_enc = -float(enc_lat - ego_lat)
+
+      dets = [
+        {"class": "car", "confidence": 0.92, "bbox": _project_bbox(dx_lead, y_left_lead), "distance_m": dx_lead * 1.4},
+        {"class": "car", "confidence": 0.90, "bbox": _project_bbox(dx_enc, y_left_enc), "distance_m": dx_enc * 1.4},
+      ]
+      changed = gr.apply(dets, radar_leads=[(dx_lead, y_left_lead)])
+      assert changed == 2
+      for d in dets:
+        expected_src = "height" if d["bbox"][3] >= img_h - 2 else "ground"
+        assert d["range_source"] == expected_src
+
+      md_msg = messaging.new_message("monoDetections", valid=True)
+      md_items = md_msg.monoDetections.init("detections", len(dets))
+      for i, d in enumerate(dets):
+        md_items[i].trackId = 0
+        md_items[i].className = d["class"]
+        md_items[i].x = float(d["distance_m"])
+        md_items[i].y = float(d["lateral_m"])
+        md_items[i].confidence = float(d["confidence"])
+        md_items[i].cameraSource = "road"
+
+      sm_g = _FakeSM({"monoDetections": md_msg.monoDetections})
+      assert gridd.tick(sm_g, pm_g) is True
+      so_msg = pm_g.sent["stereoObjects"][-1]
+      if step == 0:
+        first_frame_confirmed = len(so_msg.stereoObjects.objects)
+      if any(o.vRel < -1.0 for o in so_msg.stereoObjects.objects):
+        confirmed_vrel_seen = True
+
+      sm_p = _make_sm(v_ego=v_ego, v_cruise_kph=65.0, a_ego=a_ego, lead_one=(dx_lead, float(radar_lead_car.speed), 1))
+      sm_p["stereoObjects"] = so_msg.stereoObjects
+      sm_p.valid["stereoObjects"] = True
+      sm_p.alive["stereoObjects"] = True
+      sm_p["monoDetections"] = md_msg.monoDetections
+      sm_p.valid["monoDetections"] = True
+      sm_p.alive["monoDetections"] = True
+      assert pathd_host.tick(sm_p) is True
+      pa_msg = pm_p.sent["pathAdjust"][-1]
+      pa = pa_msg.pathAdjust
+      max_path_offset_m = max(max_path_offset_m, float(pa.offsetM))
+      min_path_speed_factor = min(min_path_speed_factor, float(pa.speedFactor))
+
+      # controlsd PathAdjustFollower slews offset left (+) -> physically shifts MetaDrive car left (-local_lat) inside lane.
+      slewed_off = follower.update(float(pa.offsetM), fresh=True, allowed=True, dt=DT_MDL)
+      heading_err = lane.heading_theta_at(ego_long + 3.0) - env.vehicle.heading_theta
+      heading_err = (heading_err + math.pi) % (2 * math.pi) - math.pi
+      _, _, on_lane = env.vehicle.navigation._get_current_lane(env.vehicle)
+      assert on_lane
+      # Target local_lat = -slewed_off (left of lane center) + curvature bias from PathAdjustFollower
+      steer_cmd = float(np.clip(heading_err * 1.6 + (ego_lat + slewed_off) * 0.65 + follower.curvature_delta() * 15.0, -1.0, 1.0))
+
+      sm_plan = _make_sm(v_ego=v_ego, v_cruise_kph=65.0, a_ego=a_ego, path_adjust=pa)
+      planner_pd.update(sm_plan, feature_flags=FeatureFlags.PATHD)
+      min_ego_lat = min(min_ego_lat, float(ego_lat))
+      env.step([steer_cmd, pedal.step(float(planner_pd.output_a_target), a_ego)])
+
+    v_p2_end = float(env.vehicle.speed)
+    assert first_frame_confirmed == 0, "Gridd must withhold unconfirmed tracks on frame 1"
+    assert confirmed_vrel_seen, "Gridd CameraTrackAnnotator never produced closing vRel < -1 m/s"
+    assert max_path_offset_m > 0.10, f"pathd did not nudge left away from right 3D encroacher: {max_path_offset_m:.3f}"
+    assert min_path_speed_factor < 1.0, f"pathd did not request slowdown: {min_path_speed_factor:.3f}"
+    assert min_ego_lat < float(ego_lat_before) - 0.12, f"MetaDrive ego did not shift left inside lane: {ego_lat_before:.2f} -> {min_ego_lat:.2f}"
+    assert v_p2_end < v_p2_start - 1.0, f"LongitudinalPlanner PATHD did not slow ego: {v_p2_start:.2f} -> {v_p2_end:.2f}"
+
+    # Safety edge 1: symmetric left & right encroachers -> tighten-only arbiter cancels lateral offset while keeping slowdown.
+    so_sym = messaging.new_message("stereoObjects", valid=True)
+    sym_objs = so_sym.stereoObjects.init("objects", 2)
+    for idx_o, y_side in enumerate((-1.65, +1.65)):
+      sym_objs[idx_o].trackId = 50 + idx_o
+      sym_objs[idx_o].dRel = 14.0
+      sym_objs[idx_o].yRel = y_side
+      sym_objs[idx_o].vRel = -6.0
+      sym_objs[idx_o].vyRel = 0.0
+      sym_objs[idx_o].prob = 0.92
+      sym_objs[idx_o].obstacleType = "vehicle"
+      sym_objs[idx_o].className = "car"
+    g_t[0] += DT_MDL
+    sm_sym = _make_sm(v_ego=14.0, v_cruise_kph=65.0)
+    sm_sym["stereoObjects"] = so_sym.stereoObjects
+    sm_sym.valid["stereoObjects"] = True
+    sm_sym.alive["stereoObjects"] = True
+    conflict_host = SharedPathdHost(_DictParams({"DPPMaxMode": 0}), pm_p, source=GriddSource(), clock=lambda: g_t[0])
+    assert conflict_host.tick(sm_sym) is True
+    pa_sym = pm_p.sent["pathAdjust"][-1].pathAdjust
+    assert abs(float(pa_sym.offsetM)) < 1e-6 and float(pa_sym.speedFactor) < 1.0
+
+    # Safety edge 2: stale monoDetections -> Gridd publishes nothing and PathAdjustFollower slews back to 0.
+    g_t[0] += DT_MDL
+    sm_stale = _FakeSM({"monoDetections": md_msg.monoDetections})
+    sm_stale.valid["monoDetections"] = False
+    assert gridd.tick(sm_stale, pm_g) is False
+    for _ in range(100):
+      off_decay = follower.update(0.5, fresh=False, allowed=True, dt=DT_MDL)
+    assert abs(off_decay) < 1e-6
+
+    # --- Phase 3: locationd phone_fix + ClockOffset + lever_arm + crosscheck + LaneFilter in MetaDrive 3D ---
+    _clear_3d_vehicles(env, spawned)
+    env.reset()
+    _warmup_to_speed(env, 12.0, max_steps=160)
+    lat0, lon0 = 13.7563, 100.5018
+    m_lat, m_lon = lever_arm.metres_per_degree(lat0)
+    clock_off = phone_fix.ClockOffset()
+    prior_pos = None
+    max_agree_err_m = 0.0
+    t_sim = 5000.0
+    phone_mount_side, phone_mount_off = lever_arm.RIGHT, 0.25
+
+    for step_loc in range(15):
+      steer_cmd, _, _ = _lane_center_steer(env)
+      env.step([steer_cmd, 0.2])
+      t_sim += DT_MDL
+      ex, ey = float(env.vehicle.position[0]), float(env.vehicle.position[1])
+      v_ego = float(env.vehicle.speed)
+      # Map MetaDrive (x=+north, y=-east) into WGS84 heading_deg (0=north, 90=east).
+      true_lat = lat0 + ex / m_lat
+      true_lon = lon0 - ey / m_lon
+      bearing_deg = (-math.degrees(float(env.vehicle.heading_theta))) % 360.0
+      # Phone mounted 0.25 m to car's right; USB cable has 0.01 s min latency with 0.15 s jitter spikes.
+      delay_s = 0.01 if step_loc % 3 == 0 else 0.15
+      h_rad = math.radians(bearing_deg)
+      right_e, right_n = math.cos(h_rad), -math.sin(h_rad)
+      back_m = v_ego * delay_s
+      p_lat = true_lat + (phone_mount_off * right_n - back_m * math.cos(h_rad)) / m_lat
+      p_lon = true_lon + (phone_mount_off * right_e - back_m * math.sin(h_rad)) / m_lon
+      payload = json.dumps({
+        "t_ms": int((1_760_000_000.0 + t_sim - delay_s) * 1000),
+        "lat": p_lat,
+        "lon": p_lon,
+        "h_acc": 1.0,
+        "speed": v_ego,
+        "bearing": bearing_deg,
+        "mount": {"side": phone_mount_side, "offset_m": phone_mount_off},
+      })
+      p_fix, p_mount = phone_fix.parse(payload, arrival_s=t_sim, clock=clock_off)
+      c_fix = crosscheck.Fix(t_sim, true_lat, true_lon, 3.0, v_ego, bearing_deg)
+      pos = crosscheck.combine(c_fix, p_fix, t_sim, p_mount.side, p_mount.offset_m, prior=prior_pos)
+      assert pos.state == crosscheck.AGREE and pos.degraded is False and pos.h_acc_m < 1.0
+      err_m = lever_arm.distance_m(true_lat, true_lon, pos.lat, pos.lon)
+      max_agree_err_m = max(max_agree_err_m, err_m)
+      prior_pos = pos
+
+    assert max_agree_err_m < 0.5, f"Lever-arm/dead-reckon agreement error too high: {max_agree_err_m:.3f} m"
+
+    # Multipath/spoof jump (+25m east) on phone -> crosscheck rejects phone and keeps comma!
+    spoof_fix = crosscheck.Fix(t_sim, p_fix.lat, p_fix.lon + 25.0 / m_lon, 1.0, v_ego, bearing_deg)
+    pos_spoof = crosscheck.combine(c_fix, spoof_fix, t_sim, phone_mount_side, phone_mount_off, prior=prior_pos)
+    assert pos_spoof.state == crosscheck.DISAGREE_COMMA and pos_spoof.source == "comma" and pos_spoof.degraded is True
+
+    # Comma dropout -> clean PHONE_ONLY fallback with lever-arm compensation intact.
+    pos_phone_only = crosscheck.combine(None, p_fix, t_sim, phone_mount_side, phone_mount_off, prior=prior_pos)
+    assert pos_phone_only.state == crosscheck.PHONE_ONLY and pos_phone_only.degraded is True
+    assert lever_arm.distance_m(true_lat, true_lon, pos_phone_only.lat, pos_phone_only.lon) < 0.5
+
+    # Malformed phone fixes (NaN bearing, non-dict mount) rejected cleanly without disturbing ClockOffset.
+    offset_before = clock_off.offset
+    for bad_payload in (
+      json.dumps({"t_ms": 1000, "lat": 13.7, "lon": 100.5, "h_acc": 1.0, "bearing": "NaN"}),
+      json.dumps({"t_ms": 1000, "lat": 13.7, "lon": 100.5, "h_acc": 1.0, "mount": "right"}),
+    ):
+      with pytest.raises(phone_fix.BadFix):
+        phone_fix.parse(bad_payload, arrival_s=t_sim + 1.0, clock=clock_off)
+    assert clock_off.offset == offset_before
+
+    # LaneFilter across a real MetaDrive 3D lane change on the 2-lane (4.0m) highway!
+    lf = LaneFilter()
+    lane_w, n_lanes = 4.0, 2
+    start_lane_idx = int(env.vehicle.lane_index[2])
+    target_lane_idx = 1 - start_lane_idx
+    prev_lane_idx = start_lane_idx
+    est_before = None
+    for _ in range(15):
+      steer_cmd, _, _ = _lane_center_steer(env)
+      env.step([steer_cmd, 0.2])
+      _, l_lat = env.vehicle.lane.local_coordinates(env.vehicle.position)
+      idx_now = int(env.vehicle.lane_index[2])
+      ll_m = lane_w / 2.0 + float(l_lat)
+      rl_m = lane_w / 2.0 - float(l_lat)
+      est_before = lf.update(Observation(
+        left_line_m=ll_m, right_line_m=rl_m,
+        left_edge_m=ll_m + idx_now * lane_w, right_edge_m=rl_m + (n_lanes - 1 - idx_now) * lane_w,
+        lane_count=n_lanes,
+      ))
+    assert est_before is not None and est_before.lane_index == start_lane_idx and est_before.confidence >= 0.7
+
+    # Physically steer the real MetaDrive 3D car into the adjacent lane and track with LaneFilter!
+    est_after = None
+    reached_target_steps = 0
+    for _ in range(120):
+      idx_now = int(env.vehicle.lane_index[2])
+      lc_evt = 0
+      if idx_now != prev_lane_idx:
+        # lane_filter convention: +1 = changed left (index decreased), -1 = changed right (index increased)
+        lc_evt = 1 if idx_now < prev_lane_idx else -1
+        prev_lane_idx = idx_now
+      lane = env.vehicle.lane
+      l_long, l_lat = lane.local_coordinates(env.vehicle.position)
+      heading_err = lane.heading_theta_at(l_long + 4.0) - env.vehicle.heading_theta
+      heading_err = (heading_err + math.pi) % (2 * math.pi) - math.pi
+      if idx_now != target_lane_idx:
+        # Steer toward target lane (right => negative steer, left => positive steer)
+        bias_lat = -2.2 if target_lane_idx > idx_now else 2.2
+        steer_cmd = float(np.clip(heading_err * 1.4 + (float(l_lat) + bias_lat) * 0.22, -0.35, 0.35))
+      else:
+        steer_cmd = float(np.clip(heading_err * 1.6 + float(l_lat) * 0.25, -1.0, 1.0))
+        reached_target_steps += 1
+      env.step([steer_cmd, 0.25])
+      ll_m = lane_w / 2.0 + float(l_lat)
+      rl_m = lane_w / 2.0 - float(l_lat)
+      est_after = lf.update(Observation(
+        left_line_m=ll_m, right_line_m=rl_m,
+        left_edge_m=ll_m + idx_now * lane_w, right_edge_m=rl_m + (n_lanes - 1 - idx_now) * lane_w,
+        lane_change=lc_evt, lane_count=n_lanes,
+      ))
+      if reached_target_steps >= 15 and est_after.lane_index == target_lane_idx and est_after.confidence >= 0.7:
+        break
+
+    assert reached_target_steps >= 10, f"MetaDrive car failed to complete 3D lane change {start_lane_idx}->{target_lane_idx}"
+    assert est_after is not None and est_after.lane_index == target_lane_idx and est_after.confidence >= 0.7
+    assert est_after.lane_width_m is not None and abs(est_after.lane_width_m - lane_w) < 0.25
+
+    print(
+      f"METADRIVE_REPORT NGP10 GAPS: drivemode_v={v_end['eco']:.2f}<{v_end['normal']:.2f}<{v_end['sport']:.2f}m/s",
+      f"monod->gridd->pathd_off={max_path_offset_m:+.3f}m lat={ego_lat_before:.2f}->{min_ego_lat:.2f}m v={v_p2_start:.2f}->{v_p2_end:.2f}m/s",
+      f"gnss_agree_err={max_agree_err_m:.3f}m spoof={pos_spoof.state} lane={start_lane_idx}->{est_after.lane_index}(conf={est_after.confidence:.2f})",
     )
   finally:
     _clear_3d_vehicles(env, spawned)

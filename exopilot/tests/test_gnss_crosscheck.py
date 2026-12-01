@@ -80,3 +80,11 @@ def test_a_claimed_accuracy_better_than_the_floor_is_not_believed():
 def test_bad_speed_is_not_used_to_carry_a_fix():
   f = fix(t=99.0, speed=500.0, bearing=90.0)
   assert X.advance(f, 100.0) == f
+
+
+def test_nonfinite_phone_bearing_cannot_poison_combined_position():
+  comma = fix(acc=2.5)
+  bad_phone = X.Fix(100.0, LAT, LON, 1.0, 10.0, float('nan'))
+  pos = X.combine(comma, bad_phone, 100.0, L.LEFT, 0.2)
+  assert pos.state == X.COMMA_ONLY and pos.source == 'comma'
+  assert pos.lat == pytest.approx(comma.lat) and pos.lon == pytest.approx(comma.lon)
