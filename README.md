@@ -44,7 +44,7 @@ ExoPilot has not been road-certified on a real vehicle. Read [docs/SAFETY.md](do
 
 ## Feature Comparison: openpilot → EDP10 → NGP10 → EOP10 → 01M → 02M
 
-**Reviewed:** 2026-11-28 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (portable `exopilot/` Python modules flow byte-identical `NGP10 → EOP10 → 01M → 02M`)
+**Reviewed:** 2026-12-01 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**128 portable Python modules** flow byte-identical `NGP10 → EOP10 → 01M → 02M`)
 
 ```mermaid
 flowchart LR
@@ -65,7 +65,7 @@ flowchart LR
 | Hardware target | comma 3/3X | comma 3/3X | comma 3/3X | Rockchip RK3588/RK3576 | RK3588 | RK3576 |
 | Vehicle interface | `card` + OpenDBC | `card` + vendored OpenDBC (BYD/Chery) | `card` + pinned OpenDBC | `socketd` + BrownPanda gateway | Carried | Carried |
 | UI backend | Native C++ Qt | DragonPilot C++ Qt | Native C++ Qt + `features_panel` + `MapdAreaRows` | Native C++ Qt (`1024×600`) | Native C++ Qt (`1024×600` themed) | Native C++ Qt (`1600×600` wide) |
-| Phone BigModel & PLP v5 | ❌ | ❌ | ✅ USB/TCP `plpd` + one-way RKNN/Tinygrad fallback | ✅ USB + BLE GATT | Carried | Carried |
+| Phone BigModel & PLP v5 | ❌ | ❌ | ✅ USB/TCP `plpd` (`5601`) + one-way local fallback (iOS Apple Silicon & Snapdragon 8-series: S25/S26, POCO F8/F9 Ultra) | ✅ USB + BLE GATT | Carried | Carried |
 
 ### Longitudinal Foundation & Speed Controllers
 
@@ -107,16 +107,19 @@ flowchart LR
 | 👁️ | **Portable `MonoD` + `GridD-lite` + `PathD`/`DPP`** | Experimental Tinygrad YOLO road perception, cut-in speed trim, and bounded `PolicyArbiter` supervision flowing byte-identical down to Rockchip `EOP10` |
 | 🛡️ | **SAM (`driveractivityd`) + BRSC + DDSC** | Speed-banded steering/pedal activity monitoring, comma-3 `-v[0]` vertical-IMU roughness control with finite/dropout guards, and unthrottled brake-release responsiveness |
 
-### 🧪 Host Simulation & MetaDrive Verification (2026-11-28)
+### 🧪 Host Simulation & MetaDrive 3D Verification (2026-12-01)
 
-Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU + PoCL 5.0 OpenCL):
-- **Core unit, controls, longitudinal maneuvers, following distance, messaging & regressions**: `1,218 passed` (+ `58` subtests, including 62/62 `test_longitudinal.py` and 18/18 `test_following_distance.py`), C++ `common/tests/test_common` (`6,046` assertions / 7 cases) & `scons` C++ Qt UI (`selfdrive/ui/ui`) build clean.
-- **MetaDrive 3D closed-loop behavioral suite** (`exopilot/tests/test_ngp10_metadrive_loop.py`, WSLg RTX 4050 EGL + PoCL OpenCL NV12 + VisionIPC):
-  - **VTSC + DLON + DLAT + Camera Pipeline**: R=60 m curve slowdown & exit straight recovery, 100% in-lane, DLAT laneful↔laneless arbitration, DLON sharp-curve trigger, RTX 4050 → PoCL OpenCL NV12 → VisionIPC frames.
-  - **TLSC P0 Safety**: stops cleanly before 60 m red light in MetaDrive physics (`x <= stop_line`, `v < 0.5 m/s`), holds standstill, immediately clears on confirmed green, accelerates through intersection.
-  - **MTSC + MSLC/NSLC (`SpeedPolicy.LOWEST`)**: caps MetaDrive speed to the lower posted limit (36 km/h vs 50 km/h) and accelerates cleanly when limits rise.
-  - **BRSC & Brake Release**: rejects longitudinal `v[2]` excitation, slows on vertical `-v[0]` roughness, clears immediately on IMU dropout, and never throttles brake release from `-2.5 m/s²`.
-  - **SAM → DDSC + MonoD Cut-In + PathD/DPP + ALCC + SOC**: decays SAM awareness → slows distracted car via DDSC → recovers on `steeringPressed`; verifies cut-in braking, `SUPERVISE` arbitration, ALCC enablement, and SOC lateral offset.
+Full telemetry & bug log: [`exopilot/tests/METADRIVE_VERIFICATION_LOG.md`](exopilot/tests/METADRIVE_VERIFICATION_LOG.md)
+
+Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU EGL + PoCL 5.0 OpenCL + Android 14 AVD):
+- **Host unit, controls, longitudinal, bigmodel, PLP, locationd & boundary suites**: **`778 passed`** in `exopilot/tests/` + `test_boundaries.py` (**4/4**), plus C++ `common/tests/test_common` (`6,046` assertions) and `scons` C++ Qt UI (`selfdrive/ui/ui`) clean.
+- **NGP10 MetaDrive 3D closed-loop suite (`exopilot/tests/test_ngp10_metadrive_loop.py` — 4/4 PASS, 100% of NGP10 driving pipelines)**:
+  - **VTSC + DLON + DLAT + Camera Pipeline**: R=60 m curve slowdown & exit recovery (`8.71 -> 10.81 m/s`), `320/320` on-lane, DLAT laneful↔laneless, RTX 4050 → PoCL OpenCL NV12 → VisionIPC (`16` frames).
+  - **TLSC P0 + MSLC/NSLC + BRSC + SAM/DDSC**: red-light virtual stop-line full stop (`41.1 m / 60 m`, `0.00 m/s`) + instant green/gas release; `SpeedPolicy.LOWEST` (`9.23 m/s`); BRSC vertical `-v[0]` roughness + `v[2]` rejection + IMU dropout reset; SAM → DDSC decay & `steeringPressed` recovery.
+  - **3D Traffic (`MTSC`/`RCSC`/`TJA`/`CutIn`/`PathD·DPP`/`ALCC`/`RED`/`CAT`/`LCAdjacentLeadHandoff`/`SOC`)**: real 3D stop-and-go (`min_gap=8.00 m`), 3D cut-in accel clamp, `MTSC -> VTSC` handover, `RCSC` wet slowdown, `ALCC` 3 brake modes, `RED` warning/critical nudge, 3D adjacent-car LCA handoff & `SOC`.
+  - **`DriveMode` + Full `monod -> gridd -> pathd -> controlsd/planner` + `locationd` GNSS/`LaneFilter`**: `DriveMode` strictly ordered 3D exit speeds (`eco 17.92 < normal 18.33 < sport 18.48 m/s`) + steering-wheel `custom` preservation; `GroundRanging` → `Gridd` → `SharedPathdHost` (`GriddSource` + `NudgeExtras`) physically shifts ego left away from right-edge 3D encroacher (`lat: 0.00 -> -0.38 m`, `v: 15.01 -> 12.86 m/s`) with symmetric conflict cancellation & stale drop; `phone_fix`/`lever_arm`/`crosscheck` (`0.111 m` agreement error, `+25 m` phone spoof → `DISAGREE_COMMA`, `NaN`/malformed `BadFix` guard) + `LaneFilter` real 3D lane change (`0 -> 1`, `conf=0.98`).
+- **Cross-Repo MetaDrive 3D & Live Android 14 APK (`test_bigmodel_navpilot_jetlink_metadrive_loop.py` 5/5 PASS + `test_android_apk_metadrive_loop.py` 2/2 PASS)**:
+  - Real `big_driving_{vision,policy}.onnx` over TCP + `BigModelFacade(ONE_WAY)` + `BigModelGate` mid-drive unplug (`p50=31.2 ms`), live NavPilot Dart NPBM (`12` bit-exact frames + `SIGKILL` fallback), live NavPilot Dart PLP v5 (`MTU=16384` → `MTSC` `16.09 -> 10.39 m/s`), live `jetlink` v3 (`15` frames, `p50=0.78 ms`), live Flutter `PilotLinkManager` BLE ↔ `plpd` break-before-make failover & capability reconciliation (`dupes=0`, `core_only_locate_null=True`), and live Android 14 AOT APK ↔ `adb reverse` ↔ MetaDrive 3D (`48 MB` `arm64-v8a` `--release` APK verified).
 
 ---
 
