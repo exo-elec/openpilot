@@ -1,0 +1,406 @@
+"""Portable device-side PLP v5 companion service handlers (`device`, `vehicle`, `drive`, `perception`).
+
+Pure standard library plus `exopilot.system.plp`: no cereal, BlueZ or Params hard dependency,
+so the exact same module runs on comma 3 (`plpd`), ExoPilot boards (`plpd` + `plp_gatt`) and
+host-side tests. Every advertised service is backed by live handlers; unenabled services are
+never included in `advertised_services()` and outbound sends are gated on negotiated capabilities.
+"""
+from __future__ import annotations
+
+import json
+import math
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from exopilot.system.plp import dispatch
+from exopilot.system.plp import registry
+from exopilot.system.plp.channel import Message
+from exopilot.system.plp.frame import CH_INTERACTIVE, CH_REALTIME, ENC_JSON
+from exopilot.system.plp.session import PlpSession
+
+PROTOCOL_VERSION = '5.0.0'
+
+# Canonical profile string -> (LongitudinalPersonality enum int, DriveMode preset name).
+PROFILE_MAP: dict[str, tuple[int, str]] = {
+  'aggressive': (0, 'sport'),
+  'sport': (0, 'sport'),
+  'standard': (1, 'normal'),
+  'normal': (1, 'normal'),
+  'adaptive': (1, 'normal'),
+  'relaxed': (2, 'eco'),
+  'eco': (2, 'eco'),
+  'traffic': (3, 'eco'),
+  'range_saver': (3, 'eco'),
+}
+
+_DEVICE_INFO = registry.BY_NAME['device.info']
+_VEHICLE_TELEMETRY = registry.BY_NAME['vehicle.telemetry']
+_DRIVE_PROFILE = registry.BY_NAME['drive.profile']
+_DRIVE_ADAS_STATE = registry.BY_NAME['drive.adas_state']
+_PERCEPTION_BLIND_SPOT = registry.BY_NAME['perception.blind_spot']
+_PERCEPTION_RADAR_PAIR_CONTROL = registry.BY_NAME['perception.radar_pair_control']
+_PERCEPTION_RADAR_PAIR_STATUS = registry.BY_NAME['perception.radar_pair_status']
+
+
+@dataclass(frozen=True)
+class DrivingProfileCommand:
+  profile: str
+  personality: int
+  drive_mode: str
+  accel_limit: float | None = None
+  max_speed: float | None = None
+  follow_distance: float | None = None
+  received_at: float = 0.0
+
+
+def _decode_json_object(raw: bytes, label: str) -> dict:
+  try:
+    obj = json.loads(raw)
+  except (UnicodeDecodeError, ValueError) as e:
+    raise ValueError(f'{label}: invalid json: {e}') from e
+  if not isinstance(obj, dict):
+    raise ValueError(f'{label}: payload must be a JSON object')
+  return obj
+
+
+def _require_finite_float(value: object, name: str, *, min_value: float | None = None, max_value: float | None = None) -> float:
+  if isinstance(value, bool) or not isinstance(value, (int, float)):
+    raise ValueError(f'{name} must be a number')
+  num = float(value)
+  if not math.isfinite(num):
+    raise ValueError(f'{name} must be finite')
+  if min_value is not None and num < min_value:
+    raise ValueError(f'{name} must be >= {min_value}')
+  if max_value is not None and num > max_value:
+    raise ValueError(f'{name} must be <= {max_value}')
+  return num
+
+
+def _optional_finite_float(data: dict, key: str, *, min_value: float | None = None, max_value: float | None = None) -> float | None:
+  if key not in data or data[key] is None:
+    return None
+  return _require_finite_float(data[key], key, min_value=min_value, max_value=max_value)
+
+
+def _encode_strict_json(payload: dict) -> bytes:
+  return json.dumps(payload, separators=(',', ':'), allow_nan=False).encode()
+
+
+def parse_driving_profile(raw: bytes, received_at: float = 0.0) -> DrivingProfileCommand:
+  """Validate and normalize an inbound `drive.profile` JSON payload."""
+  data = _decode_json_object(raw, 'drive.profile')
+  raw_profile = data.get('profile')
+  if not isinstance(raw_profile, str):
+    raise ValueError('drive.profile: profile must be a string')
+  profile = raw_profile.strip().lower()
+  if profile not in PROFILE_MAP:
+    raise ValueError(f'drive.profile: unknown profile {raw_profile!r}')
+  personality, drive_mode = PROFILE_MAP[profile]
+  accel_limit = _optional_finite_float(data, 'accelLimit', min_value=0.1, max_value=10.0)
+  max_speed = _optional_finite_float(data, 'maxSpeed', min_value=1.0, max_value=400.0)
+  follow_distance = _optional_finite_float(data, 'followDistance', min_value=0.1, max_value=10.0)
+  for jerk_key in ('jerkAcceleration', 'jerkDeceleration', 'jerkDanger', 'jerkSpeed', 'jerkSpeedDecrease'):
+    _optional_finite_float(data, jerk_key, min_value=0.0, max_value=50.0)
+  return DrivingProfileCommand(
+    profile=profile,
+    personality=personality,
+    drive_mode=drive_mode,
+    accel_limit=accel_limit,
+    max_speed=max_speed,
+    follow_distance=follow_distance,
+    received_at=received_at,
+  )
+
+
+def parse_radar_pair_control(raw: bytes) -> bool:
+  """Validate an inbound `perception.radar_pair_control` JSON payload (`{"open": bool}`)."""
+  data = _decode_json_object(raw, 'perception.radar_pair_control')
+  val = data.get('open')
+  if not isinstance(val, bool):
+    raise ValueError('perception.radar_pair_control: open must be a boolean')
+  return val
+
+
+def build_device_info(
+  *,
+  hardware: str = 'unknown',
+  requires_pairing: bool = False,
+  is_paired: bool = True,
+  supported_services: tuple[str, ...] = (),
+  supports_mode22: bool = False,
+  supported_obd_modes: tuple[str, ...] = (),
+  supported_vehicles: tuple[str, ...] = (),
+) -> dict:
+  """Build a `device.info` JSON body matching NavPilot's `DeviceCapabilities.fromJson` contract."""
+  return {
+    'protocolVersion': PROTOCOL_VERSION,
+    'deviceType': 'openpilot',
+    'platform': 'openpilot',
+    'hardware': str(hardware),
+    'requiresPairing': bool(requires_pairing),
+    'isPaired': bool(is_paired),
+    'supportsMode22': bool(supports_mode22),
+    'supportedOBDModes': list(supported_obd_modes),
+    'supportedServices': list(supported_services),
+    'supportedVehicles': list(supported_vehicles),
+  }
+
+
+def build_vehicle_telemetry(
+  *,
+  speed_mps: float,
+  steering_angle_deg: float,
+  gear: str = 'unknown',
+  left_turn_signal: bool | None = None,
+  right_turn_signal: bool | None = None,
+  timestamp_ms: int | None = None,
+  extra: dict | None = None,
+) -> dict:
+  """Build a `vehicle.telemetry` JSON body matching NavPilot's `VehicleData.fromTelemetryMap`."""
+  v = _require_finite_float(speed_mps, 'speed_mps')
+  steer = _require_finite_float(steering_angle_deg, 'steering_angle_deg')
+  payload: dict[str, object] = {
+    'speedMps': round(v, 3),
+    'steeringAngleDeg': round(steer, 2),
+    'gear': str(gear),
+  }
+  if left_turn_signal is not None:
+    payload['leftTurnSignal'] = bool(left_turn_signal)
+  if right_turn_signal is not None:
+    payload['rightTurnSignal'] = bool(right_turn_signal)
+  if timestamp_ms is not None:
+    payload['timestamp'] = int(timestamp_ms)
+  if extra:
+    for k, val in extra.items():
+      if isinstance(val, float) and not math.isfinite(val):
+        raise ValueError(f'vehicle.telemetry: non-finite field {k!r}')
+      payload[str(k)] = val
+  return payload
+
+
+def build_adas_state(
+  *,
+  enabled: bool,
+  state: str,
+  engaged: bool,
+  v_cruise: float,
+  lat_active: bool,
+  long_active: bool,
+) -> dict:
+  """Build a `drive.adas_state` JSON body."""
+  cruise = _require_finite_float(v_cruise, 'v_cruise')
+  return {
+    'enabled': bool(enabled),
+    'state': str(state),
+    'engaged': bool(engaged),
+    'vCruise': round(cruise, 2),
+    'latActive': bool(lat_active),
+    'longActive': bool(long_active),
+  }
+
+
+def apply_profile_to_params(params, cmd: DrivingProfileCommand) -> None:
+  """Apply a validated driving profile command to a real openpilot Params store.
+
+  `LongitudinalPersonality` is typed `INT` and `DriveMode` is typed `STRING` in
+  `common/params_keys.h`, so types must match exactly for Cython `Params`.
+  """
+  if params is None:
+    return
+  put_nb = getattr(params, 'put_nonblocking', None)
+  put = put_nb if callable(put_nb) else params.put
+  put('LongitudinalPersonality', int(cmd.personality))
+  put('DriveMode', str(cmd.drive_mode))
+
+
+def apply_radar_pair_open_to_params(params, open_window: bool) -> None:
+  """Apply `perception.radar_pair_control` (`BLERadarPairingOpen`, typed `BOOL`)."""
+  if params is None:
+    return
+  put_bool = getattr(params, 'put_bool', None)
+  if callable(put_bool):
+    put_bool('BLERadarPairingOpen', bool(open_window))
+  else:
+    params.put('BLERadarPairingOpen', bool(open_window))
+
+
+class CompanionHandlers:
+  """Shared PLP v5 companion handlers for USB (`plpd`) and BLE (`plp_gatt`)."""
+
+  def __init__(
+    self,
+    *,
+    hardware: str = 'unknown',
+    requires_pairing: bool = False,
+    is_paired: bool = True,
+    enable_vehicle: bool = True,
+    enable_drive: bool = True,
+    enable_perception: bool = False,
+    device_info_provider: Callable[[], dict] | None = None,
+    on_profile: Callable[[DrivingProfileCommand], None] | None = None,
+    on_radar_pair_control: Callable[[bool], None] | None = None,
+    clock: Callable[[], float] = time.monotonic,
+  ) -> None:
+    self.hardware = hardware
+    self.requires_pairing = requires_pairing
+    self.is_paired = is_paired
+    self.enable_vehicle = enable_vehicle
+    self.enable_drive = enable_drive
+    self.enable_perception = enable_perception
+    self._device_info_provider = device_info_provider
+    self._on_profile_cb = on_profile
+    self._on_radar_pair_control_cb = on_radar_pair_control
+    self.clock = clock
+
+    self.latest_profile: DrivingProfileCommand | None = None
+    self.profile_updates = 0
+    self.latest_radar_pair_open: bool | None = None
+    self.capabilities_requests = 0
+
+  def advertised_services(self) -> tuple[tuple[str, int, int], ...]:
+    """Return only services backed by active handlers on this host."""
+    svcs: list[tuple[str, int, int]] = [('device', 1, 1)]
+    if self.enable_vehicle:
+      svcs.append(('vehicle', 1, 1))
+    if self.enable_drive:
+      svcs.append(('drive', 1, 1))
+    if self.enable_perception:
+      svcs.append(('perception', 1, 1))
+    return tuple(svcs)
+
+  def device_info(self) -> dict:
+    if self._device_info_provider is not None:
+      return dict(self._device_info_provider())
+    supported: list[str] = []
+    if self.enable_vehicle:
+      supported.append('telemetry')
+    if self.enable_drive:
+      supported.append('adaptiveDriving')
+    return build_device_info(
+      hardware=self.hardware,
+      requires_pairing=self.requires_pairing,
+      is_paired=self.is_paired,
+      supported_services=tuple(supported),
+    )
+
+  def attach(self, session: PlpSession) -> None:
+    session.on('device.capabilities', self._on_capabilities)
+    if self.enable_drive:
+      session.on('drive.profile', self._on_drive_profile)
+    if self.enable_perception and self._on_radar_pair_control_cb is not None:
+      session.on('perception.radar_pair_control', self._on_radar_pair_control)
+
+  def _on_capabilities(self, m: Message) -> Message:
+    if m.payload:
+      _decode_json_object(m.payload, 'device.capabilities')
+    try:
+      info = self.device_info()
+      raw = _encode_strict_json(info)
+    except Exception as e:
+      return dispatch.error_reply(m, 'internal_error', str(e))
+    self.capabilities_requests += 1
+    return Message(
+      registry.KIND_RESPONSE,
+      _DEVICE_INFO.service,
+      _DEVICE_INFO.message,
+      raw,
+      m.channel,
+      ENC_JSON,
+      m.request_id,
+    )
+
+  def _on_drive_profile(self, m: Message) -> Message:
+    cmd = parse_driving_profile(m.payload, received_at=self.clock())
+    if self._on_profile_cb is not None:
+      try:
+        self._on_profile_cb(cmd)
+      except ValueError:
+        raise
+      except Exception as e:
+        return dispatch.error_reply(m, 'internal_error', str(e))
+    self.latest_profile = cmd
+    self.profile_updates += 1
+    body = {
+      'ok': True,
+      'profile': cmd.profile,
+      'driveMode': cmd.drive_mode,
+      'personality': cmd.personality,
+    }
+    return Message(
+      registry.KIND_RESPONSE,
+      _DRIVE_PROFILE.service,
+      _DRIVE_PROFILE.message,
+      _encode_strict_json(body),
+      m.channel,
+      ENC_JSON,
+      m.request_id,
+    )
+
+  def _on_radar_pair_control(self, m: Message) -> Message:
+    open_window = parse_radar_pair_control(m.payload)
+    if self._on_radar_pair_control_cb is not None:
+      try:
+        self._on_radar_pair_control_cb(open_window)
+      except ValueError:
+        raise
+      except Exception as e:
+        return dispatch.error_reply(m, 'internal_error', str(e))
+    self.latest_radar_pair_open = open_window
+    return Message(
+      registry.KIND_RESPONSE,
+      _PERCEPTION_RADAR_PAIR_CONTROL.service,
+      _PERCEPTION_RADAR_PAIR_CONTROL.message,
+      _encode_strict_json({'ok': True, 'open': open_window}),
+      m.channel,
+      ENC_JSON,
+      m.request_id,
+    )
+
+  @staticmethod
+  def _negotiated(session: PlpSession | None, service_name: str) -> bool:
+    return session is not None and session.agreed is not None and service_name in session.agreed.services
+
+  def send_device_info(self, session: PlpSession | None) -> bool:
+    if not self._negotiated(session, 'device'):
+      return False
+    assert session is not None
+    session.send(Message(registry.KIND_NOTIFY, _DEVICE_INFO.service, _DEVICE_INFO.message,
+                         _encode_strict_json(self.device_info()), CH_INTERACTIVE, ENC_JSON))
+    return True
+
+  def send_vehicle_telemetry(self, session: PlpSession | None, payload: dict) -> bool:
+    if not self.enable_vehicle or not self._negotiated(session, 'vehicle'):
+      return False
+    raw = _encode_strict_json(payload)
+    assert session is not None
+    session.send(Message(registry.KIND_NOTIFY, _VEHICLE_TELEMETRY.service, _VEHICLE_TELEMETRY.message,
+                         raw, CH_REALTIME, ENC_JSON))
+    return True
+
+  def send_adas_state(self, session: PlpSession | None, payload: dict) -> bool:
+    if not self.enable_drive or not self._negotiated(session, 'drive'):
+      return False
+    raw = _encode_strict_json(payload)
+    assert session is not None
+    session.send(Message(registry.KIND_NOTIFY, _DRIVE_ADAS_STATE.service, _DRIVE_ADAS_STATE.message,
+                         raw, CH_REALTIME, ENC_JSON))
+    return True
+
+  def send_blind_spot(self, session: PlpSession | None, payload: dict) -> bool:
+    if not self.enable_perception or not self._negotiated(session, 'perception'):
+      return False
+    raw = _encode_strict_json(payload)
+    assert session is not None
+    session.send(Message(registry.KIND_NOTIFY, _PERCEPTION_BLIND_SPOT.service, _PERCEPTION_BLIND_SPOT.message,
+                         raw, CH_REALTIME, ENC_JSON))
+    return True
+
+  def send_radar_pair_status(self, session: PlpSession | None, payload: dict) -> bool:
+    if not self.enable_perception or not self._negotiated(session, 'perception'):
+      return False
+    raw = _encode_strict_json(payload)
+    assert session is not None
+    session.send(Message(registry.KIND_NOTIFY, _PERCEPTION_RADAR_PAIR_STATUS.service, _PERCEPTION_RADAR_PAIR_STATUS.message,
+                         raw, CH_INTERACTIVE, ENC_JSON))
+    return True

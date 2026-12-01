@@ -73,7 +73,7 @@ class PlpSession:
     if d is not None and key == PING.key and m.kind == registry.KIND_REQUEST:
       self.send(Message(registry.KIND_RESPONSE, m.service, m.message, m.payload, m.channel, m.encoding, m.request_id))
       return
-    if d is not None and d.direction == ('d2p' if self.role == 'device' else 'p2d'):
+    if d is not None and m.kind in (registry.KIND_NOTIFY, registry.KIND_REQUEST) and d.direction == ('d2p' if self.role == 'device' else 'p2d'):
       if m.kind == registry.KIND_REQUEST:
         self.send(dispatch.error_reply(m, ERR_WRONG_DIRECTION, d.full_name))
       return

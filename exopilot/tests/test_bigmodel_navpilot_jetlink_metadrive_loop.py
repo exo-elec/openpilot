@@ -1305,3 +1305,507 @@ void main() {
       env.close()
     if orig_analysis_opts is not None and analysis_opts.is_file() and analysis_opts.read_bytes() != orig_analysis_opts:
       analysis_opts.write_bytes(orig_analysis_opts)
+
+
+def test_metadrive_3d_navpilot_plp_companion_services_loop(tmp_path, monkeypatch):
+  """Live NavPilot Flutter Client <-> openpilot plpd companion services (`device`, `vehicle`, `drive`, `perception`) in MetaDrive 3D."""
+  if FLUTTER_BIN is None or not (NAVPILOT_SRC / "pubspec.yaml").is_file():
+    pytest.skip("NavPilot Flutter workspace or flutter binary not available")
+
+  from cereal import car, log
+  from openpilot.common.params import Params
+  from openpilot.common.realtime import DT_MDL
+  from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
+  from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+  from openpilot.selfdrive.modeld.constants import ModelConstants
+
+  from exopilot.selfdrive.controls.lib import longitudinal_params
+  from exopilot.selfdrive.controls.lib.drive_mode import DriveModeApplier
+  from exopilot.system.plp.companion import (
+    CompanionHandlers,
+    DrivingProfileCommand,
+    apply_profile_to_params,
+  )
+
+  params = Params(str(tmp_path / "params"))
+  # Smoke-test real Cython Params type compatibility (INT + STRING) on apply_profile_to_params.
+  apply_profile_to_params(params, DrivingProfileCommand("normal", 1, "normal"))
+
+  clk = [10.0]
+  monkeypatch.setattr(
+    longitudinal_params,
+    "_default_settings",
+    longitudinal_params.LongitudinalSettings(params_factory=lambda: params, clock=lambda: clk[0]),
+  )
+  applier = DriveModeApplier(params)
+
+  profile_events: list[str] = []
+  radar_pair_events: list[bool] = []
+
+  def on_profile(cmd):
+    # Synchronous write in test so DriveModeApplier observes it deterministically on the next step.
+    params.put("LongitudinalPersonality", int(cmd.personality))
+    params.put("DriveMode", str(cmd.drive_mode))
+    profile_events.append(cmd.drive_mode)
+
+  sink = LocateSink()
+  companion = CompanionHandlers(
+    hardware="rk3588",
+    requires_pairing=False,
+    is_paired=True,
+    enable_vehicle=True,
+    enable_drive=True,
+    enable_perception=True,
+    on_profile=on_profile,
+    on_radar_pair_control=radar_pair_events.append,
+  )
+  srv = plpd.build(sink, companion=companion, bind_addr="127.0.0.1", port=0, allowed_prefix="127.")
+  srv.start()
+
+  analysis_opts = NAVPILOT_SRC / "analysis_options.yaml"
+  orig_analysis_opts = analysis_opts.read_bytes() if analysis_opts.is_file() else None
+  env = None
+  proc = None
+
+  def _make_cp():
+    cp = car.CarParams.new_message()
+    cp.steerRatio = 15.0
+    cp.wheelbase = 2.7
+    cp.longitudinalActuatorDelay = 0.2
+    cp.vEgoStopping = 0.5
+    cp.vEgoStarting = 0.5
+    cp.stoppingDecelRate = 0.8
+    cp.stopAccel = -2.0
+    cp.startAccel = 1.2
+    cp.openpilotLongitudinalControl = True
+    cp.longitudinalTuning.kpBP = [0.0]
+    cp.longitudinalTuning.kpV = [0.5]
+    cp.longitudinalTuning.kiBP = [0.0]
+    cp.longitudinalTuning.kiV = [0.1]
+    return cp
+
+  class _SimpleSM(dict):
+    def __init__(self, d):
+      super().__init__(d)
+      self.valid = {k: True for k in d}
+      self.alive = {k: True for k in d}
+      self.updated = {k: True for k in d}
+      self.recv_frame = {k: 1 for k in d}
+
+    def update(self, _timeout: int = 0) -> None:
+      pass
+
+  def _make_sm(v_ego: float, a_ego: float, steer_deg: float = 0.0):
+    cs = car.CarState.new_message()
+    cs.vEgo = float(v_ego)
+    cs.aEgo = float(a_ego)
+    cs.vCruise = 110.0
+    cs.steeringAngleDeg = float(steer_deg)
+    cs.standstill = v_ego < 0.1
+    cs.cruiseState.speed = 30.5  # ~110 kph
+    cs.cruiseState.enabled = True
+    cs.cruiseState.standstill = False
+    cc = car.CarControl.new_message()
+    cc.enabled = True
+    cc.latActive = True
+    cc.longActive = True
+    cc.actuators.accel = float(a_ego)
+    cc.orientationNED = [0.0, 0.0, 0.0]
+    selfdrive_state = log.SelfdriveState.new_message()
+    selfdrive_state.enabled = True
+    selfdrive_state.active = True
+    selfdrive_state.experimentalMode = False
+    selfdrive_state.personality = int(params.get("LongitudinalPersonality", return_default=True))
+    ctrl_state = log.ControlsState.new_message()
+    ctrl_state.longControlState = LongCtrlState.pid
+    ctrl_state.forceDecel = False
+    lp = log.LiveParametersData.new_message()
+    lp.angleOffsetDeg = 0.0
+    radar = log.RadarState.new_message()
+    model = log.ModelDataV2.new_message()
+    model.position.x = [float(v_ego * t) for t in ModelConstants.T_IDXS]
+    model.position.y = [0.0] * ModelConstants.IDX_N
+    model.position.z = [0.0] * ModelConstants.IDX_N
+    model.velocity.x = [float(v_ego)] * ModelConstants.IDX_N
+    model.velocity.y = [0.0] * ModelConstants.IDX_N
+    model.velocity.z = [0.0] * ModelConstants.IDX_N
+    model.acceleration.x = [0.0] * ModelConstants.IDX_N
+    model.acceleration.y = [0.0] * ModelConstants.IDX_N
+    model.acceleration.z = [0.0] * ModelConstants.IDX_N
+    model.orientation.x = [0.0] * ModelConstants.IDX_N
+    model.orientation.y = [0.0] * ModelConstants.IDX_N
+    model.orientation.z = [0.0] * ModelConstants.IDX_N
+    model.orientationRate.x = [0.0] * ModelConstants.IDX_N
+    model.orientationRate.y = [0.0] * ModelConstants.IDX_N
+    model.orientationRate.z = [0.0] * ModelConstants.IDX_N
+    model.action.desiredAcceleration = float(np.clip((30.5 - v_ego) * 0.6, -2.0, 2.0))
+    model.action.shouldStop = False
+    return _SimpleSM({
+      "carState": cs,
+      "carControl": cc,
+      "selfdriveState": selfdrive_state,
+      "controlsState": ctrl_state,
+      "liveParameters": lp,
+      "radarState": radar,
+      "modelV2": model,
+    })
+
+  pump_state: dict = {}
+
+  def _run_metadrive_accel_burst(mode_env, target_mode: str, stream_telemetry: bool):
+    clk[0] += 3.0
+    assert applier.update(now=clk[0]) is True
+    assert params.get("AccelerationProfile") == target_mode
+    mode_env.reset()
+    for _ in range(140):
+      if float(mode_env.vehicle.speed) >= 16.0:
+        break
+      st, _, _, _ = _lane_steer_and_metrics(mode_env)
+      mode_env.step([st, 1.0])
+    v_init = float(mode_env.vehicle.speed)
+    planner = LongitudinalPlanner(_make_cp(), init_v=v_init)
+    prev_v = v_init
+    peak_a = -99.0
+    integ = 0.0
+    for step_idx in range(45):
+      v_ego = float(mode_env.vehicle.speed)
+      a_ego = (v_ego - prev_v) / DT_MDL
+      prev_v = v_ego
+      st, _, _, _ = _lane_steer_and_metrics(mode_env)
+      sm = _make_sm(v_ego, a_ego, steer_deg=round(st * 15.0, 2))
+      planner.update(sm, feature_flags=0)
+      a_tgt = float(planner.output_a_target)
+      peak_a = max(peak_a, a_tgt)
+      err = a_tgt - a_ego
+      integ = float(np.clip(integ + err * DT_MDL, -0.5, 0.5))
+      pedal = float(np.clip(0.30 * a_tgt + 0.12 * err + 0.08 * integ, -1.0, 1.0))
+      mode_env.step([st, pedal])
+      if stream_telemetry and srv.session is not None and step_idx in (10, 25):
+        # Exercise the REAL plpd._pump_telemetry path against real capnp structs!
+        plpd._pump_telemetry(sm, srv, companion, params, pump_state)
+    return peak_a, float(mode_env.vehicle.speed)
+
+  try:
+    deadline = time.monotonic() + 5.0
+    while not srv.bound_port and time.monotonic() < deadline:
+      time.sleep(0.02)
+    assert srv.bound_port
+
+    flag_eco_sent = tmp_path / "eco_sent.flag"
+    flag_go_sport = tmp_path / "go_sport.flag"
+    flag_sport_sent = tmp_path / "sport_sent.flag"
+    result_path = tmp_path / "companion_result.json"
+    cfg_path = tmp_path / "companion_cfg.json"
+    cfg_path.write_text(
+      json.dumps(
+        {
+          "port": srv.bound_port,
+          "flag_eco_sent": str(flag_eco_sent),
+          "flag_go_sport": str(flag_go_sport),
+          "flag_sport_sent": str(flag_sport_sent),
+          "result_path": str(result_path),
+        }
+      )
+    )
+
+    driver_test = tmp_path / "plp_companion_live_test.dart"
+    driver_test.write_text(
+      """
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navpilot/src/protocol/protocol.dart';
+import 'package:navpilot/src/services/pilot_link_adapters.dart';
+import 'package:navpilot/src/services/pilot_link_manager.dart';
+import 'package:plp/plp.dart';
+
+class _SilentBleLink extends PilotLink {
+  _SilentBleLink(this.client);
+  final Client client;
+  bool _connected = false;
+  final List<Frame> frames = [];
+  @override
+  String get name => 'ble';
+  @override
+  bool get isConnected => _connected && client.isConnected && !client.isPlpConnected;
+  @override
+  Future<bool> available() async => true;
+  @override
+  Future<bool> connect() async {
+    client.disconnect();
+    client.connect('ble:fallback');
+    client.init((Uint8List raw) {
+      if (!_connected) return;
+      final (frame, _) = Frame.decode(raw);
+      if (frame != null) frames.add(frame);
+    });
+    _connected = true;
+    client.onDataReceived(Frame.fromJson(MessageType.responseDeviceInfo, {
+      'protocolVersion': '4.1.0',
+      'deviceType': 'openpilot',
+      'platform': 'openpilot',
+      'hardware': 'rk3588',
+      'requiresPairing': false,
+      'isPaired': true,
+      'supportedServices': ['telemetry'],
+      'supportedOBDModes': ['ncpStructured'],
+    }).encode());
+    return client.isConnected;
+  }
+  @override
+  Future<void> disconnect() async {
+    final was = _connected;
+    _connected = false;
+    if (was && !client.isPlpConnected) client.disconnect();
+  }
+}
+
+Future<void> _waitFile(String path) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 60));
+  while (!File(path).existsSync()) {
+    if (DateTime.now().isAfter(deadline)) {
+      throw TimeoutException('Timed out waiting for $path');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  }
+}
+
+void main() {
+  test('Live NavPilot Client <-> openpilot plpd companion services in MetaDrive 3D', () async {
+    final cfg = jsonDecode(File(Platform.environment['PLP_COMP_CFG']!).readAsStringSync()) as Map<String, dynamic>;
+    final client = Client();
+    client.disconnect();
+
+    final telemetries = <VehicleData>[];
+    final blindSpots = <BlindSpotModel>[];
+    final adasStates = <Map<String, dynamic>>[];
+    final subT = client.telemetryStream.listen(telemetries.add);
+    final subB = client.blindSpotStream.listen(blindSpots.add);
+    final subA = client.adasStateStream.listen(adasStates.add);
+
+    final plpLink = PlpCablePilotLink(
+      client: client,
+      host: '127.0.0.1',
+      port: cfg['port'] as int,
+    );
+    final bleLink = _SilentBleLink(client);
+    final manager = PilotLinkManager(
+      links: [plpLink, bleLink],
+      stable: const Duration(milliseconds: 20),
+      pollInterval: const Duration(hours: 1),
+    );
+
+    await manager.tick();
+    expect(manager.activeName, PlpCablePilotLink.linkName);
+    expect(client.isPlpConnected, isTrue);
+    expect(client.canSendDrivingProfile, isTrue);
+    expect(client.canSendRadarPairControl, isTrue);
+
+    // 1. Capabilities auto-requested over PLP device.capabilities -> device.info
+    final caps = await client.waitForCapabilities(timeout: const Duration(seconds: 5));
+    expect(caps.hardware, 'rk3588');
+    expect(caps.supportsTelemetry, isTrue);
+    expect(caps.supportsAdaptiveDriving, isTrue);
+
+    // 2. Send eco driving profile over PLP and confirm host ack
+    final ecoResp = await client.sendDrivingProfileConfirmed(profile: 'eco');
+    expect(ecoResp?['ok'], isTrue);
+    expect(ecoResp?['driveMode'], 'eco');
+
+    // Verify invalid profile returns remote bad_payload without dropping session
+    var invalidRejected = false;
+    try {
+      await client.sendDrivingProfileConfirmed(profile: 'ludicrous');
+    } on PlpRemoteError catch (e) {
+      invalidRejected = e.code == errBadPayload;
+    }
+    expect(invalidRejected, isTrue);
+
+    File(cfg['flag_eco_sent'] as String).writeAsStringSync('eco');
+    await _waitFile(cfg['flag_go_sport'] as String);
+
+    // 3. Switch to sport driving profile + open radar pairing window over PLP
+    final sportResp = await client.sendDrivingProfileConfirmed(profile: 'sport');
+    expect(sportResp?['ok'], isTrue);
+    expect(sportResp?['driveMode'], 'sport');
+    final pairResp = await client.plpPerception!.setRadarPairControl(open: true);
+    expect(pairResp['open'], isTrue);
+
+    final doneFuture = plpLink.activeSession!.done;
+    File(cfg['flag_sport_sent'] as String).writeAsStringSync('sport');
+
+    // 4. Wait for host mid-drive unplug -> verify all 5 facades clear + clean BLE failover with 0 dupes
+    await doneFuture.timeout(const Duration(seconds: 60));
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    final allClearedOnUnplug = client.plpDevice == null &&
+        client.plpVehicle == null &&
+        client.plpDrive == null &&
+        client.plpPerception == null &&
+        client.plpLocate == null &&
+        !client.canSendDrivingProfile;
+    final bleDupesDuringPlp = bleLink.frames.length;
+
+    await manager.tick();
+    final failoverActive = manager.activeName;
+
+    await subT.cancel();
+    await subB.cancel();
+    await subA.cancel();
+    await manager.stop();
+    manager.dispose();
+    client.disconnect();
+
+    File(cfg['result_path'] as String).writeAsStringSync(jsonEncode({
+      'hardware': caps.hardware,
+      'invalid_rejected': invalidRejected,
+      'telemetry_count': telemetries.length,
+      'max_speed_mps': telemetries.isEmpty ? 0.0 : telemetries.map((t) => t.speedMps ?? 0.0).reduce((a, b) => a > b ? a : b),
+      'adas_count': adasStates.length,
+      'blind_spot_count': blindSpots.length,
+      'saw_left_occupied': blindSpots.any((b) => b.valid && b.left.detected && b.radarPresence.rearLeft && !b.radarUnknown.rearLeft),
+      'saw_radar_unknown': blindSpots.any((b) => b.valid && !b.left.detected && !b.radarPresence.rearLeft && b.radarUnknown.rearLeft),
+      'all_cleared_on_unplug': allClearedOnUnplug,
+      'ble_dupes_during_plp': bleDupesDuringPlp,
+      'failover_active': failoverActive,
+    }));
+  }, timeout: const Timeout(Duration(seconds: 120)));
+}
+"""
+    )
+
+    child_env = os.environ.copy()
+    child_env["PLP_COMP_CFG"] = str(cfg_path)
+    proc = subprocess.Popen(
+      [FLUTTER_BIN, "test", "--no-pub", str(driver_test)],
+      cwd=str(NAVPILOT_SRC),
+      env=child_env,
+      stdout=subprocess.PIPE,
+      stderr=subprocess.PIPE,
+      text=True,
+    )
+
+    # Wait for NavPilot to connect, fetch device.info, and send drive.profile("eco").
+    deadline = time.monotonic() + 25.0
+    while not flag_eco_sent.is_file() and time.monotonic() < deadline:
+      if proc.poll() is not None:
+        out, err = proc.communicate(timeout=5)
+        raise AssertionError(f"Flutter driver exited early (rc={proc.returncode}):\n{out}\n{err}")
+      time.sleep(0.05)
+    assert flag_eco_sent.is_file()
+    assert companion.capabilities_requests >= 1
+    assert profile_events == ["eco"]
+
+    # Run MetaDrive 3D eco acceleration burst + stream live telemetry & blind-spot transitions over PLP!
+    from metadrive.component.map.pg_map import MapGenerateMethod
+    from metadrive.envs.metadrive_env import MetaDriveEnv
+    from openpilot.tools.sim.bridge.metadrive.metadrive_bridge import straight_block
+    from openpilot.tools.sim.bridge.metadrive.metadrive_common import RGBCameraRoad
+
+    env = MetaDriveEnv(
+      dict(
+        use_render=False,
+        vehicle_config=dict(enable_reverse=False, render_vehicle=False, image_source="rgb_road"),
+        sensors={"rgb_road": (RGBCameraRoad, 640, 400)},
+        image_on_cuda=False,
+        image_observation=True,
+        interface_panel=[],
+        out_of_route_done=False,
+        on_continuous_line_done=False,
+        crash_vehicle_done=False,
+        crash_object_done=False,
+        traffic_density=0.0,
+        map_config=dict(
+          type=MapGenerateMethod.PG_MAP_FILE,
+          lane_num=2,
+          lane_width=4.0,
+          config=[None, straight_block(450)],
+        ),
+        decision_repeat=1,
+        physics_world_step_size=0.05,
+        preload_models=False,
+        show_logo=False,
+        anisotropic_filtering=False,
+      )
+    )
+    peak_eco, v_eco = _run_metadrive_accel_burst(env, "eco", stream_telemetry=True)
+    assert srv.session is not None
+    # Blind spot frame 1: overtaking car on rearLeft.
+    assert companion.send_blind_spot(
+      srv.session,
+      {
+        "valid": True,
+        "left": {"alertLevel": 2, "detected": True, "distanceM": 4.2, "relativeSpeedMps": 3.5},
+        "right": {"alertLevel": 0, "detected": False, "distanceM": None, "relativeSpeedMps": None},
+        "rearCrossTraffic": {"left": False, "right": False},
+        "lcaBlocked": {"left": True, "right": False},
+        "radarPresence": {"frontLeft": False, "frontRight": False, "rearLeft": True, "rearRight": False},
+        "radarUnknown": {"frontLeft": False, "frontRight": False, "rearLeft": False, "rearRight": False},
+      },
+    ) is True
+    # Blind spot frame 2: rearLeft corner radar goes silent -> radarUnknown.rearLeft=True!
+    assert companion.send_blind_spot(
+      srv.session,
+      {
+        "valid": True,
+        "left": {"alertLevel": 0, "detected": False, "distanceM": None, "relativeSpeedMps": None},
+        "right": {"alertLevel": 0, "detected": False, "distanceM": None, "relativeSpeedMps": None},
+        "rearCrossTraffic": {"left": False, "right": False},
+        "lcaBlocked": {"left": False, "right": False},
+        "radarPresence": {"frontLeft": False, "frontRight": False, "rearLeft": False, "rearRight": False},
+        "radarUnknown": {"frontLeft": False, "frontRight": False, "rearLeft": True, "rearRight": False},
+      },
+    ) is True
+
+    # Tell NavPilot to send drive.profile("sport") and open radar pairing window.
+    flag_go_sport.write_text("go")
+    deadline = time.monotonic() + 25.0
+    while not flag_sport_sent.is_file() and time.monotonic() < deadline:
+      if proc.poll() is not None:
+        out, err = proc.communicate(timeout=5)
+        raise AssertionError(f"Flutter driver exited early (rc={proc.returncode}):\n{out}\n{err}")
+      time.sleep(0.05)
+    assert flag_sport_sent.is_file()
+    assert profile_events == ["eco", "sport"]
+    assert radar_pair_events == [True]
+
+    # Run MetaDrive 3D sport acceleration burst driven by NavPilot's PLP profile command!
+    peak_sport, v_sport = _run_metadrive_accel_burst(env, "sport", stream_telemetry=True)
+    assert peak_sport > peak_eco, f"sport accel ceiling must exceed eco: eco={peak_eco:.3f} sport={peak_sport:.3f}"
+    assert v_sport > v_eco + 0.3, f"sport MetaDrive 3D exit speed must exceed eco: eco={v_eco:.2f} sport={v_sport:.2f}"
+
+    # Mid-drive unplug -> verify NavPilot tears down all 5 PLP facades and fails back cleanly to BLE.
+    srv.stop()
+    out, err = proc.communicate(timeout=25)
+    assert proc.returncode == 0, f"Flutter companion driver failed:\n{out}\n{err}"
+
+    summary = json.loads(result_path.read_text())
+    assert summary["hardware"] == "rk3588"
+    assert summary["invalid_rejected"] is True
+    assert summary["telemetry_count"] >= 4
+    assert summary["max_speed_mps"] >= 15.0
+    assert summary["adas_count"] >= 4
+    assert summary["blind_spot_count"] >= 2
+    assert summary["saw_left_occupied"] is True
+    assert summary["saw_radar_unknown"] is True
+    assert summary["all_cleared_on_unplug"] is True
+    assert summary["ble_dupes_during_plp"] == 0
+    assert summary["failover_active"] == "ble"
+
+    print(
+      f"[PLP-COMPANION-METADRIVE] eco={v_eco:.2f}m/s(a={peak_eco:.2f}) < sport={v_sport:.2f}m/s(a={peak_sport:.2f}) "
+      + f"telem={summary['telemetry_count']} max_v={summary['max_speed_mps']:.2f}m/s "
+      + f"bs={summary['blind_spot_count']} radar_unknown=True dupes=0 failover=ble"
+    )
+  finally:
+    srv.stop()
+    if proc is not None and proc.poll() is None:
+      proc.kill()
+      proc.communicate()
+    if env is not None:
+      env.close()
+    if orig_analysis_opts is not None and analysis_opts.is_file() and analysis_opts.read_bytes() != orig_analysis_opts:
+      analysis_opts.write_bytes(orig_analysis_opts)
+

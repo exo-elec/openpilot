@@ -1,0 +1,238 @@
+"""Unit tests for portable PLP v5 companion handlers (`device`, `vehicle`, `drive`, `perception`)."""
+from __future__ import annotations
+
+import json
+import math
+
+import pytest
+
+from exopilot.system.plp import plpd
+from exopilot.system.plp import registry as R
+from exopilot.system.plp.channel import Message
+from exopilot.system.plp.companion import (
+  CompanionHandlers,
+  apply_profile_to_params,
+  build_adas_state,
+  build_vehicle_telemetry,
+  parse_driving_profile,
+  parse_radar_pair_control,
+)
+from exopilot.system.plp.frame import CH_INTERACTIVE, ENC_JSON
+from exopilot.system.plp.hello import Hello
+from exopilot.system.plp.locate import LocateSink
+from exopilot.system.plp.session import PlpSession
+
+
+def _wire_pair(device_companion: CompanionHandlers, phone_services: tuple[tuple[str, int, int], ...]):
+  box: dict[str, PlpSession] = {}
+  dev_services = (('core', 1, 1), ('locate', 1, 1)) + device_companion.advertised_services()
+  phone = PlpSession(
+    Hello(services=phone_services, max_payload=4096, link='usb', payload_crc=False),
+    lambda b: box['device'].feed(b),
+    role='phone',
+  )
+  device = PlpSession(
+    Hello(services=dev_services, max_payload=4096, link='usb', payload_crc=False),
+    lambda b: box['phone'].feed(b),
+    role='device',
+  )
+  device_companion.attach(device)
+  box['phone'], box['device'] = phone, device
+  return phone, device
+
+
+def test_advertised_services_only_lists_enabled_handlers():
+  minimal = CompanionHandlers(enable_vehicle=False, enable_drive=False, enable_perception=False)
+  assert minimal.advertised_services() == (('device', 1, 1),)
+  assert minimal.device_info()['supportedServices'] == []
+
+  base_set = CompanionHandlers(hardware='tici', enable_vehicle=True, enable_drive=True, enable_perception=False)
+  assert base_set.advertised_services() == (('device', 1, 1), ('vehicle', 1, 1), ('drive', 1, 1))
+  assert base_set.device_info()['supportedServices'] == ['telemetry', 'adaptiveDriving']
+
+  full_set = CompanionHandlers(hardware='rk3588', enable_vehicle=True, enable_drive=True, enable_perception=True)
+  assert full_set.advertised_services() == (('device', 1, 1), ('vehicle', 1, 1), ('drive', 1, 1), ('perception', 1, 1))
+
+
+def test_plpd_build_backwards_compatible_and_advertises_companion_services():
+  sink = LocateSink()
+  srv_default = plpd.build(sink, bind_addr='127.0.0.1', port=0, allowed_prefix='127.')
+  assert {n for n, _, _ in srv_default.hello.services} == {'core', 'locate'}
+
+  companion = CompanionHandlers(hardware='rk3588', enable_vehicle=True, enable_drive=True, enable_perception=True)
+  srv_full = plpd.build(sink, companion=companion, bind_addr='127.0.0.1', port=0, allowed_prefix='127.')
+  assert {n for n, _, _ in srv_full.hello.services} == {'core', 'locate', 'device', 'vehicle', 'drive', 'perception'}
+
+
+def test_device_capabilities_request_returns_device_info_with_matching_request_id():
+  comp = CompanionHandlers(hardware='rk3588', requires_pairing=False, is_paired=True)
+  phone, _ = _wire_pair(comp, (('core', 1, 1), ('device', 1, 1), ('vehicle', 1, 1), ('drive', 1, 1)))
+  replies: list[Message] = []
+  phone.on('device.info', replies.append)
+  phone.hello_request()
+
+  req_def = R.BY_NAME['device.capabilities']
+  phone.send(Message(R.KIND_REQUEST, req_def.service, req_def.message, b'{}', CH_INTERACTIVE, ENC_JSON, request_id=7))
+  assert len(replies) == 1
+  msg = replies[0]
+  assert msg.kind == R.KIND_RESPONSE and msg.request_id == 7
+  info = json.loads(msg.payload)
+  assert info['protocolVersion'] == '5.0.0'
+  assert info['deviceType'] == 'openpilot'
+  assert info['hardware'] == 'rk3588'
+  assert info['isPaired'] is True
+  assert 'telemetry' in info['supportedServices']
+  assert 'adaptiveDriving' in info['supportedServices']
+  assert comp.capabilities_requests == 1
+
+
+def test_drive_profile_validates_updates_params_and_rejects_bad_payload():
+  stored: dict[str, str] = {}
+
+  class FakeParams:
+    def put_nonblocking(self, k: str, v: str) -> None:
+      stored[k] = v
+
+  comp = CompanionHandlers(on_profile=lambda cmd: apply_profile_to_params(FakeParams(), cmd), clock=lambda: 42.0)
+  phone, _ = _wire_pair(comp, (('core', 1, 1), ('device', 1, 1), ('drive', 1, 1)))
+  replies: list[Message] = []
+  phone.on('drive.profile', replies.append)
+  phone.hello_request()
+
+  dp = R.BY_NAME['drive.profile']
+  # Valid profile: sport -> personality 0, driveMode sport
+  phone.send(Message(R.KIND_REQUEST, dp.service, dp.message, json.dumps({'profile': 'sport', 'accelLimit': 2.5}).encode(),
+                     CH_INTERACTIVE, ENC_JSON, request_id=10))
+  assert len(replies) == 1 and replies[0].kind == R.KIND_RESPONSE and replies[0].request_id == 10
+  body = json.loads(replies[0].payload)
+  assert body == {'ok': True, 'profile': 'sport', 'driveMode': 'sport', 'personality': 0}
+  assert stored == {'LongitudinalPersonality': 0, 'DriveMode': 'sport'}
+  assert comp.latest_profile is not None and comp.latest_profile.received_at == 42.0
+
+  # SettingsScreen sends 'adaptive' -> personality 1, driveMode normal
+  phone.send(Message(R.KIND_REQUEST, dp.service, dp.message, json.dumps({'profile': 'adaptive'}).encode(),
+                     CH_INTERACTIVE, ENC_JSON, request_id=11))
+  assert replies[-1].kind == R.KIND_RESPONSE
+  assert stored == {'LongitudinalPersonality': 1, 'DriveMode': 'normal'}
+
+  # Invalid profile -> KIND_ERROR bad_payload, state untouched, session stays alive
+  phone.send(Message(R.KIND_REQUEST, dp.service, dp.message, json.dumps({'profile': 'hyperdrive'}).encode(),
+                     CH_INTERACTIVE, ENC_JSON, request_id=12))
+  assert replies[-1].kind == R.KIND_ERROR and replies[-1].request_id == 12
+  assert json.loads(replies[-1].payload)['code'] == 'bad_payload'
+  assert stored == {'LongitudinalPersonality': 1, 'DriveMode': 'normal'}
+
+  # Non-finite or boolean numeric parameter -> bad_payload
+  for bad in (b'{"profile":"eco","accelLimit":true}', b'{"profile":"eco","maxSpeed":-5}', b'not json', b'[]'):
+    phone.send(Message(R.KIND_REQUEST, dp.service, dp.message, bad, CH_INTERACTIVE, ENC_JSON, request_id=13))
+    assert replies[-1].kind == R.KIND_ERROR
+    assert json.loads(replies[-1].payload)['code'] == 'bad_payload'
+
+
+def test_parse_driving_profile_rejects_nan_and_inf():
+  with pytest.raises(ValueError):
+    parse_driving_profile(b'{"profile":"eco","accelLimit":NaN}')
+  with pytest.raises(ValueError):
+    parse_driving_profile(b'{"profile":"eco","followDistance":Infinity}')
+  with pytest.raises(ValueError):
+    parse_driving_profile(b'{"profile":"eco","jerkAcceleration":-1.0}')
+
+
+def test_vehicle_adas_and_blind_spot_notifies_gate_on_negotiated_services():
+  comp = CompanionHandlers(enable_vehicle=True, enable_drive=True, enable_perception=True)
+  # Phone only negotiates core + vehicle (NOT drive or perception)
+  phone, device = _wire_pair(comp, (('core', 1, 1), ('vehicle', 1, 1)))
+  got_veh: list[Message] = []
+  got_bs: list[Message] = []
+  got_adas: list[Message] = []
+  phone.on('vehicle.telemetry', got_veh.append)
+  phone.on('perception.blind_spot', got_bs.append)
+  phone.on('drive.adas_state', got_adas.append)
+
+  # Before hello -> all outbound sends return False
+  assert comp.send_vehicle_telemetry(device, build_vehicle_telemetry(speed_mps=15.0, steering_angle_deg=1.2, gear='drive')) is False
+
+  phone.hello_request()
+  assert comp.send_vehicle_telemetry(device, build_vehicle_telemetry(speed_mps=18.5, steering_angle_deg=-2.5, gear='drive', left_turn_signal=True)) is True
+  assert comp.send_adas_state(device, build_adas_state(enabled=True, state='enabled', engaged=True, v_cruise=22.2, lat_active=True, long_active=True)) is False
+  assert comp.send_blind_spot(device, {'valid': True}) is False
+
+  assert len(got_veh) == 1 and len(got_adas) == 0 and len(got_bs) == 0
+  veh = json.loads(got_veh[0].payload)
+  assert veh['speedMps'] == 18.5 and veh['steeringAngleDeg'] == -2.5 and veh['gear'] == 'drive' and veh['leftTurnSignal'] is True
+
+
+def test_perception_blind_spot_and_radar_pair_control_roundtrip():
+  toggled: list[bool] = []
+  comp = CompanionHandlers(enable_perception=True, on_radar_pair_control=toggled.append)
+  phone, device = _wire_pair(comp, (('core', 1, 1), ('perception', 1, 1)))
+  got_bs: list[Message] = []
+  got_pair_resp: list[Message] = []
+  got_pair_status: list[Message] = []
+  phone.on('perception.blind_spot', got_bs.append)
+  phone.on('perception.radar_pair_control', got_pair_resp.append)
+  phone.on('perception.radar_pair_status', got_pair_status.append)
+  phone.hello_request()
+
+  bs_payload = {
+    'valid': True,
+    'left': {'alertLevel': 2, 'detected': True, 'distanceM': 4.1, 'relativeSpeedMps': 3.2},
+    'right': {'alertLevel': 0, 'detected': False, 'distanceM': None, 'relativeSpeedMps': None},
+    'rearCrossTraffic': {'left': False, 'right': False},
+    'lcaBlocked': {'left': True, 'right': False},
+    'radarPresence': {'frontLeft': False, 'frontRight': False, 'rearLeft': True, 'rearRight': False},
+    'radarUnknown': {'frontLeft': False, 'frontRight': True, 'rearLeft': False, 'rearRight': False},
+  }
+  assert comp.send_blind_spot(device, bs_payload) is True
+  assert json.loads(got_bs[0].payload) == bs_payload
+
+  rpc = R.BY_NAME['perception.radar_pair_control']
+  phone.send(Message(R.KIND_REQUEST, rpc.service, rpc.message, b'{"open":true}', CH_INTERACTIVE, ENC_JSON, request_id=20))
+  assert toggled == [True]
+  assert got_pair_resp[-1].kind == R.KIND_RESPONSE and json.loads(got_pair_resp[-1].payload) == {'ok': True, 'open': True}
+
+  # Non-bool 'open' rejected with bad_payload
+  phone.send(Message(R.KIND_REQUEST, rpc.service, rpc.message, b'{"open":"yes"}', CH_INTERACTIVE, ENC_JSON, request_id=21))
+  assert got_pair_resp[-1].kind == R.KIND_ERROR and json.loads(got_pair_resp[-1].payload)['code'] == 'bad_payload'
+  assert parse_radar_pair_control(b'{"open":false}') is False
+
+  status_payload = {'windowOpen': True, 'pairs': [], 'candidates': []}
+  assert comp.send_radar_pair_status(device, status_payload) is True
+  assert json.loads(got_pair_status[0].payload) == status_payload
+
+
+def test_builders_reject_non_finite_floats():
+  with pytest.raises(ValueError):
+    build_vehicle_telemetry(speed_mps=math.nan, steering_angle_deg=0.0)
+  with pytest.raises(ValueError):
+    build_vehicle_telemetry(speed_mps=10.0, steering_angle_deg=math.inf)
+  with pytest.raises(ValueError):
+    build_vehicle_telemetry(speed_mps=10.0, steering_angle_deg=0.0, extra={'batterySoc': math.nan})
+  with pytest.raises(ValueError):
+    build_adas_state(enabled=True, state='enabled', engaged=True, v_cruise=math.nan, lat_active=True, long_active=True)
+
+
+def test_callback_runtime_error_returns_internal_error_without_killing_session():
+  def broken_profile(_cmd):
+    raise OSError('params disk busy')
+
+  comp = CompanionHandlers(on_profile=broken_profile)
+  phone, _ = _wire_pair(comp, (('core', 1, 1), ('device', 1, 1), ('drive', 1, 1)))
+  replies: list[Message] = []
+  phone.on('drive.profile', replies.append)
+  phone.hello_request()
+
+  dp = R.BY_NAME['drive.profile']
+  phone.send(Message(R.KIND_REQUEST, dp.service, dp.message, b'{"profile":"eco"}', CH_INTERACTIVE, ENC_JSON, request_id=30))
+  assert len(replies) == 1
+  assert replies[0].kind == R.KIND_ERROR and replies[0].request_id == 30
+  assert json.loads(replies[0].payload)['code'] == 'internal_error'
+  assert comp.latest_profile is None and comp.profile_updates == 0
+
+  # Session stays alive for subsequent device.capabilities request.
+  info_replies: list[Message] = []
+  phone.on('device.info', info_replies.append)
+  dc = R.BY_NAME['device.capabilities']
+  phone.send(Message(R.KIND_REQUEST, dc.service, dc.message, b'{}', CH_INTERACTIVE, ENC_JSON, request_id=31))
+  assert len(info_replies) == 1 and info_replies[0].kind == R.KIND_RESPONSE
+
