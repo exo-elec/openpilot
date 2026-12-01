@@ -57,6 +57,8 @@ from exopilot.selfdrive.modeld.bigmodel.joining import SMALL_WARMUP_FRAMES, Join
 from exopilot.selfdrive.modeld.bigmodel.listener import Listener
 from exopilot.selfdrive.modeld.bigmodel.remote_state import PROVING_FRAMES, RemoteModelState
 from exopilot.system.plp import plpd
+from exopilot.system.plp.cable import CablePLP
+from exopilot.system.plp.hello import Hello
 from exopilot.system.plp.locate import LocateSink
 
 metadrive = pytest.importorskip("metadrive")
@@ -64,11 +66,15 @@ metadrive = pytest.importorskip("metadrive")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = REPO_ROOT / "selfdrive" / "modeld" / "models"
 PILOT_ROOT = Path(os.environ.get("PILOT_ROOT", "/mnt/c/Wsl/Pilot"))
+NAVPILOT_SRC = PILOT_ROOT / "navpilot" / "src"
 NAVPILOT_NPBM = PILOT_ROOT / "navpilot" / "packages" / "npbm"
 NAVPILOT_PLP = PILOT_ROOT / "navpilot" / "packages" / "plp"
 JETLINK_REPO = PILOT_ROOT / "jetlink"
 DART_BIN = shutil.which("dart") or (
   "/home/vcar/dev/flutter/bin/dart" if Path("/home/vcar/dev/flutter/bin/dart").is_file() else None
+)
+FLUTTER_BIN = shutil.which("flutter") or (
+  "/home/vcar/dev/flutter/bin/flutter" if Path("/home/vcar/dev/flutter/bin/flutter").is_file() else None
 )
 
 
@@ -943,3 +949,359 @@ def test_metadrive_3d_jetlink_v3_protocol_and_transport_loop():
       env.close()
     if added and jetlink_str in sys.path:
       sys.path.remove(jetlink_str)
+
+
+def test_metadrive_3d_navpilot_pilot_link_manager_plp_failover_loop(tmp_path):
+  """Real NavPilot `PilotLinkManager` + `PlpCablePilotLink` + `Client` <-> openpilot `plpd` + MetaDrive 3D failover."""
+  if FLUTTER_BIN is None or not (NAVPILOT_SRC / "pubspec.yaml").is_file():
+    pytest.skip("NavPilot Flutter workspace or flutter binary not available")
+
+  # Real openpilot plpd #1 (core + locate) and #2 (core-only for capability reconciliation check).
+  sink = LocateSink()
+  srv_locate = plpd.build(sink, bind_addr="127.0.0.1", port=0, allowed_prefix="127.")
+  srv_core_only = CablePLP(
+    Hello(max_payload=4096, max_message=1 << 20, services=(("core", 1, 1),), link="usb", payload_crc=False),
+    lambda _s: None,
+    bind_addr="127.0.0.1",
+    port=0,
+    allowed_prefix="127.",
+  )
+  srv_locate.start()
+  srv_core_only.start()
+
+  analysis_opts = NAVPILOT_SRC / "analysis_options.yaml"
+  orig_analysis_opts = analysis_opts.read_bytes() if analysis_opts.is_file() else None
+  env = None
+  proc = None
+  try:
+    deadline = time.monotonic() + 5.0
+    while (not srv_locate.bound_port or not srv_core_only.bound_port) and time.monotonic() < deadline:
+      time.sleep(0.02)
+    assert srv_locate.bound_port and srv_core_only.bound_port
+
+    env = _dual_camera_curve_env()
+    for _ in range(25):
+      st, _, _, _ = _lane_steer_and_metrics(env)
+      env.step([st, 0.7])
+
+    ego_v = float(env.vehicle.speed)
+    ego_x, ego_y = float(env.vehicle.position[0]), float(env.vehicle.position[1])
+    lat0, lon0 = 13.7563, 100.5018
+    ego_lat = lat0 + ego_x / 111111.0
+    ego_lon = lon0 + ego_y / (111111.0 * math.cos(math.radians(lat0)))
+
+    polyline = []
+    for i in range(6):
+      s = i * 10.0
+      polyline.append([ego_lat + s / 111111.0, ego_lon])
+    cx_m, cy_m = 50.0, 60.0
+    for deg in range(6, 91, 6):
+      rad = math.radians(deg)
+      px = cx_m + 60.0 * math.sin(rad)
+      py = cy_m - 60.0 * math.cos(rad)
+      polyline.append([ego_lat + px / 111111.0, ego_lon + py / (111111.0 * math.cos(math.radians(lat0)))])
+    for i in range(1, 13):
+      py = 60.0 + i * 10.0
+      polyline.append([ego_lat + 110.0 / 111111.0, ego_lon + py / (111111.0 * math.cos(math.radians(lat0)))])
+    total_len_m = 50.0 + (math.pi * 60.0 / 2.0) + 120.0
+
+    signal_plp_ready = tmp_path / "plp_ready.flag"
+    result_path = tmp_path / "pilot_link_result.json"
+    cfg_path = tmp_path / "pilot_link_cfg.json"
+    t_base = 1732780000000 + int(time.monotonic() * 1000) % 1000000
+    cfg_path.write_text(
+      json.dumps(
+        {
+          "port_locate": srv_locate.bound_port,
+          "port_core_only": srv_core_only.bound_port,
+          "signal_plp_ready": str(signal_plp_ready),
+          "result_path": str(result_path),
+          "gnss_ble": {"t_ms": t_base, "lat": ego_lat - 0.01, "lon": ego_lon, "h_acc": 4.0},
+          "gnss_plp": {
+            "t_ms": t_base + 500,
+            "lat": ego_lat,
+            "lon": ego_lon,
+            "h_acc": 1.8,
+            "speed": ego_v,
+            "bearing": math.degrees(float(env.vehicle.heading_theta)) % 360.0,
+          },
+          "gnss_after_drop": {"t_ms": t_base + 1500, "lat": ego_lat + 0.01, "lon": ego_lon, "h_acc": 3.5},
+          "horizon": {
+            "protocolVersion": "5.0.0",
+            "msgType": "MapHorizon",
+            "horizon_id": 9,
+            "route_id": "metadrive-r60-failover",
+            "map_version": "osm",
+            "source": "phone_osm",
+            "start_s": 0.0,
+            "length_m": round(total_len_m, 2),
+            "end_of_route": False,
+            "ttl_s": 30.0,
+            "polyline": polyline,
+            "speed_limits": [{"s": 0.0, "kph": 80.0}],
+          },
+        }
+      )
+    )
+
+    driver_test = tmp_path / "pilot_link_live_test.dart"
+    driver_test.write_text(
+      """
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navpilot/src/protocol/protocol.dart';
+import 'package:navpilot/src/services/pilot_link_adapters.dart';
+import 'package:navpilot/src/services/pilot_link_manager.dart';
+import 'package:plp/plp.dart';
+
+class _RecordingBleLink extends PilotLink {
+  _RecordingBleLink(this.client);
+  final Client client;
+  bool up = true;
+  bool _connected = false;
+  final List<Frame> frames = [];
+
+  @override
+  String get name => 'ble';
+
+  @override
+  bool get isConnected => _connected && client.isConnected && !client.isPlpConnected;
+
+  @override
+  Future<bool> available() async => up;
+
+  @override
+  Future<bool> connect() async {
+    if (!up) return false;
+    client.disconnect();
+    client.connect('ble:eop10');
+    client.init((Uint8List raw) {
+      if (!_connected) return;
+      final (frame, _) = Frame.decode(raw);
+      if (frame != null) frames.add(frame);
+    });
+    _connected = true;
+    client.onDataReceived(Frame.fromJson(MessageType.responseDeviceInfo, {
+      'protocolVersion': '4.1.0',
+      'deviceType': 'openpilot',
+      'platform': 'openpilot',
+      'hardware': 'rk3588',
+      'requiresPairing': false,
+      'isPaired': true,
+      'supportedServices': ['navDestination', 'telemetry'],
+      'supportedOBDModes': ['ncpStructured'],
+    }).encode());
+    return client.isConnected;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    final was = _connected;
+    _connected = false;
+    if (was && !client.isPlpConnected) client.disconnect();
+  }
+}
+
+void main() {
+  test('PilotLinkManager live PLP v5 switch + unplug failover + capability reconciliation', () async {
+    final cfg = jsonDecode(File(Platform.environment['PLP_LOOP_CFG']!).readAsStringSync()) as Map<String, dynamic>;
+    final client = Client();
+    client.disconnect();
+
+    var cablePlugged = false;
+    final plpLink = PlpCablePilotLink(
+      client: client,
+      host: '127.0.0.1',
+      port: cfg['port_locate'] as int,
+      probe: (_, __, ___) async => cablePlugged,
+    );
+    final bleLink = _RecordingBleLink(client);
+    final manager = PilotLinkManager(
+      links: [plpLink, bleLink],
+      stable: const Duration(milliseconds: 50),
+      pollInterval: const Duration(hours: 1),
+    );
+
+    // Phase 1: BLE active -> GNSS goes ONLY to BLE.
+    await manager.tick();
+    expect(manager.activeName, 'ble');
+    client.sendGnssFix(Map<String, dynamic>.from(cfg['gnss_ble'] as Map));
+    final bleBefore = bleLink.frames.where((f) => f.msgType == MessageType.gnssFix).length;
+
+    // Phase 2: Cable plugged in -> stable window -> break-before-make switch to openpilot plpd.
+    cablePlugged = true;
+    await manager.tick();
+    expect(manager.activeName, 'ble');
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+    await manager.tick();
+    expect(manager.activeName, PlpCablePilotLink.linkName);
+    expect(bleLink.isConnected, isFalse);
+    expect(client.isPlpConnected, isTrue);
+    expect(client.plpLocate, isNotNull);
+
+    // Phase 3: Send GNSS + MapHorizon over PLP; verify ping & repeated ticks keep session alive with 0 BLE dupes.
+    bleLink.frames.clear();
+    client.sendGnssFix(Map<String, dynamic>.from(cfg['gnss_plp'] as Map));
+    client.sendMapHorizon(Map<String, dynamic>.from(cfg['horizon'] as Map));
+    final pong = await plpLink.activeSession!.request(Plp.corePing, utf8.encode('live-ping'));
+    final pingOk = utf8.decode(pong.payload) == 'live-ping';
+    for (var i = 0; i < 3; i++) {
+      await manager.tick();
+      expect(manager.activeName, PlpCablePilotLink.linkName);
+    }
+    final bleDuringPlp = bleLink.frames.length;
+
+    // Signal Python host to run closed-loop MetaDrive MTSC slowdown, then unplug plpd mid-drive.
+    final doneFuture = plpLink.activeSession!.done;
+    File(cfg['signal_plp_ready'] as String).writeAsStringSync('ready');
+    await doneFuture.timeout(const Duration(seconds: 90));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    // Phase 4: Verify immediate PLP detachment + clean failover to BLE with zero duplicate sends.
+    final detachedOnUnplug = client.plpLocate == null && !client.isPlpConnected;
+    cablePlugged = false;
+    await manager.tick();
+    final failoverActive = manager.activeName;
+    bleLink.frames.clear();
+    client.sendGnssFix(Map<String, dynamic>.from(cfg['gnss_after_drop'] as Map));
+    final bleAfter = bleLink.frames.where((f) => f.msgType == MessageType.gnssFix).length;
+    await manager.stop();
+    manager.dispose();
+
+    // Phase 5: Reconnect to core-only plpd -> capability reconciliation leaves plpLocate == null.
+    final coreOnlyLink = PlpCablePilotLink(
+      client: client,
+      host: '127.0.0.1',
+      port: cfg['port_core_only'] as int,
+    );
+    final coreMgr = PilotLinkManager(
+      links: [coreOnlyLink],
+      stable: const Duration(milliseconds: 20),
+      pollInterval: const Duration(hours: 1),
+    );
+    await coreMgr.tick();
+    final coreOnlyConnected = client.isPlpConnected;
+    final coreOnlyLocateNull = client.plpLocate == null;
+    final coreOnlyServices = client.plpAgreed?.services.keys.toList() ?? [];
+    await coreMgr.stop();
+    coreMgr.dispose();
+    client.disconnect();
+
+    File(cfg['result_path'] as String).writeAsStringSync(jsonEncode({
+      'ble_before': bleBefore,
+      'ble_during_plp': bleDuringPlp,
+      'ping_ok': pingOk,
+      'detached_on_unplug': detachedOnUnplug,
+      'failover_active': failoverActive,
+      'ble_after': bleAfter,
+      'core_only_connected': coreOnlyConnected,
+      'core_only_locate_null': coreOnlyLocateNull,
+      'core_only_services': coreOnlyServices,
+    }));
+  }, timeout: const Timeout(Duration(seconds: 120)));
+}
+"""
+    )
+
+    child_env = os.environ.copy()
+    child_env["PLP_LOOP_CFG"] = str(cfg_path)
+    proc = subprocess.Popen(
+      [FLUTTER_BIN, "test", "--no-pub", str(driver_test)],
+      cwd=str(NAVPILOT_SRC),
+      env=child_env,
+      stdout=subprocess.PIPE,
+      stderr=subprocess.PIPE,
+      text=True,
+    )
+
+    # Wait for NavPilot PilotLinkManager to switch BLE -> PLP and deliver GNSS + MapHorizon to plpd.
+    deadline = time.monotonic() + 25.0
+    while (not signal_plp_ready.is_file() or sink.latest_fix is None or sink.horizons_taken < 1) and time.monotonic() < deadline:
+      if proc.poll() is not None:
+        out, err = proc.communicate(timeout=5)
+        raise AssertionError(f"Flutter driver exited early (rc={proc.returncode}):\n{out}\n{err}")
+      time.sleep(0.05)
+
+    assert signal_plp_ready.is_file(), "NavPilot PilotLinkManager never signaled PLP ready"
+    assert sink.latest_fix is not None and abs(sink.latest_fix.lat - ego_lat) < 1e-6
+    assert sink.horizons_taken == 1
+    horizon = sink.tracker.current
+    assert horizon is not None and horizon.route_id == "metadrive-r60-failover"
+
+    # Compute curvature from PLP-delivered horizon and run live MetaDrive 3D MTSC curve slowdown!
+    pts = np.asarray(horizon.points, dtype=np.float64)
+    xy = np.column_stack(
+      [
+        (pts[:, 0] - lat0) * 111111.0,
+        (pts[:, 1] - lon0) * 111111.0 * math.cos(math.radians(lat0)),
+      ]
+    )
+    kappas = []
+    for i in range(1, len(xy) - 1):
+      v1 = xy[i] - xy[i - 1]
+      v2 = xy[i + 1] - xy[i]
+      n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
+      if n1 > 1.0 and n2 > 1.0:
+        cross = abs(v1[0] * v2[1] - v1[1] * v2[0])
+        kappas.append(2.0 * cross / (n1 * n2 * max(np.linalg.norm(xy[i + 1] - xy[i - 1]), 1e-6)))
+    peak_kappa = max(kappas)
+    assert 0.012 <= peak_kappa <= 0.022
+
+    mtsc = MTSC(enabled=True)
+    for _ in range(140):
+      if float(env.vehicle.speed) >= 16.0:
+        break
+      st, _, _, _ = _lane_steer_and_metrics(env)
+      env.step([st, 1.0])
+    v_cruise = float(env.vehicle.speed)
+    assert v_cruise >= 15.0
+
+    min_mtsc_target = 999.0
+    for step_idx in range(70):
+      v = float(env.vehicle.speed)
+      dist_to_curve = max(160.0, 260.0 - step_idx * v * 0.05)
+      res = mtsc.update([(dist_to_curve, peak_kappa)], v)
+      v_tgt = res["v_target"]
+      target_v = float(v_tgt) if (res["is_active"] and v_tgt is not None) else 25.0
+      if res["is_active"] and v_tgt is not None:
+        min_mtsc_target = min(min_mtsc_target, float(v_tgt))
+      pedal = float(np.clip((target_v - v) * 0.45, -0.8, 0.6))
+      st, _, _, _ = _lane_steer_and_metrics(env)
+      env.step([st, pedal])
+    v_after = float(env.vehicle.speed)
+    assert min_mtsc_target < 15.0 and v_after < v_cruise - 1.5
+
+    # Mid-drive USB cable unplug: stop plpd while driving and verify NavPilot cleanly fails back to BLE!
+    srv_locate.stop()
+
+    out, err = proc.communicate(timeout=25)
+    assert proc.returncode == 0, f"Flutter PilotLinkManager driver failed:\n{out}\n{err}"
+    summary = json.loads(result_path.read_text())
+    assert summary["ble_before"] == 1
+    assert summary["ble_during_plp"] == 0
+    assert summary["ping_ok"] is True
+    assert summary["detached_on_unplug"] is True
+    assert summary["failover_active"] == "ble"
+    assert summary["ble_after"] == 1
+    assert summary["core_only_connected"] is True
+    assert summary["core_only_locate_null"] is True
+    assert summary["core_only_services"] == ["core"]
+
+    print(
+      "[PILOT-LINK-METADRIVE] ble->plp->ble_failover=PASS dupes=0 "
+      + f"mtsc_target={min_mtsc_target:.2f}m/s v_ego={v_cruise:.2f}->{v_after:.2f}m/s "
+      + "core_only_locate_null=True"
+    )
+  finally:
+    srv_locate.stop()
+    srv_core_only.stop()
+    if proc is not None and proc.poll() is None:
+      proc.kill()
+      proc.communicate()
+    if env is not None:
+      env.close()
+    if orig_analysis_opts is not None and analysis_opts.is_file() and analysis_opts.read_bytes() != orig_analysis_opts:
+      analysis_opts.write_bytes(orig_analysis_opts)
