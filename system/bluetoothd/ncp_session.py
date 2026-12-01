@@ -77,6 +77,7 @@ class NCPSession:
         self.params = params or (Params() if Params else None)
         # Installed radars per side (BLECornerPairs, written by ble_central), re-read at most once per second.
         self._side_units_cache = SideUnitsCache()
+        self._last_blindspot_liveness: tuple[bool, str | None] | None = None
         self._name = 'ncp'  # used in log messages only
 
         # Radar pairing service tool (RADAR_PAIR_CONTROL/STATUS) — the
@@ -117,6 +118,7 @@ class NCPSession:
             self._transports[name] = send_fn
         # Reset per-session route state so the new client gets a fresh route push
         self._last_route_id = None
+        self._last_blindspot_liveness = None
         logger.info('NCP: transport "%s" connected (%d active)', name, len(self._transports))
 
     def remove_transport(self, name: str) -> None:
@@ -438,6 +440,20 @@ class NCPSession:
             **build_blindspot_payload(bsa, radar2d, decision_valid, self._side_units(time.monotonic())),
         })
 
+    def _maybe_send_blind_spot(self) -> bool:
+        """Emit BlindSpot (0x0602) on any source update or source liveness transition (including all radar feeds going silent)."""
+        liveness = (
+            bool(self.sm.valid.get('blindSpotAlert') and self.sm.alive.get('blindSpotAlert')),
+            radar_source(self.sm.alive),
+        )
+        updated = any(self.sm.updated.get(name) for name in ('blindSpotAlert', 'radar2d', 'radarCornerTracks'))
+        transitioned = self._last_blindspot_liveness is not None and liveness != self._last_blindspot_liveness
+        if not updated and not transitioned:
+            return False
+        self._last_blindspot_liveness = liveness
+        self._send_blind_spot()
+        return True
+
     def _side_units(self, now: float) -> SideUnits:
         """Which radars are installed on each side, for the phone's radarUnknown field."""
         return self._side_units_cache.get(lambda: read_installed_pairs(self.params), now)
@@ -625,13 +641,11 @@ class NCPSession:
 
         # Blind-spot feed — fused decision from controlsd (ignition_on only) plus corner presence from radar2d, or from
         # radarCornerTracks while radar2d is not published (parked, see radar_source). Emitted at telemetry cadence
-        # whenever a source updates. Parked / walk-around mode: blindSpotAlert stale → valid=false, decision fields
-        # nulled, radarPresence still sent (see build_blindspot_payload).
-        if any(self.sm.updated.get(name) for name in ('blindSpotAlert', 'radar2d', 'radarCornerTracks')):
-            try:
-                self._send_blind_spot()
-            except Exception as e:
-                logger.debug('%s: blindspot telem error: %s', self._name, e)
+        # whenever a source updates or loses liveness so radarUnknown=True is delivered even when all radar feeds stop.
+        try:
+            self._maybe_send_blind_spot()
+        except Exception as e:
+            logger.debug('%s: blindspot telem error: %s', self._name, e)
 
         # Radar pairing service tool — self-throttling (1 Hz open / transitions)
         self._maybe_send_radar_pair_status()

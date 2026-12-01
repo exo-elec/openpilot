@@ -27,7 +27,7 @@ from exopilot.selfdrive.controls.lib.red import RED, curvature_nudge
 from exopilot.selfdrive.controls.lib.alcc import ALCCInput, ALCC, BrakeMode
 from exopilot.selfdrive.controls.lib.lateral_authorization import lateral_authorized
 from openpilot.selfdrive.controls.lib.radar_zones import RadarZoneMonitor, ZoneSide
-from openpilot.selfdrive.controls.lib.side_units import SideUnits, parse_corner_pairs, read_installed_pairs
+from openpilot.selfdrive.controls.lib.side_units import SideUnits, SideUnitsCache, read_installed_pairs
 from openpilot.selfdrive.controls.lib.aeb import AEB
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 from exopilot.selfdrive.controls.lib.steering_policy import SteeringResumeRamp
@@ -102,7 +102,7 @@ class Controls:
     # EOP: radar zone monitor — adjacent-lane + rear threat assessment
     self.zone_monitor = RadarZoneMonitor()
     self._side_units = SideUnits()
-    self._side_pairs_raw = None
+    self._side_units_cache = SideUnitsCache(interval_s=1.0)
 
     # EOP: AEB (Autonomous Emergency Braking)
     self.aeb = AEB()
@@ -181,11 +181,8 @@ class Controls:
         'DLPCurvesEnabled': self.params.get_bool("DLPCurvesEnabled"),
       }
       # Side units: which BLE radars are installed per side (pair set written by bluetoothd's ble_central), and only
-      # while the BLE radar feature is enabled
-      pairs_raw = read_installed_pairs(self.params)
-      if pairs_raw != self._side_pairs_raw:
-        self._side_pairs_raw = pairs_raw
-        self._side_units = SideUnits(parse_corner_pairs(pairs_raw))
+      # while the BLE radar feature is enabled. Uses SideUnitsCache so transient param read errors keep the last good value.
+      self._side_units = self._side_units_cache.get(lambda: read_installed_pairs(self.params), now)
     p = self._cached_feature_params
 
     # EOP: radar zone monitor — advisory only, never intervenes in steering/braking

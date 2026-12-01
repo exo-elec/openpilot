@@ -226,20 +226,22 @@ def user_soft_disable_alert(alert_text_2: str) -> AlertCallbackType:
     return UserSoftDisableAlert(alert_text_2)
   return func
 
-def lane_change_blocked_text(direction_left: bool, bsa) -> str:
+def lane_change_blocked_text(direction_left: bool, bsa, car_blindspot: bool = False) -> str:
   """Why the lane change is refused. A silent side radar is not "a car": say the radar is the reason."""
   unknown = bsa is not None and (bsa.lcaRadarUnknownLeft if direction_left else bsa.lcaRadarUnknownRight)
-  seen = bsa is not None and ((bsa.leftDetected or bsa.leftAlertLevel >= 1) if direction_left else (bsa.rightDetected or bsa.rightAlertLevel >= 1))
+  seen = car_blindspot or (bsa is not None and (
+    (bsa.leftDetected or bsa.leftAlertLevel >= 1) if direction_left else (bsa.rightDetected or bsa.rightAlertLevel >= 1)))
   if unknown and not seen:
     return "Side Radar Not Reporting"
   return "Car Detected in Blindspot"
 
 
 def lane_change_blocked_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
-  bsa = sm['blindSpotAlert'] if sm.valid.get('blindSpotAlert') else None
+  bsa = sm['blindSpotAlert'] if (sm.valid.get('blindSpotAlert') and sm.alive.get('blindSpotAlert', True)) else None
   left = sm['modelV2'].meta.laneChangeDirection == log.LaneChangeDirection.left
+  car_blindspot = bool(CS.leftBlindspot if left else CS.rightBlindspot)
   return Alert(
-    lane_change_blocked_text(left, bsa),
+    lane_change_blocked_text(left, bsa, car_blindspot=car_blindspot),
     "",
     AlertStatus.userPrompt, AlertSize.small,
     Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1)
