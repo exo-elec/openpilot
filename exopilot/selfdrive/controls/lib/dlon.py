@@ -309,7 +309,7 @@ class DLON:
     nav = sm['navInstruction']
     # Trigger if approaching a maneuver that benefits from E2E
     if hasattr(nav, 'maneuverDistance'):
-      return nav.maneuverDistance < self.STOP_PREDICTION_DISTANCE
+      return 0.0 < nav.maneuverDistance < self.STOP_PREDICTION_DISTANCE
     return False
 
   def detect_speed_limit_trigger(self, sm, v_ego) -> bool:
@@ -415,10 +415,10 @@ class DLON:
     else:  # AUTO mode
       use_e2e = self._evaluate_auto_mode(CS, model_v2, radar_state, sm)
 
-    # Apply exit debounce (CEM merge)
+    # Apply enter/exit debounce (bypass enter debounce on MPC FCW emergency)
     now = time.monotonic()
     if use_e2e and not self._active:
-      if now - self._enter_ts > 0.5:
+      if self._has_mpc_fcw or now - self._enter_ts > 0.5:
         self._active = True
       self._exit_ts = now
     elif not use_e2e and self._active:
@@ -431,7 +431,7 @@ class DLON:
     # Update mode manager
     requested_mode = DriveMode.E2E if self._active else DriveMode.ACC
     confidence = self._calculate_confidence()
-    emergency = self._has_mpc_fcw
+    emergency = self._has_mpc_fcw and requested_mode == DriveMode.E2E
 
     self.mode_manager.request_mode(requested_mode, confidence, emergency)
     self.mode_manager.update()

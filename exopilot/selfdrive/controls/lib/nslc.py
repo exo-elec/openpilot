@@ -6,6 +6,8 @@ one setting for every speed-limit source. Configuration is passed in. Pure: no c
 """
 from __future__ import annotations
 
+import math
+
 from exopilot.selfdrive.controls.lib.mslc import SpeedLimitConfirmation, SpeedLimitOffset
 
 
@@ -21,7 +23,8 @@ class NSLC:
 
   def update(self, nav_limit_ms: float, driver_overriding: bool, t: float) -> float | None:
     """`nav_limit_ms` is navInstruction.speedLimit (m/s, 0 = none). Returns the limit to cap at, or None."""
-    if not nav_limit_ms > 0:
+    if not (math.isfinite(nav_limit_ms) and nav_limit_ms > 0.0):
+      self._confirmation.update(None, driver_overriding, t)
       return None
     limit_ms = nav_limit_ms + self._offset.get_offset_ms(nav_limit_ms)
     return self._confirmation.update(limit_ms, driver_overriding, t)

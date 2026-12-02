@@ -79,18 +79,22 @@ class RulePlanner:
 
     # lead: nearest in-lane object ahead of us (path-relative), a predicted cut-in, or a radar lead
     gap = lead_v = lead_id = None
-    for o in objs:
-      if o.conf < 0.5 or o.x <= 0.0:
-        continue
-      rel_y = o.y - lane.y_at(o.x)
-      in_lane = abs(rel_y) <= LANE_CORRIDOR_M
-      cut = (not in_lane) and evaluate(v_ego, CutObj(o.track_id, o.x, rel_y, o.vx, o.vy, max(0.05 * o.x, 0.3), o.conf, o.name), lane) is not None
-      if (in_lane or cut) and (gap is None or o.x < gap):
-        gap, lead_v, lead_id = o.x, v_ego + o.vx, o.track_id
+    if fresh:
+      for o in objs:
+        if o.conf < 0.5 or not all(math.isfinite(v) for v in (o.x, o.y, o.vx, o.vy)) or o.x <= 0.0:
+          continue
+        rel_y = o.y - lane.y_at(o.x)
+        in_lane = abs(rel_y) <= LANE_CORRIDOR_M
+        # Pass car-frame o.y because evaluate() subtracts lane.y_at(o.x) internally.
+        cut = (not in_lane) and evaluate(v_ego, CutObj(o.track_id, o.x, o.y, o.vx, o.vy, max(0.05 * o.x, 0.3), o.conf, o.name), lane) is not None
+        if (in_lane or cut) and (gap is None or o.x < gap):
+          gap, lead_v, lead_id = o.x, v_ego + o.vx, o.track_id
     if radar_leads:
       for d, y, v_l in radar_leads:
-        if d > 0 and abs(y - lane.y_at(d)) <= LANE_CORRIDOR_M and (gap is None or d < gap):
+        if all(math.isfinite(v) for v in (d, y, v_l)) and d > 0 and abs(y - lane.y_at(d)) <= LANE_CORRIDOR_M and (gap is None or d < gap):
           gap, lead_v, lead_id = d, v_l, None
     accel = _idm(v_ego, v0, gap, lead_v if lead_v is not None else v_ego)
+    if not (math.isfinite(curv) and math.isfinite(accel)):
+      return RuleCmd(False, 0.0, 0.0, v0, 0.0, None, None, 'non-finite')
     accel = min(max(accel, A_BRAKE_LIMIT), A_ACCEL)
     return RuleCmd(True, curv, accel, v0, sel.offset_m, lead_id, gap, sel.reason if gap is None else 'follow')

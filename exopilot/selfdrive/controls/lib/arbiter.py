@@ -37,18 +37,20 @@ class Arbitrated:
 
 
 def arbitrate(proposals: list[Proposal], room_left_m: float, room_right_m: float) -> Arbitrated:
-  caps = [p.speed_cap for p in proposals if p.speed_cap is not None and math.isfinite(p.speed_cap)]
+  caps = [max(0.0, p.speed_cap) for p in proposals if p.speed_cap is not None and math.isfinite(p.speed_cap)]
   speed = min(caps) if caps else None
   left = [p for p in proposals if math.isfinite(p.offset_m) and p.offset_m > 0.0]
   right = [p for p in proposals if math.isfinite(p.offset_m) and p.offset_m < 0.0]
   if left and right:
     return Arbitrated(0.0, speed, True, tuple(p.source for p in left + right))
-  hi = min(max(room_left_m, 0.0), MAX_OFFSET_M)
-  lo = -min(max(room_right_m, 0.0), MAX_OFFSET_M)
+  safe_left = room_left_m if math.isfinite(room_left_m) else 0.0
+  safe_right = room_right_m if math.isfinite(room_right_m) else 0.0
+  hi = min(max(safe_left, 0.0), MAX_OFFSET_M)
+  lo = -min(max(safe_right, 0.0), MAX_OFFSET_M)
   if left:
     win = max(left, key=lambda p: p.offset_m)
     return Arbitrated(min(win.offset_m, hi), speed, False, (win.source,))
   if right:
     win = min(right, key=lambda p: p.offset_m)
     return Arbitrated(max(win.offset_m, lo), speed, False, (win.source,))
-  return Arbitrated(0.0, speed, False, tuple(p.source for p in proposals if p.speed_cap is not None))
+  return Arbitrated(0.0, speed, False, tuple(p.source for p in proposals if p.speed_cap is not None and math.isfinite(p.speed_cap)))

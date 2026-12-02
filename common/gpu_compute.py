@@ -69,7 +69,7 @@ class GPUCompute:
     """Bound total working memory and each allocation before touching the GPU."""
     if self._closed:
       raise GPUUnavailable('GPU context is closed')
-    if not sizes or any(not isinstance(size, int) or size <= 0 for size in sizes):
+    if not sizes or any(isinstance(size, bool) or not isinstance(size, int) or size <= 0 for size in sizes):
       raise ValueError('GPU allocations must have positive integer sizes')
     if budget_bytes <= 0:
       raise ValueError('GPU memory budget must be positive')
@@ -86,8 +86,9 @@ class GPUCompute:
     with self.lock:
       program = self.build('__kernel void smoke(__global float *out) { int i=get_global_id(0); out[i]=(float)(i*i+1); }')
       output = np.empty(4, dtype=np.float32)
-      buffer = self.cl.Buffer(self.context, self.cl.mem_flags.WRITE_ONLY, output.nbytes)
+      buffer = None
       try:
+        buffer = self.cl.Buffer(self.context, self.cl.mem_flags.WRITE_ONLY, output.nbytes)
         kernel = self.cl.Kernel(program, 'smoke')
         kernel(self.queue, (4,), None, buffer)
         self.cl.enqueue_copy(self.queue, output, buffer, is_blocking=True)
@@ -96,7 +97,8 @@ class GPUCompute:
       except self.cl.Error as exc:
         raise GPUUnavailable(f'GPU smoke kernel failed: {exc}') from exc
       finally:
-        buffer.release()
+        if buffer is not None:
+          buffer.release()
 
   def close(self) -> None:
     """Drop owned objects after outstanding commands complete."""
@@ -104,7 +106,10 @@ class GPUCompute:
       if not self._closed:
         self._closed = True
         try:
-          self.queue.finish()
+          if self.queue is not None:
+            self.queue.finish()
+        except self.cl.Error:
+          pass
         finally:
           self._programs.clear()
           self.queue = self.context = self.device = None

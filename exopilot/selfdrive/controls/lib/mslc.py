@@ -190,11 +190,14 @@ class MSLC:
     if current_limit is None:
       self.state = self.STATE_NO_DATA
       self.distance_to_limit = float('inf')
+      self._confirmation.update(None, driver_overriding, t)
       return None, self.state
 
     self.current_limit = current_limit
     self.upcoming_limit = upcoming_limit
     self.distance_to_limit = distance
+    if self.state == self.STATE_OVERRIDDEN:
+      return None, self.state
     self.state = self.STATE_ACTIVE
 
     # Alert on meaningful limit change

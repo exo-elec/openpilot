@@ -1,5 +1,5 @@
 """
-ddsc.py - Driver Distraction Speed Controller (moved verbatim from EOP10; fed by the driver-activity monitor, see runtime/map_speed.py)
+ddsc.py - Driver Distraction Speed Controller (moved verbatim from EOP10; fed by the driver-activity monitor, see exopilot/selfdrive/controls/lib/map_speed.py)
 
 Reads an availability adapter (driverStatus-like fields), vehicle state (carState), and lead car
 speed (radarState), then returns a speed CAP for the longitudinal planner.
@@ -110,8 +110,10 @@ class DDSC:
     if gas_pressed:
       self._standstill_latched = False
 
-    # No DMS limit or gas override = inactive
+    # No DMS limit or gas override = inactive; also clear any prior standstill latch
+    # once awareness recovers so a later mild distraction cannot trigger a sudden 0 m/s stop.
     if dms_limit <= 0.0 or gas_pressed:
+      self._standstill_latched = False
       self._active = False
       self._unconscious = False
       self._v_target = None

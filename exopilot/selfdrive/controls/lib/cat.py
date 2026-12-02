@@ -12,6 +12,7 @@ per-car seed saved from the last drive (CATPersist) and known-good geometry for 
 The one CAT (owner 2026-11-12: one implementation per feature, written on NGP10 first).
 """
 import json
+import math
 import time
 from dataclasses import dataclass
 
@@ -76,20 +77,22 @@ class SteerRatioFilter:
   def step(self, now: float, gated: bool, steer_ratio: float, stiffness: float, angle_offset_deg: float,
            manual_sr: float | None = None) -> CATStatus:
     """One control tick with fresh `liveParameters`. `manual_sr` (optional) pins the steer ratio."""
-    if gated:
+    finite_inputs = all(math.isfinite(float(v)) for v in (steer_ratio, stiffness, angle_offset_deg))
+    if gated and finite_inputs:
       tuned_sr = self.sr_filter.update(min(max(float(steer_ratio), self.min_sr), self.max_sr))
       tuned_stiff = self.stiffness_filter.update(float(stiffness))
       tuned_angle = self.angle_filter.update(float(angle_offset_deg))
-      self.valid_samples += 1
+      self.valid_samples = min(self.valid_samples + 1.0, float(CAT.PERSIST_MIN_SAMP))
       note = "adaptive"
     else:
+      gated = False
       tuned_sr = self.sr_filter.update(self.base_sr)
       tuned_stiff = self.stiffness_filter.update(1.0)
       tuned_angle = self.angle_filter.update(0.0)
       note = "gated"
 
-    if manual_sr is not None:
-      tuned_sr = min(max(manual_sr, self.min_sr), self.max_sr)
+    if manual_sr is not None and math.isfinite(float(manual_sr)):
+      tuned_sr = min(max(float(manual_sr), self.min_sr), self.max_sr)
       confidence, adaptive, note = 1.0, True, "manual_sr"
     else:
       confidence = self.decay(now, gated)
@@ -194,10 +197,16 @@ class CAT:
       self.last_param_t = now
 
     if not self.cat_enabled:
+      self.core.status = CATStatus(False, 0.0, self.base_sr, 1.0, 0.0, self.base_sr, 0, "disabled")
       return self.status
 
     if not (sm.updated["carState"] and sm.updated["liveParameters"]):
-      self.core.decay(now)
+      # Only decay if liveParameters has gone genuinely stale (> 0.25 s, >5 missed 20 Hz frames)
+      if now - self.core.last_update_t > 0.25:
+        confidence = self.core.decay(now)
+        if confidence < 0.5 or self.core.valid_samples < MIN_SAMPLES:
+          self.core.status = CATStatus(False, confidence, self.base_sr, 1.0, 0.0, self.base_sr,
+                                       int(self.core.valid_samples), "stale")
       return self.status
 
     cs = sm["carState"]

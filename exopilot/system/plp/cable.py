@@ -53,7 +53,13 @@ class CablePLP:
 
   @property
   def bound_port(self) -> int | None:
-    return self._listener.getsockname()[1] if self._listener is not None else None
+    s = self._listener
+    if s is None:
+      return None
+    try:
+      return s.getsockname()[1]
+    except OSError:
+      return None
 
   def start(self) -> None:
     if self._thread is not None:
@@ -65,6 +71,7 @@ class CablePLP:
   def stop(self) -> None:
     self._running = False
     _hard_close(self._listener)
+    self._listener = None
     _hard_close(self._client)
     if self._thread is not None:
       self._thread.join(timeout=2.0)
@@ -85,14 +92,21 @@ class CablePLP:
     return None
 
   def _serve(self) -> None:
-    self._listener = self._bind()
-    while self._running and self._listener is not None:
+    while self._running:
+      if self._listener is None:
+        self._listener = self._bind()
+        if self._listener is None:
+          return
       try:
         conn, peer = self._listener.accept()
       except TimeoutError:
         continue
       except OSError:
-        return
+        _hard_close(self._listener)
+        self._listener = None
+        if self._running:
+          time.sleep(BIND_RETRY_S)
+        continue
       if not peer[0].startswith(self.allowed_prefix):
         logger.warning('plp cable: refused %s', peer[0])
         _hard_close(conn)

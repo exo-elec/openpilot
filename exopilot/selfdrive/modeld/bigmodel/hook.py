@@ -81,7 +81,8 @@ class BigModelFacade:
   """What modeld holds as `model` once the big model is attached."""
 
   def __init__(self, joining, small, params, fallback_action, policy: BigModelPolicy = ONE_WAY,
-               clock=time.monotonic, cable=cable_connected, enumerated=host_enumerated, runnable=lambda: True):
+               clock=time.monotonic, cable=cable_connected, enumerated=host_enumerated, runnable=lambda: True,
+               on_give_up=None, in_control=lambda: False):
     self._joining = joining
     self._small = small
     self._params = params
@@ -91,6 +92,8 @@ class BigModelFacade:
     self._cable = cable
     self._enumerated = enumerated
     self._runnable = runnable    # a big model is built to run (upstream: a compiled-model check)
+    self._on_give_up = on_give_up
+    self._in_control = in_control
     self._started = clock()
     self._cable_seen = False     # a phone's cable was connected during the window: a big model is expected
     self._cable_seen_at = 0.0
@@ -147,6 +150,11 @@ class BigModelFacade:
 
   def close(self) -> None:
     self._joining.close()
+    if self._on_give_up is not None:
+      try:
+        self._on_give_up()
+      except Exception:
+        pass
 
   # -- BigModelLoading / BigModelActive
   def _give_up(self) -> None:
@@ -154,12 +162,19 @@ class BigModelFacade:
     if not self._given_up:
       self._given_up = True
       self._joining.close()
+      if self._on_give_up is not None:
+        try:
+          self._on_give_up()
+        except Exception:
+          pass
 
   def _expecting(self, now: float) -> bool:
     """Is a big model expected and not yet driving? Upstream tries one only if it is compiled and the cable is connected at
     start. Here: a model is built, and the cable was seen connected inside the window."""
     if now - self._started >= self.policy.window_s:
       return False
+    if not self._cable_seen and self._in_control():
+      return False                         # never start loading/settling mid-drive while engaged on small model
     if now - self._cable_checked >= 0.5:   # the probes are sysfs and file reads: at most twice a second
       self._cable_checked = now
       if not self._runnable():
@@ -285,7 +300,17 @@ class BigModelHook:
       cloudlog.exception("bigmodel: did not attach, staying on the small model")
       return small_model
     self.joining = joining
-    return BigModelFacade(joining, shim, self.params, self.fallback_action, policy=self.policy, runnable=self._runnable)
+    if self.mode() == 3:
+      from exopilot.selfdrive.modeld.bigmodel import tether
+      def cable():
+        return bool(tether.tether_interfaces())
+      def enumerated():
+        return any(tether.gateway(i) is not None for i in tether.tether_interfaces())
+    else:
+      cable, enumerated = cable_connected, host_enumerated
+    return BigModelFacade(joining, shim, self.params, self.fallback_action, policy=self.policy,
+                          cable=cable, enumerated=enumerated, runnable=self._runnable,
+                          on_give_up=self.listener.close, in_control=getattr(joining, '_in_control', lambda: False))
 
   def _joining(self, shim):
     from exopilot.selfdrive.modeld.bigmodel.client import Client, LinkError

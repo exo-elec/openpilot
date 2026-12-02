@@ -314,6 +314,7 @@ class TripD:
 
     def _update_personality_time(self, personality: int, current_time: float):
         """Track time spent in each longitudinal personality."""
+        personality = int(getattr(personality, 'raw', personality))
         if self._current_personality != personality:
             # Finalize previous segment
             if self._current_personality is not None:
@@ -375,8 +376,10 @@ class TripD:
             self.current_session.personality_time[prev_name] = \
                 self.current_session.personality_time.get(prev_name, 0.0) + elapsed
 
-        # Finalize per-drive metrics
-        self.current_session.longest_override_free_distance = self._max_override_free_distance
+        # Finalize per-drive metrics (include an override-free segment still active at drive end)
+        self.current_session.longest_override_free_distance = max(
+            self._max_override_free_distance, self._override_free_distance
+        )
 
         # Log session summary
         duration = time.monotonic() - self.session_start_time
@@ -510,13 +513,30 @@ class TripD:
 
     def run(self):
         """Main daemon loop."""
+        import signal
         cloudlog.info("TripD: Starting daemon")
+        stop = False
+
+        def _handle_signal(_signum, _frame):
+            nonlocal stop
+            stop = True
+
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                signal.signal(sig, _handle_signal)
+            except ValueError:
+                pass
 
         rk = Ratekeeper(self.UPDATE_RATE)
-
-        while True:
-            self.update()
-            rk.keep_time()
+        try:
+            while not stop:
+                self.update()
+                rk.keep_time()
+        finally:
+            if self.is_driving:
+                self._handle_drive_end()
+            else:
+                self._save_stats()
 
 
 def main():

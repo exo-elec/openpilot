@@ -40,18 +40,18 @@ def predict(tracks: list[TrackedCluster], v_ego: float = 0.0) -> list[PredictedC
         fx = [t.x + t.vx * s for s in steps]
         fz = [t.z + (t.vz - v_ego) * s for s in steps]  # relative to ego
 
-        # Time to collision: when fz crosses 0 (object reaches ego)
-        if t.vz - v_ego < -0.5:  # closing
+        # Time to collision: when fz crosses 0 (object ahead reaches ego; objects behind have t.z <= 0)
+        if t.z > 0.0 and t.vz - v_ego < -0.5:  # closing from ahead
             ttc = -t.z / (t.vz - v_ego)
         else:
             ttc = 999.0
 
-        # Threat level based on TTC and lateral position
-        if ttc < 1.5 and abs(t.x) < 2.0:
+        # Threat level based on TTC and lateral position (only positive ahead TTCs)
+        if 0.0 <= ttc < 1.5 and abs(t.x) < 2.0:
             threat = 3
-        elif ttc < 3.0 and abs(t.x) < 2.5:
+        elif 0.0 <= ttc < 3.0 and abs(t.x) < 2.5:
             threat = 2
-        elif ttc < 5.0 and abs(t.x) < 3.0:
+        elif 0.0 <= ttc < 5.0 and abs(t.x) < 3.0:
             threat = 1
         else:
             threat = 0

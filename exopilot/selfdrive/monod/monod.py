@@ -227,7 +227,10 @@ def main():
     if not sm.seen["liveCalibration"] or not sm["liveCalibration"].rpyCalib:
       continue
     if pipe is None:
-      cam = DEVICE_CAMERAS[(HARDWARE.get_device_type(), str(sm["roadCameraState"].sensor) if sm.seen["roadCameraState"] else "unknown")].fcam
+      if not sm.seen["roadCameraState"]:
+        continue
+      dev_key = (HARDWARE.get_device_type(), str(sm["roadCameraState"].sensor))
+      cam = DEVICE_CAMERAS.get(dev_key, DEVICE_CAMERAS[("tici", "unknown")]).fcam
       scale = buf.width / cam.width
       K = cam.intrinsics.copy()
       K[:2] *= scale
@@ -241,7 +244,8 @@ def main():
     calib = sm["liveCalibration"]
     rpy = np.array(calib.rpyCalib, dtype=np.float64)
     view_from_calib = get_view_frame_from_calib_frame(rpy[0], rpy[1], rpy[2], 0.0)[:, :3]
-    leads = [(float(l.dRel), float(l.yRel)) for l in (sm["radarState"].leadOne, sm["radarState"].leadTwo) if l.status]
+    leads = ([(float(l.dRel), float(l.yRel)) for l in (sm["radarState"].leadOne, sm["radarState"].leadTwo) if l.status and l.radar]
+             if sm.valid["radarState"] else [])
     height = float(calib.height[0]) if len(calib.height) else None
     boxes = decode(raw, pipe.lb, buf.width, buf.height, classes=LIGHT_CLASSES)
     meas = pipe.detect([b for b in boxes if b.name != TRAFFIC_LIGHT], leads, view_from_calib, height)

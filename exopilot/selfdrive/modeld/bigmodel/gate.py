@@ -94,7 +94,11 @@ class BigModelGate:
       self._flags = (any(bool(get(k)) for k in self._loading_keys),
                      tier_flag(*(get(k) for k in self._active_keys)))
     out = self.update(self._flags[0], self._flags[1], enabled, model_dead, t)
-    return (["bigModelLoading"] if out.loading else []) + (["bigModelFailed"] if out.announce_failed or out.soft_disable else [])
+    # Only raise bigModelFailed (which carries ET.SOFT_DISABLE) when disengaged or when
+    # soft_disable is warranted (phone was active while engaged); never soft-disable an engaged
+    # drive running safely on the local small model.
+    emit_failed = out.soft_disable or (out.announce_failed and not enabled)
+    return (["bigModelLoading"] if out.loading else []) + (["bigModelFailed"] if emit_failed else [])
 
   def settling(self, now: float | None = None) -> bool:
     """Upstream's `big_model_settling`: a big model is loading, or the load ended (or failed) within SETTLING_S. While it

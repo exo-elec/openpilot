@@ -1455,6 +1455,10 @@ def test_metadrive_3d_navpilot_plp_companion_services_loop(tmp_path, monkeypatch
   def _run_metadrive_accel_burst(mode_env, target_mode: str, stream_telemetry: bool):
     clk[0] += 3.0
     assert applier.update(now=clk[0]) is True
+    # DriveModeApplier uses put_nonblocking to avoid stalling realtime plannerd; wait briefly for flush.
+    flush_deadline = time.monotonic() + 1.0
+    while params.get("AccelerationProfile") != target_mode and time.monotonic() < flush_deadline:
+      time.sleep(0.01)
     assert params.get("AccelerationProfile") == target_mode
     mode_env.reset()
     for _ in range(140):

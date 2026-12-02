@@ -67,9 +67,11 @@ class DriveModeApplier:
     preset = settings_for(mode)
     if preset is None:
       return False
-    self.params.put(self.keys["accel"], preset.accel_profile)
-    self.params.put(self.keys["personality"], preset.personality)
-    self.params.put_bool(self.keys["gap"], preset.adaptive_gap)
+    put = getattr(self.params, "put_nonblocking", self.params.put)
+    put_bool = getattr(self.params, "put_bool_nonblocking", self.params.put_bool)
+    put(self.keys["accel"], preset.accel_profile)
+    put(self.keys["personality"], preset.personality)
+    put_bool(self.keys["gap"], preset.adaptive_gap)
     return True
 
   def current(self) -> str:

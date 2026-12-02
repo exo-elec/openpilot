@@ -101,6 +101,8 @@ class Controls:
     self.dlat_use_laneless = False
     self.dlat_lane_confidence = 1.0
     self.dlp_curves_enabled = self.params.get_bool("DLPCurvesEnabled")
+    self._red_nudge = 0.0
+    self._soc_proposal = None
 
   def update(self):
     self.sm.update(15)
@@ -188,28 +190,35 @@ class Controls:
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
 
-    # DLAT: automatic Laneful/Laneless confidence arbitration, a default
-    # always-on behavior of this branch -- no user-selectable mode. DLP curve
-    # assist (DLPCurvesEnabled) pre-emptively forces laneless on a
-    # predicted tight curve, ahead of the ordinary confidence hysteresis.
-    dlat_result = self.dlat.update_model(model_v2, v_ego=CS.vEgo, curve_assist_enabled=self.dlp_curves_enabled)
-    self.dlat_lane_confidence = dlat_result.lane_confidence
-    self.dlat_use_laneless = dlat_result.suggestion is DLATSuggestion.LANELESS
+    # DLAT: automatic Laneful/Laneless confidence arbitration (20 Hz model cadence).
+    model_updated = bool(self.sm.updated['modelV2'])
+    if model_updated:
+      dlat_result = self.dlat.update_model(model_v2, v_ego=CS.vEgo, curve_assist_enabled=self.dlp_curves_enabled)
+      self.dlat_lane_confidence = dlat_result.lane_confidence
+      self.dlat_use_laneless = dlat_result.suggestion is DLATSuggestion.LANELESS
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
     new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
     if CC.latActive:
-      new_desired_curvature += curvature_nudge(self.red.update(model_v2, (0.0, 0.0), CS.vEgo, [], self.dlat_use_laneless))
+      if model_updated:
+        self._red_nudge = curvature_nudge(self.red.update(model_v2, (0.0, 0.0), CS.vEgo, [], self.dlat_use_laneless))
+      new_desired_curvature += self._red_nudge
+    else:
+      self._red_nudge = 0.0
     # Lateral add-ons (SOC, pathd) are proposers merged by the tighten-only arbiter: same-side offsets do not add,
     # opposite sides cancel, and the result stays inside the lane room (exopilot/selfdrive/controls/lib/arbiter.py).
     proposals = []
     if self.soc is not None and CC.latActive:
-      left, right = threats_from(CS, model_v2)
-      lines = tuple(tuple(line.y) for line in model_v2.laneLines)
-      soc_res = self.soc.update(SOCInput(CS.vEgo, left, right, lines, tuple(model_v2.laneLineProbs), tuple(model_v2.laneLineStds)))
-      if soc_res.active_suggestion:
-        proposals.append(Proposal('soc', soc_res.offset_m))
+      if model_updated:
+        left, right = threats_from(CS, model_v2)
+        lines = tuple(tuple(line.y) for line in model_v2.laneLines)
+        soc_res = self.soc.update(SOCInput(CS.vEgo, left, right, lines, tuple(model_v2.laneLineProbs), tuple(model_v2.laneLineStds)))
+        self._soc_proposal = Proposal('soc', soc_res.offset_m) if soc_res.active_suggestion else None
+      if self._soc_proposal is not None:
+        proposals.append(self._soc_proposal)
+    else:
+      self._soc_proposal = None
     if self.pathd_lat is not None:
       fresh = bool(self.sm.alive['pathAdjust'] and self.sm.valid['pathAdjust'])
       allowed = CC.latActive and not (CS.steeringPressed or CS.leftBlinker or CS.rightBlinker or CC.leftBlinker or CC.rightBlinker)

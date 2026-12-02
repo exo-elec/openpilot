@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BUDGET = Path(__file__).resolve().parent / "footprint_budget.json"
 BASE = "c085b8af19438956c15592828bd082803f43dfaf"  # official openpilot v0.10.0
 SCOPE = "selfdrive"

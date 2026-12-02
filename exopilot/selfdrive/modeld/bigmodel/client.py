@@ -168,11 +168,11 @@ class Client:
       self._fail(str(e))
 
   def leave(self, reason: str, **stats) -> None:
-    """Say why the comma stops using the link. Best effort; says nothing over a dead link."""
+    """Say why the comma stops using the link. Best effort; bounded timeout so shutdown never stalls modeld."""
     if self.dead or self._sock is None:
       return
     try:
-      self._send(P.pack(P.LEAVE, self._next(), P.encode_json({'reason': reason, 'stats': stats})))
+      self._send(P.pack(P.LEAVE, self._next(), P.encode_json({'reason': reason, 'stats': stats})), timeout=0.02)
     except LinkError:
       pass
 
@@ -192,11 +192,11 @@ class Client:
     except P.ProtocolError:
       return 'unreadable error'
 
-  def _send(self, data: bytes) -> None:
+  def _send(self, data: bytes, timeout: float | None = None) -> None:
     if self._sock is None:
       raise LinkError('not connected')
     try:
-      self._sock.settimeout(FRAME_TIMEOUT * 5)
+      self._sock.settimeout(FRAME_TIMEOUT * 5 if timeout is None else timeout)
       self._sock.sendall(data)
     except OSError as e:
       self._fail(f'send: {e}')

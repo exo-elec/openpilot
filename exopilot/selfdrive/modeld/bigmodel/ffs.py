@@ -192,7 +192,7 @@ class FfsEndpoint:
     except BaseException:
       os.close(rd)
       raise
-    return cls(rd, wr)
+    return cls(rd, wr, clock=clock)
 
   # -- IO threads: every signal blocked, so an interrupted transfer cannot lose or repeat bytes
   def _read_loop(self) -> None:
@@ -244,6 +244,8 @@ class FfsEndpoint:
       while not self._chunks:
         if self._error is not None:
           raise ConnectionError(str(self._error))
+        if self._closed:
+          raise ConnectionError('closed')
         left = None if deadline is None else deadline - self._clock()
         if left is not None and left <= 0:
           raise TimeoutError('timed out')
@@ -259,8 +261,12 @@ class FfsEndpoint:
   def write(self, data: bytes) -> None:
     if self._error is not None:
       raise ConnectionError(str(self._error))
+    if self._closed:
+      raise ConnectionError('closed')
     done, result = threading.Event(), []
     with self._out_cv:
+      if self._closed:
+        raise ConnectionError('closed')
       self._out.append((bytes(data), done, result))
       self._out_cv.notify()
     if not done.wait(WRITE_TIMEOUT):
@@ -270,10 +276,16 @@ class FfsEndpoint:
 
   def close(self) -> None:
     self._closed = True
-    with self._out_cv:
-      self._out_cv.notify_all()
+    err = ConnectionError('closed')
     with self._cv:
+      self._error = self._error or err
       self._cv.notify_all()
+    with self._out_cv:
+      while self._out:
+        _, done, result = self._out.popleft()
+        result.append(err)
+        done.set()
+      self._out_cv.notify_all()
     for fd in (self._rd, self._wr):
       try:
         os.close(fd)
@@ -303,6 +315,15 @@ class FfsListener:
     except (TimeoutError, OSError):
       return None
     self._taken_session = True
+    orig_close = endpoint.close
+
+    def _close_and_release() -> None:
+      try:
+        orig_close()
+      finally:
+        self._taken_session = False
+
+    endpoint.close = _close_and_release
     return F.BulkSocket(endpoint)
 
   def close(self) -> None:

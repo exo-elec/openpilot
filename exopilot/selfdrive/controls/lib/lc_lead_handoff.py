@@ -174,7 +174,33 @@ class LeadHandoff:
         self._proxy = None
 
     elif lc_state == LaneChangeState.laneChangeFinishing:
-      pass  # keep existing handoff
+      # Hand back once radar tracks the target-lane lead; otherwise keep updating kinematics live
+      if getattr(radar_state.leadOne, 'status', False):
+        self._active = False
+        self._proxy = None
+      else:
+        adjacent = self._pick_adjacent_lead(model_v2, lc_dir, v_ego)
+        if adjacent is not None:
+          if self._proxy is None:
+            self._d_filter.x = adjacent.dRel
+            self._proxy = adjacent
+          else:
+            self._d_filter.update(adjacent.dRel)
+            self._proxy = _LeadProxy(
+              status=True,
+              dRel=float(self._d_filter.x),
+              yRel=adjacent.yRel,
+              vRel=adjacent.vRel,
+              vLead=adjacent.vLead,
+              vLeadK=adjacent.vLeadK,
+              aLeadK=adjacent.aLeadK,
+              aLeadTau=adjacent.aLeadTau,
+              modelProb=adjacent.modelProb,
+            )
+          self._active = True
+        else:
+          self._active = False
+          self._proxy = None
     else:
       # NOTE: self._active is cleared unconditionally here, so the return
       # gate below (`self._active and self._proxy is not None`) always takes

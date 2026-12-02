@@ -111,7 +111,7 @@ class FrameDecoder:
       if len(self._buf) < HEADER_SIZE:
         return out
       _, ver, kind, flags, channel, service, message, encoding, rsv, rid, length = HEADER.unpack_from(self._buf)
-      if ver != VERSION or length > MAX_FRAME_PAYLOAD or flags & ~KNOWN_FLAGS or rsv or kind > 3:
+      if ver != VERSION or length > MAX_FRAME_PAYLOAD or flags & ~KNOWN_FLAGS or rsv or kind > 3 or channel > CH_BULK:
         self.bad_header += 1
         del self._buf[:1]
         continue

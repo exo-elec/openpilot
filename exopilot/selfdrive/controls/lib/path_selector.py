@@ -59,15 +59,17 @@ def _clearance(v_ego: float, path: PlannedPath, offset: float, objs: list[PObj])
     w = OBJECT_WIDTH_M.get(o.name, 1.8)
     wanted = CLEAR_LAT_M.get(o.name, 0.8)
     v_obj = v_ego + o.vx
+    # Evaluate lateral separation in Frenet (path-relative) coordinates so cars holding an
+    # adjacent lane around a curve do not appear to cross straight into ego's lane.
+    rel_y0 = o.y - path.y_at(max(o.x, 0.0))
     for i in range(n + 1):
       t = i * STEP_S
       ex = v_ego * t
-      ey = path.y_at(ex) + offset
       ox = o.x + v_obj * t
-      oy = o.y + o.vy * t
       if abs(ox - ex) > LONG_WINDOW_M:
         continue
-      gap = abs(oy - ey) - (w + EGO_WIDTH_M) / 2.0
+      lat_sep = abs((rel_y0 + o.vy * t) - offset)
+      gap = lat_sep - (w + EGO_WIDTH_M) / 2.0
       margin = gap - wanted
       worst = margin if worst is None else min(worst, margin)
   return worst

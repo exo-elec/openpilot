@@ -31,7 +31,7 @@ void FeaturesPanel::add_lateral_toggles() {
   // registered-default fallback of its own, unlike the Python side's
   // return_default=True (see modeld.py), so a fresh device with no param file
   // yet written would otherwise show 0/Off here while the daemon actually runs at 20.
-  auto lca_speed_toggle = new ParamSpinBoxControl("LatLCASpeed", tr("LCA Speed:"), tr("Off = Disable LCA\n1 mph ≈ 1.2 km/h"), "", 0, 100, 5, tr(" mph"), tr("Off"), 20);
+  auto lca_speed_toggle = new ParamSpinBoxControl("LatLCASpeed", tr("LCA Speed:"), tr("Off = Disable LCA\n1 mph ≈ 1.6 km/h"), "", 0, 100, 5, tr(" mph"), tr("Off"), 20);
   lca_sec_toggle = new ParamDoubleSpinBoxControl("AutoLaneChangeDelay", QString::fromUtf8("　") + tr("Auto Lane Change after:"), tr("Off = Disable Auto Lane Change."), "", 0, 5.0, 0.5, tr(" sec"), tr("Off"), 0.0);
 
   QWidget *label = nullptr;
@@ -112,12 +112,12 @@ void FeaturesPanel::add_longitudinal_toggles() {
          "Disengage: release ALCC until you press LKAS, SET or RESUME, or switch cruise off and on."),
       "", {tr("Maintain"), tr("Pause"), tr("Disengage")}));
 
-  // Drive Mode (DLON): rule-based cruise, the driving model, or automatic switching.
-  addItem(new ButtonParamControl("DlonMode", tr("Drive Mode"),
+  // Drive Mode (DLON): rule-based cruise, the driving model, or automatic switching (default 2 = Dynamic).
+  addItem(new DefaultButtonParamControl("DlonMode", tr("Drive Mode"),
       tr("Highway (Rule): rule-based cruise, best for open roads.\n"
          "Urban (AI): the driving model controls speed, stops for lights.\n"
          "Dynamic: switches between them automatically (recommended)."),
-      "", {tr("Highway (Rule)"), tr("Urban (AI)"), tr("Dynamic")}));
+      "", {tr("Highway (Rule)"), tr("Urban (AI)"), tr("Dynamic")}, 2));
 
   // If no toggles were added, hide the label
   if (!has_toggle && label) {
@@ -234,8 +234,10 @@ void FeaturesPanel::updateStates() {
     return;
   }
 
-  // do state change logic here
-  lca_sec_toggle->setVisible(std::atoi(params.get("LatLCASpeed").c_str()) > 0);
+  // do state change logic here (empty LatLCASpeed falls back to registered default 20 mph)
+  const std::string lca_speed_raw = params.get("LatLCASpeed");
+  const int lca_speed = lca_speed_raw.empty() ? 20 : std::atoi(lca_speed_raw.c_str());
+  lca_sec_toggle->setVisible(lca_speed > 0);
 }
 
 void FeaturesPanel::expandToggleDescription(const QString &param) {

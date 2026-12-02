@@ -107,6 +107,7 @@ class ALCC:
         if self._soft_disable_remaining == 0.0:
           self.state = ALCCState.DISABLED
           self._latched = False
+          self._rearm_needed = True
           reason = "soft_disable_expired"
         else:
           reason = "soft_disabling"

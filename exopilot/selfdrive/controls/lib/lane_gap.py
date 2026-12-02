@@ -36,7 +36,7 @@ def evaluate_gap(model_v2, direction: str, v_ego: float, radar_state=None,
 
   if model_v2 is not None:
     for lead in model_v2.leadsV3:
-      if lead.prob < MIN_LEAD_PROB:
+      if lead.prob < MIN_LEAD_PROB or not (len(lead.x) and len(lead.y) and len(lead.v)):
         continue
       y_rel = -lead.y[0]
       if (direction == 'left' and y_rel > ADJACENT_LANE_Y_MIN) or (direction == 'right' and y_rel < -ADJACENT_LANE_Y_MIN):
@@ -45,10 +45,9 @@ def evaluate_gap(model_v2, direction: str, v_ego: float, radar_state=None,
   for d_rel, v_rel in adjacent:
     if v_rel < FAST_APPROACH_THRESHOLD:
       return False, 0.0
-    if v_rel < 0:
-      if abs(v_rel) > 0.1 and d_rel / abs(v_rel) < MIN_TIME_GAP:
-        return False, 0.0
-    elif d_rel < MIN_FOLLOW_DISTANCE:
+    if v_rel < 0 and abs(v_rel) > 0.1 and d_rel / abs(v_rel) < MIN_TIME_GAP:
+      return False, 0.0
+    if d_rel < MIN_FOLLOW_DISTANCE:
       return False, 0.3
   return True, 1.0
 
@@ -72,12 +71,15 @@ def validate_lane_width(model_v2, direction: str, min_lane_width: float = MIN_LA
     if not valid_x:
       return True
 
-    def dist(ll):
+    # Signed lateral coordinate in the target lane-change direction (modelV2 y is right-positive)
+    sign = -1.0 if direction == 'left' else 1.0
+
+    def signed_y(ll):
       if ll is None or not len(ll.x):
         return np.full(len(valid_x), np.inf)
-      return np.abs([np.interp(x, list(ll.x), list(ll.y)) for x in valid_x])
+      return sign * np.array([np.interp(x, list(ll.x), list(ll.y)) for x in valid_x], dtype=float)
 
-    widths = np.minimum(dist(outer_ll), dist(edge_ll)) - dist(inner_ll)
+    widths = np.minimum(signed_y(outer_ll), signed_y(edge_ll)) - signed_y(inner_ll)
     return float(np.median(widths)) >= min_lane_width
   except (IndexError, AttributeError, TypeError, ValueError):
     return True

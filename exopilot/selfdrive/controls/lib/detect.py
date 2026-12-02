@@ -90,10 +90,11 @@ def decode(out: np.ndarray, lb: Letterbox, src_w: int, src_h: int,
   if arr.ndim != 2 or arr.size == 0:
     return []
 
-  if arr.shape[1] == 6 and arr.shape[0] != 6:  # NMS-fused rows
+  if arr.shape[1] == 6 and arr.shape[0] < 1000:  # NMS-fused rows: x1, y1, x2, y2, score, class
     xyxy, score, cls = arr[:, :4], arr[:, 4], arr[:, 5].astype(int)
     xyxy = _unletterbox(xyxy, lb, src_w, src_h)
     keep = [i for i in range(len(score)) if score[i] >= conf_thresh and int(cls[i]) in classes]
+    keep.sort(key=lambda i: -float(score[i]))
     return [_box(int(cls[i]), classes, float(score[i]), xyxy[i]) for i in keep][:max_det]
 
   if arr.shape[0] < arr.shape[1]:  # [4 + C, N] -> [N, 4 + C]

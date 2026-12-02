@@ -340,7 +340,7 @@ class Joining:
       if not self._thread.is_alive():
         retired, self._retired = self._retired, None
     if retired is not None:
-      # No live join thread to drain it (e.g. start=False or already exited); close non-blockingly without sendall.
+      # No live join thread to drain it (e.g. start=False or already exited); close cleanly.
       try:
         retired[0].close()
       except Exception:

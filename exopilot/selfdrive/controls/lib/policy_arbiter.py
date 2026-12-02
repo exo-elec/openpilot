@@ -59,7 +59,7 @@ class PolicyArbiter:
 
   def update(self, mode: int, policy_curv: float, policy_accel: float, rule: RuleCmd | None, fresh: bool,
              driver_override: bool, dt: float) -> Blend:
-    mode = Mode(mode) if mode in set(int(m) for m in Mode) else Mode.OFF
+    mode = Mode(mode) if mode in {int(m) for m in Mode} else Mode.OFF
     ok = rule is not None and rule.valid and fresh and all(math.isfinite(v) for v in (rule.curvature, rule.accel))
     d_curv = rule.curvature - policy_curv if ok else 0.0
     d_acc = rule.accel - policy_accel if ok else 0.0
@@ -95,7 +95,7 @@ class PolicyArbiter:
     if self._hold > 0.0:
       self._hold = max(self._hold - dt, 0.0)
       self.delta_curv = self._slew(self.delta_curv, 0.0, MAX_CURV_RATE * dt)
-      accel = min(policy_accel, rule.accel) if mode in (Mode.PRIMARY_LONG, Mode.PRIMARY_BOTH) else policy_accel
+      accel = min(policy_accel, max(rule.accel, A_BRAKE_LIMIT)) if mode in (Mode.PRIMARY_LONG, Mode.PRIMARY_BOTH) else policy_accel
       self.delta_accel = accel - policy_accel
       return Blend(policy_curv + self.delta_curv, accel, 'min' if accel < policy_accel else 'policy', d_curv, d_acc, 'disagree')
 

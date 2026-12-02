@@ -56,7 +56,7 @@ def main():
   policy = (params.get("DriverActivityPolicy") or DEFAULT_POLICY)
   policy = policy.decode() if isinstance(policy, bytes) else str(policy)
   daemon = DriverActivityD(policy)
-  sm = messaging.SubMaster(['carState', 'selfdriveState'], poll='carState')
+  sm = messaging.SubMaster(['carState', 'selfdriveState'], frequency=1.0 / DT_DMON)
   pm = messaging.PubMaster(['driverMonitoringState'])
   rk = Ratekeeper(1.0 / DT_DMON, print_delay_threshold=None)
   frame = 0

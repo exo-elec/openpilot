@@ -58,9 +58,12 @@ def compute_speed_reduction(tracked_objects, predicted_objects, ego_velocity, ma
     future_lateral = current_lateral
     if pred_obj and getattr(pred_obj, 'y', None):
       for t_val, y_val in zip(pred_obj.t, pred_obj.y, strict=False):
-        if t_val >= 0.0 and t_val <= SAFE_TTC_THRESHOLD and math.isfinite(y_val):
-          future_lateral = y_val
-          break
+        if 0.0 <= t_val <= SAFE_TTC_THRESHOLD and math.isfinite(y_val):
+          if legacy_scale_bug:
+            future_lateral = y_val
+            break
+          if abs(y_val) < abs(future_lateral):
+            future_lateral = y_val
 
     in_path_now = abs(current_lateral) <= PATH_WIDTH
     in_path_future = abs(future_lateral) <= PATH_WIDTH
@@ -82,9 +85,10 @@ def compute_speed_reduction(tracked_objects, predicted_objects, ego_velocity, ma
     if pred_obj and getattr(pred_obj, 'v', None):
       closing_speed = 0.0
       for t_val, v_val in zip(pred_obj.t, pred_obj.v, strict=False):
-        if t_val >= 0.0:
+        if t_val >= 0.0 and math.isfinite(v_val):
           closing_speed = max(closing_speed, -v_val)
-          break
+          if legacy_scale_bug:
+            break
       if closing_speed <= 0.0:
         closing_speed = -obj.vRel
     if closing_speed < 0.5:
@@ -140,6 +144,8 @@ def compute_speed_reduction(tracked_objects, predicted_objects, ego_velocity, ma
 
   distance = most_critical['distance']
   closing_speed = most_critical['closing_speed']
+  if not (math.isfinite(max_depth_m) and max_depth_m > 0.0):
+    return float('inf')
   scale = _scale(distance / max_depth_m, legacy_scale_bug)
 
   speed_reduction = -closing_speed * scale

@@ -4,6 +4,7 @@ No cereal output yet (owner decision pending); `latest_fix` and `tracker` are th
 """
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 
@@ -16,6 +17,7 @@ from exopilot.system.plp.session import PlpSession
 
 class LocateSink:
   def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    self._lock = threading.Lock()
     self.clock = clock
     self.offset = phone_fix.ClockOffset()
     self.latest_fix: Fix | None = None
@@ -28,11 +30,13 @@ class LocateSink:
     session.on('locate.map_horizon', self._map_horizon)
 
   def _gnss_fix(self, m: Message) -> Message | None:
-    self.latest_fix, self.mount = phone_fix.parse(m.payload, self.clock(), self.offset)     # BadFix is a ValueError: the session logs it and carries on
+    with self._lock:
+      self.latest_fix, self.mount = phone_fix.parse(m.payload, self.clock(), self.offset)     # BadFix is a ValueError: the session logs it and carries on
     return None
 
   def _map_horizon(self, m: Message) -> Message | None:
-    h = map_horizon.MapHorizon.parse(m.payload, self.clock())
-    if self.tracker.offer(h):
-      self.horizons_taken += 1
+    with self._lock:
+      h = map_horizon.MapHorizon.parse(m.payload, self.clock())
+      if self.tracker.offer(h):
+        self.horizons_taken += 1
     return None

@@ -38,18 +38,24 @@ class CameraTrackAnnotator:
       sx, sy = measurement_sigma(x)
       meas.append(Measurement(name, x, y, sx, sy, 1.0))
     tracks = self.tracker.update(meas, dt)
-    n = 0
-    for o, name, x, y in cam:
-      best = None
+    pairs = []
+    for idx, (_o, name, x, y) in enumerate(cam):
       for t in tracks:
         if t.name != name or t.occluded:
           continue
         dx, dy = abs(t.x - x), abs(t.y - y)
-        if dx <= MATCH_X_M and dy <= MATCH_Y_M and (best is None or dx + dy < best[0]):
-          best = (dx + dy, t)
-      if best is None:
+        if dx <= MATCH_X_M and dy <= MATCH_Y_M:
+          pairs.append((dx + dy, idx, t))
+    pairs.sort(key=lambda item: item[0])
+    used_obj: set[int] = set()
+    used_track: set[int] = set()
+    n = 0
+    for _, idx, t in pairs:
+      if idx in used_obj or t.track_id in used_track:
         continue
-      t = best[1]
+      used_obj.add(idx)
+      used_track.add(t.track_id)
+      o = cam[idx][0]
       if not o.get('vRel'):
         o['vRel'] = float(t.vx)
       if not o.get('trackId'):                 # sources without ids (NGP10 monod) get the tracker's

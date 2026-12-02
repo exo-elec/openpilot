@@ -31,9 +31,26 @@ class Hello:
   def parse(cls, raw: bytes) -> Hello:
     try:
       d = json.loads(raw)
-      lo, hi = (int(x) for x in d['version'])
-      svc = tuple((str(n), int(v[0]), int(v[1])) for n, v in sorted(d.get('services', {}).items()))
-      return cls(lo, hi, tuple(int(e) for e in d.get('encodings', [ENC_JSON])), int(d['max_payload']), int(d['max_message']), svc, str(d.get('link', 'ble')), bool(d.get('payload_crc', True)))
+      if not isinstance(d, dict):
+        raise TypeError('hello must be a JSON object')
+      ver = d['version']
+      if not isinstance(ver, (list, tuple)) or len(ver) != 2:
+        raise ValueError('version must be [min, max]')
+      lo, hi = int(ver[0]), int(ver[1])
+      raw_svcs = d.get('services', {})
+      if not isinstance(raw_svcs, dict):
+        raise TypeError('services must be a JSON object')
+      svc_list = []
+      for n, v in sorted(raw_svcs.items()):
+        if not isinstance(v, (list, tuple)) or len(v) != 2:
+          raise ValueError(f'service {n} version range must be [lo, hi]')
+        svc_list.append((str(n), int(v[0]), int(v[1])))
+      max_payload = int(d['max_payload'])
+      max_message = int(d['max_message'])
+      if max_payload < 1 or max_message < 1:
+        raise ValueError('max_payload and max_message must be >= 1')
+      return cls(lo, hi, tuple(int(e) for e in d.get('encodings', [ENC_JSON])), max_payload, max_message,
+                 tuple(svc_list), str(d.get('link', 'ble')), bool(d.get('payload_crc', True)))
     except (ValueError, KeyError, TypeError, IndexError) as e:
       raise ValueError(f'unreadable hello: {e}') from e
 

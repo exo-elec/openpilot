@@ -30,8 +30,9 @@ from exopilot.selfdrive.controls.lib.mslc import MSLC
 from exopilot.selfdrive.controls.lib.mtsc import MTSC
 from exopilot.selfdrive.controls.lib.nslc import NSLC
 from exopilot.selfdrive.controls.lib.speed_policy import SpeedLimitObservation, SpeedLimitPolicy, SpeedLimitSource, SpeedPolicy
-from exopilot.selfdrive.controls.lib.tlsc import TLSC, TLSC_CONFIDENCE
+from exopilot.selfdrive.controls.lib.tlsc import TLSC, TLSC_CONFIDENCE, TLSC_MAX_DIST
 from exopilot.selfdrive.controls.lib.cutin_adapter import cutin_path
+from exopilot.selfdrive.controls.lib.cutin_speed import PlannedPath
 from exopilot.selfdrive.controls.lib.rcsc import RCSC
 
 MAP_HOLD_S = 3.0              # mapdExtendedOut is 1 Hz: hold a result this long after its last message
@@ -85,6 +86,7 @@ class MapSpeed:
     self._light: float | None = None
     self._light_dist: float | None = None
     self._blend_state: bool | None = None   # previous frame had both MTSC and VTSC targets
+    self._prev_curve: float | None = None
     self._critical_s = 0.0
     self._last = None
 
@@ -127,6 +129,12 @@ class MapSpeed:
     now = self._clock()
     self._refresh_config(now)
     if not any(self.flags.values()) or not math.isfinite(v_ego):
+      self._critical_s = 0.0
+      self._blend_state = None
+      self._prev_curve = None
+      self._light = None
+      self._light_dist = None
+      self._last = None
       return NO_CAP
     sources: dict[str, float] = {}
     cs = sm['carState']
@@ -148,9 +156,15 @@ class MapSpeed:
       self._mtsc_learned = False
     if now - self._mslc_t > MAP_HOLD_S:
       self._mslc = None
-    curve, self._blend_state = blend_mtsc_vtsc(self._mtsc[0] if self.flags['mtsc'] else None, vtsc_target, self._mtsc[1], v_cruise, self._blend_state, dt)
-    if self.flags['mtsc'] and curve is not None:
-      sources['mtsc'] = curve
+    if self.flags['mtsc']:
+      ref_speed = self._prev_curve if self._prev_curve is not None else v_cruise
+      curve, self._blend_state = blend_mtsc_vtsc(self._mtsc[0], vtsc_target, self._mtsc[1], ref_speed, self._blend_state, dt)
+      self._prev_curve = curve
+      if curve is not None:
+        sources['mtsc'] = curve
+    else:
+      self._blend_state = None
+      self._prev_curve = None
     # --- posted limit: map (MSLC) and navigation (NSLC) through the one policy
     nslc = None
     if self.flags['nslc'] and self._fresh(sm, 'navInstruction'):
@@ -172,22 +186,26 @@ class MapSpeed:
       self._light = None
       self._light_dist = None
     elif self.flags['tlsc'] and self._fresh(sm, 'stereoObjects') and self._alive(sm, 'stereoObjects'):
-      path = cutin_path(sm)
+      path = cutin_path(sm) or PlannedPath.straight()
       lights = []
       for o in sm['stereoObjects'].objects:
         if str(o.obstacleType) != 'trafficLight':
           continue
         d = float(o.dRel)
-        if path is not None and abs(float(o.yRel) - path.y_at(d)) > LIGHT_LATERAL_M:
+        if not math.isfinite(d) or abs(float(o.yRel) - path.y_at(max(d, 0.0))) > LIGHT_LATERAL_M:
           continue
         lights.append((str(o.trafficLightState), float(o.trafficLightConfidence), d))
       target = self.tlsc.update_from(False, v_ego, lights)
       if target is not None:
         self._light, self._light_dist, self._light_t = target, self.tlsc.best_dist, now
-      elif any(s == 'green' and c >= TLSC_CONFIDENCE for s, c, _ in lights):
+      elif any(s == 'green' and math.isfinite(c) and c >= TLSC_CONFIDENCE and 0.0 <= d <= TLSC_MAX_DIST
+               for s, c, d in lights):
         # Confirmed green light on our path: release stop hold immediately instead of dragging for LIGHT_HOLD_S.
         self._light = None
         self._light_dist = None
+    elif not self.flags['tlsc']:
+      self._light = None
+      self._light_dist = None
     if now - self._light_t > LIGHT_HOLD_S:
       self._light = None
       self._light_dist = None
@@ -204,6 +222,8 @@ class MapSpeed:
                            NS(gasPressed=gas, vEgo=v_ego, standstill=bool(cs.standstill)), lead_speed, should_stop)
       if cap is not None:
         sources['ddsc'] = cap
+    elif not self.flags['ddsc']:
+      self._critical_s = 0.0
 
     # --- road condition (wet / ice / debris) from surfaced or the card, where those exist
     if self.flags['rcsc']:

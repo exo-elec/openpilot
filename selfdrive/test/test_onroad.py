@@ -65,6 +65,7 @@ PROCS = {
   "system.statsd": 1.0,
   "system.loggerd.uploader": 15.0,
   "system.loggerd.deleter": 1.0,
+  "exopilot.selfdrive.monitoring.driver_activityd": 2.0,
 }
 
 PROCS.update({
@@ -125,7 +126,6 @@ class TestOnroad:
     # setup env
     params = Params()
     params.remove("CurrentRoute")
-    params.put_bool("RecordFront", True)
     set_params_enabled()
     os.environ['REPLAY'] = '1'
     os.environ['TESTING_CLOSET'] = '1'

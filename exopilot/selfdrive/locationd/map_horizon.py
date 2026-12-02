@@ -63,13 +63,18 @@ class MapHorizon:
   def parse(cls, payload: bytes | str, received_at: float) -> MapHorizon:
     try:
       d = json.loads(payload)
+      if not isinstance(d, dict):
+        raise TypeError('horizon must be a JSON object')
       pts = tuple((float(p[0]), float(p[1])) for p in d['polyline'])
       start_s = float(d['start_s'])
       length_m = float(d['length_m'])
+      ttl_s = float(d.get('ttl_s', DEFAULT_TTL_S))
       hid = int(d['horizon_id'])
       route_id = str(d['route_id'])
     except (ValueError, KeyError, TypeError, IndexError) as e:
       raise BadHorizon(f'unreadable horizon: {e}') from e
+    if not (math.isfinite(start_s) and math.isfinite(length_m) and math.isfinite(ttl_s) and ttl_s > 0.0):
+      raise BadHorizon('non-finite start_s/length_m or non-positive ttl_s')
     if not MIN_LENGTH_M <= length_m <= MAX_LENGTH_M:
       raise BadHorizon(f'length {length_m} m outside {MIN_LENGTH_M:g}..{MAX_LENGTH_M:g}')
     if not 2 <= len(pts) <= MAX_POINTS:
@@ -96,7 +101,7 @@ class MapHorizon:
       if not start_s - 1.0 <= m.s <= start_s + length_m + 1.0:
         raise BadHorizon(f'a maneuver at s={m.s} is outside the window')
     return cls(hid, route_id, str(d.get('map_version', '')), str(d.get('source', '')), start_s, length_m, pts, tuple(arc), lanes, maneuvers, limits,
-               float(d.get('ttl_s', DEFAULT_TTL_S)), bool(d.get('end_of_route', False)), received_at)
+               ttl_s, bool(d.get('end_of_route', False)), received_at)
 
   def locate(self, lat: float, lon: float, near_s: float | None = None) -> tuple[float, float]:
     """(s, cross-track metres): the nearest point on the centreline. With `near_s` only segments within 300 m of it are tried (a loop-back road must not snap to its far side)."""

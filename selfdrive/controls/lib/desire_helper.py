@@ -131,7 +131,7 @@ class DesireHelper:
       self.lane_change_timer += DT_MDL
 
     self.prev_one_blinker = one_blinker
-    if self.lane_change_state == LaneChangeState.off:
+    if self.lane_change_state != LaneChangeState.preLaneChange:
       self.lca_auto_timer = 0.0
 
     self.desire = DESIRES[self.lane_change_direction][self.lane_change_state]

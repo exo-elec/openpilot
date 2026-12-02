@@ -36,7 +36,7 @@ class TLSC:
         Returns v_target (m/s) or None when TLSC should not intervene.
         The caller should enforce v_target < v_cruise, same as VTSC/MTSC.
         """
-        if not self.enabled:
+        if not self.enabled or not math.isfinite(v_ego) or v_ego < 0.0:
             self._v_target = None
             self._best_dist = None
             return None
@@ -52,10 +52,11 @@ class TLSC:
         for state, confidence, d in lights:
             if str(state) not in ('red', 'yellow'):
                 continue
-            if float(confidence) < TLSC_CONFIDENCE:
+            conf = float(confidence)
+            if not (conf >= TLSC_CONFIDENCE):
                 continue
             d = float(d)
-            if d < TLSC_MIN_DIST or d > TLSC_MAX_DIST:
+            if not (TLSC_MIN_DIST <= d <= TLSC_MAX_DIST):
                 continue
             if best_dist is None or d < best_dist:
                 best_dist = d

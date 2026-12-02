@@ -331,23 +331,11 @@ class LongitudinalPlanner:
     # offset is skipped while force_slow_decel is active. Default 0 makes
     # this a no-op for anyone who hasn't set the param either way.
     if self.speed_offset_kph and not force_slow_decel:
-      v_cruise = _apply_speed_offset(v_cruise, self.speed_offset_kph)
+      v_cruise = max(0.0, _apply_speed_offset(v_cruise, self.speed_offset_kph))
 
     personality = sm['selfdriveState'].personality
-    self._adaptive_gap_t_follow = None
-    self._adaptive_gap_jerk_factor = None
-    lead_one = sm['radarState'].leadOne
-    if self._adaptive_gap_enabled and lead_one.status:
-      self._adaptive_gap_t_follow, self._adaptive_gap_jerk_factor = adaptive_follow_gap(
-        v_ego, lead_one.dRel, lead_one.vLead, get_T_FOLLOW(personality),
-        get_jerk_factor(personality), STOP_DISTANCE, COMFORT_BRAKE)
-
-    self.mpc.set_weights(
-      prev_accel_constraint, personality=personality, jerk_factor=self._adaptive_gap_jerk_factor)
-    self.mpc.set_cur_state(self.v_desired_filter.x, self.a_desired)
-
     # Lane Change Lead Handoff — if laneChangeStarting, replace radarState.leadOne
-    # with the lead in the target lane so MPC tracks it instead of the old lane's lead.
+    # with the lead in the target lane so both adaptive gap and MPC track it.
     lc_lead_handoff_enabled = bool(feature_flags & FeatureFlags.LC_LEAD_HANDOFF)
     radar_state_for_mpc = sm['radarState']
     if _sm_valid(sm, 'modelV2'):
@@ -361,6 +349,18 @@ class LongitudinalPlanner:
         v_ego=v_ego,
         now=time.monotonic(),
       )
+
+    self._adaptive_gap_t_follow = None
+    self._adaptive_gap_jerk_factor = None
+    lead_one = radar_state_for_mpc.leadOne
+    if self._adaptive_gap_enabled and lead_one.status:
+      self._adaptive_gap_t_follow, self._adaptive_gap_jerk_factor = adaptive_follow_gap(
+        v_ego, lead_one.dRel, lead_one.vLead, get_T_FOLLOW(personality),
+        get_jerk_factor(personality), STOP_DISTANCE, COMFORT_BRAKE)
+
+    self.mpc.set_weights(
+      prev_accel_constraint, personality=personality, jerk_factor=self._adaptive_gap_jerk_factor)
+    self.mpc.set_cur_state(self.v_desired_filter.x, self.a_desired)
 
     # TLSC virtual stop-line lead (CarrotPilot / FrogPilot pattern): when a red/yellow traffic
     # light is active ahead with no closer real lead, feed a stationary stop-line lead into

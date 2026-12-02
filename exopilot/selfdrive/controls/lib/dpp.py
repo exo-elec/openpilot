@@ -93,6 +93,12 @@ class DPP:
   def update(self, s: Situation, ceiling: int, dt: float) -> DppDecision:
     ceiling = Mode(min(max(int(ceiling), 0), int(Mode.PRIMARY_BOTH)))
     wish, case, reason = classify(s, ceiling)
+    if s.disagree:
+      self._dis_t += dt
+      if self._dis_t >= DISAGREE_STRIKE_S:
+        wish, case, reason = Mode.OFF, 'disagree', 'sustained policy/rule disagreement'
+    else:
+      self._dis_t = 0.0
     self._dwell += dt
     if wish == self.mode:
       self._want, self._want_t = wish, 0.0
@@ -103,7 +109,7 @@ class DPP:
         self._want, self._want_t = wish, dt
       need = (ESCALATE_FAST_S if case in FAST_CASES else ESCALATE_S) if wish > self.mode else DEESCALATE_S
       urgent = wish == Mode.OFF or wish < self.mode and case in ('degraded', 'driver', 'off', 'disagree')
-      if urgent or (self._want_t >= need and (self._dwell >= (ESCALATE_FAST_S if case in FAST_CASES else ESCALATE_S) if wish > self.mode else self._dwell >= DEESCALATE_S)):
+      if urgent or (self._want_t >= need and self._dwell >= need):
         self.mode, self._dwell, self._want_t = wish, 0.0, 0.0
     if self.mode > ceiling:
       self.mode = ceiling

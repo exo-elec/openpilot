@@ -49,9 +49,16 @@ def run(*args: str, timeout: float = TIMEOUT) -> bool:
 
 def net_ok(path: Path = NET_STATUS) -> bool:
   try:
-    return path.read_text().startswith('ok ')
+    text = path.read_text().strip()
   except OSError:
     return False
+  if not text.startswith('ok '):
+    return False
+  parts = text.split()
+  if len(parts) >= 2 and path == NET_STATUS:
+    if not Path('/sys/class/net', parts[1]).exists():
+      return False
+  return True
 
 
 # BigModelLink: 2 iPhone (the comma is the USB device, NCM), 1 Android (bulk interface), 3 tethering (the comma is the host)
@@ -130,7 +137,12 @@ class GadgetOwner:
         self.control = control
       self.kind = want
     if want == BULK:
-      self.control.events()      # keep ep0 serviced
+      try:
+        self.control.events()      # keep ep0 serviced
+      except OSError:
+        log.warning("ep0 I/O error on bulk gadget, releasing for recovery")
+        self._release()
+        return 'working'
       return 'up'
     if not self._net_ok():
       self._run('net')

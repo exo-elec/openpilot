@@ -33,6 +33,9 @@ def split(data: bytes, att_mtu: int) -> list[bytes]:
   return [data[i:i + n] for i in range(0, len(data), n)]
 
 
+MAX_QUEUE_FRAMES = 64            # bound pending frames so a stalled link cannot leak memory
+
+
 class BleStream:
   def __init__(self, notify: Callable[[bytes], bool], on_dead: Callable[[], None] | None = None, clock: Callable[[], float] = time.monotonic,
                sleep: Callable[[float], None] = time.sleep) -> None:
@@ -41,7 +44,8 @@ class BleStream:
     self._on_dead = on_dead
     self._clock, self._sleep = clock, sleep
     self.att_mtu = DEFAULT_ATT_MTU
-    self._q: queue.Queue[bytes | None] = queue.Queue()
+    self._q: queue.Queue[bytes | None] = queue.Queue(maxsize=MAX_QUEUE_FRAMES)
+    self._stop = threading.Event()
     self._thread: threading.Thread | None = None
     self.dropped_frames = 0
 
@@ -52,37 +56,67 @@ class BleStream:
     return usable_payload(self.att_mtu) >= MIN_USABLE_PAYLOAD
 
   def start(self) -> None:
-    if self._thread is None:
+    if self._thread is None or not self._thread.is_alive():
+      self._stop.clear()
       self._thread = threading.Thread(target=self._run, daemon=True, name='plp_ble_tx')
       self._thread.start()
 
   def stop(self) -> None:
-    self._q.put(None)
-    if self._thread is not None:
-      self._thread.join(timeout=2.0)
-      self._thread = None
+    self._stop.set()
+    try:
+      self._q.put_nowait(None)
+    except queue.Full:
+      try:
+        self._q.get_nowait()
+      except queue.Empty:
+        pass
+      try:
+        self._q.put_nowait(None)
+      except queue.Full:
+        pass
+    t = self._thread
+    if t is not None:
+      t.join(timeout=2.0)
+      if not t.is_alive():
+        self._thread = None
 
   def send(self, frame_bytes: bytes) -> None:
-    """The `send` callable of a PlpSession: queues one whole frame."""
-    self._q.put(frame_bytes)
+    """The `send` callable of a PlpSession: queues one whole frame (drops oldest/new if full)."""
+    if self._stop.is_set():
+      self.dropped_frames += 1
+      return
+    try:
+      self._q.put_nowait(frame_bytes)
+    except queue.Full:
+      self.dropped_frames += 1
 
   def _run(self) -> None:
-    while True:
-      frame = self._q.get()
-      if frame is None:
-        return
-      if not self._send_frame(frame):
-        self.dropped_frames += 1
-        if self._on_dead:
-          self._on_dead()
-        return
+    try:
+      while not self._stop.is_set():
+        try:
+          frame = self._q.get(timeout=0.1)
+        except queue.Empty:
+          continue
+        if frame is None or self._stop.is_set():
+          return
+        if not self._send_frame(frame):
+          if self._stop.is_set():
+            return
+          self.dropped_frames += 1
+          if self._on_dead:
+            self._on_dead()
+          return
+    finally:
+      self._thread = None
 
   def _send_frame(self, frame: bytes) -> bool:
     for chunk in split(frame, self.att_mtu):
       blocked_since = self._clock()
-      while not self._notify(chunk):
+      while not self._stop.is_set() and not self._notify(chunk):
         if self._clock() - blocked_since > BLOCKED_LIMIT_S:
           logger.warning('plp ble: notifications blocked for %.0f s, ending the link', BLOCKED_LIMIT_S)
           return False
         self._sleep(RETRY_WAIT_S)
+      if self._stop.is_set():
+        return False
     return True

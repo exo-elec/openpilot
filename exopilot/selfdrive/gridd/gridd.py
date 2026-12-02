@@ -59,6 +59,8 @@ class Gridd:
   def tick(self, sm, pm, new_message=None) -> bool:
     """One frame: returns True when it published."""
     if not sm.updated['monoDetections']:
+      if not sm.alive.get('monoDetections', True):
+        self.annotator.annotate([])
       return False
     fresh = bool(sm.valid.get('monoDetections', False))
     objs = detections_to_objects(sm['monoDetections'].detections) if fresh else []

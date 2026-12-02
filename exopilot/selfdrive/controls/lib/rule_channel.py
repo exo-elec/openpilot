@@ -96,7 +96,8 @@ class RuleChannel:
       if abs(o.x) < LONG_WINDOW_M and abs(rel_y) < ALONGSIDE_LAT_M:
         vru |= o.name in VRU
         large |= o.name in LARGE
-      if o.x > 0.0 and evaluate(v_ego, Obj(o.track_id, o.x, rel_y, o.vx, o.vy, max(0.05 * o.x, 0.3), o.conf, o.name), path) is not None:
+      # Pass car-frame o.y into Obj because evaluate() subtracts path.y_at(o.x) internally.
+      if o.x > 0.0 and evaluate(v_ego, Obj(o.track_id, o.x, o.y, o.vx, o.vy, max(0.05 * o.x, 0.3), o.conf, o.name), path) is not None:
         cut_in = True
     sit = Situation(v_ego, perception_ok, cmd.valid, lane_conf, abs(cmd.curvature), cmd.lead_gap, cut_in, vru, large,
                     self._dis_t >= DISAGREE_DEBOUNCE_S, driver_override)

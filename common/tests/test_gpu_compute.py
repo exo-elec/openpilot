@@ -48,17 +48,72 @@ class TestGPUCompute(unittest.TestCase):
     for sizes in ([129 * 1024 ** 2], [65 * 1024 ** 2], [50 * 1024 ** 2] * 3):
       with self.assertRaises(gpu.GPUUnavailable):
         runtime.check_allocations(sizes)
-    for sizes in ([0], [-1], [1.5]):
+    for sizes in ([0], [-1], [1.5], [True], [False]):
       with self.assertRaises(ValueError):
         runtime.check_allocations(sizes)
 
-  def test_close_is_idempotent_and_rejects_new_work(self):
+  def test_build_caches_program_and_wraps_cl_error(self):
+    cl, _ = self.runtime([self.device()])
+    built = object()
+    prog = SimpleNamespace(build=Mock(return_value=built))
+    cl.Program = Mock(return_value=prog)
+    runtime = gpu.GPUCompute(cl_module=cl)
+    self.assertIs(runtime.build('__kernel void k(){}'), built)
+    self.assertIs(runtime.build('__kernel void k(){}'), built)
+    cl.Program.assert_called_once()
+    prog.build.assert_called_once_with(options=['-cl-std=CL1.2'])
+
+    cl.Program.side_effect = cl.Error('compile error')
+    with self.assertRaisesRegex(gpu.GPUUnavailable, 'compile error'):
+      runtime.build('__kernel void bad(){}')
+
+    runtime.close()
+    with self.assertRaises(gpu.GPUUnavailable):
+      runtime.build('__kernel void closed(){}')
+
+  def test_smoke_test_success_mismatch_and_buffer_release(self):
+    import numpy as np
+
+    cl, _ = self.runtime([self.device()])
+    cl.mem_flags = SimpleNamespace(WRITE_ONLY=1)
+    cl.Program = Mock(return_value=SimpleNamespace(build=Mock(return_value=object())))
+    buf = SimpleNamespace(release=Mock())
+    cl.Buffer = Mock(return_value=buf)
+    cl.Kernel = Mock(return_value=Mock())
+
+    def fill_ok(queue, dst, src, is_blocking=True):
+      dst[:] = np.array([1, 2, 5, 10], dtype=np.float32)
+
+    cl.enqueue_copy = Mock(side_effect=fill_ok)
+    runtime = gpu.GPUCompute(cl_module=cl)
+    runtime.smoke_test()
+    buf.release.assert_called_once()
+
+    buf.release.reset_mock()
+    def fill_bad(queue, dst, src, is_blocking=True):
+      dst[:] = np.zeros(4, dtype=np.float32)
+    cl.enqueue_copy.side_effect = fill_bad
+    with self.assertRaisesRegex(gpu.GPUUnavailable, 'mismatch'):
+      runtime.smoke_test()
+    buf.release.assert_called_once()
+
+    buf.release.reset_mock()
+    cl.Buffer.side_effect = cl.Error('alloc failed')
+    with self.assertRaisesRegex(gpu.GPUUnavailable, 'alloc failed'):
+      runtime.smoke_test()
+    buf.release.assert_not_called()
+
+  def test_close_is_idempotent_and_swallows_cl_error(self):
     cl, _ = self.runtime([self.device()])
     runtime = gpu.GPUCompute(cl_module=cl)
     queue = runtime.queue
+    queue.finish.side_effect = cl.Error('lost device')
     runtime.close()
     runtime.close()
     queue.finish.assert_called_once()
+    self.assertIsNone(runtime.queue)
+    self.assertIsNone(runtime.context)
+    self.assertIsNone(runtime.device)
     with self.assertRaises(gpu.GPUUnavailable):
       runtime.check_allocations([16])
 

@@ -37,17 +37,20 @@ class PlpSession:
     self._reassembler = Reassembler(local.max_message)
     self._outbox = Outbox(min(local.max_payload, 512))        # until the hello says what the peer accepts
     self._handlers: dict[tuple[int, int], Handler] = {}
-    self._lock = threading.Lock()
+    self._lock = threading.RLock()
 
   def on(self, name: str, handler: Handler) -> None:
     self._handlers[registry.BY_NAME[name].key] = handler
 
   # -- sending -------------------------------------------------------------------------
   def send(self, m: Message) -> None:
+    frames: list[bytes] = []
     with self._lock:
       self._outbox.send(m)
       while (raw := self._outbox.next_frame()) is not None:
-        self._send(raw)
+        frames.append(raw)
+    for raw in frames:
+      self._send(raw)
 
   def hello_request(self) -> None:
     """The phone opens the link; the device answers in `_on_hello`."""
@@ -84,7 +87,7 @@ class PlpSession:
       return
     try:
       reply = handler(m)
-    except ValueError as e:                        # a bad payload (BadFix, BadHorizon and BadHello are ValueErrors)
+    except (ValueError, TypeError, KeyError, AttributeError) as e:  # bad payload never takes the session down
       logger.warning('plp %s: %s', d.full_name if d else key, e)
       if m.kind == registry.KIND_REQUEST:
         self.send(dispatch.error_reply(m, dispatch.ERR_BAD_PAYLOAD, str(e)))
@@ -107,5 +110,6 @@ class PlpSession:
     self.agreed = agreed
     if m.kind == registry.KIND_REQUEST:
       self.send(Message(registry.KIND_RESPONSE, HELLO.service, HELLO.message, self.local.to_json(), CH_CONTROL, ENC_JSON, m.request_id))
-    self._outbox.max_payload = max(1, min(agreed.max_payload, self.local.max_payload))
-    self._outbox.payload_crc = agreed.send_payload_crc
+    with self._lock:
+      self._outbox.max_payload = max(1, min(agreed.max_payload, self.local.max_payload))
+      self._outbox.payload_crc = agreed.send_payload_crc

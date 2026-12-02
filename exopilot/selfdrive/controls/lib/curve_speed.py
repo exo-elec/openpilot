@@ -26,11 +26,8 @@ def blend_mtsc_vtsc(mtsc: float | None, vtsc: float | None, distance_m: float, v
   zone cannot jump either); VTSC alone inside 150 m; MTSC alone beyond 200 m; otherwise the lower active one.
   """
   both = vtsc is not None and mtsc is not None
-  if both and distance_m <= HANDOVER_START_M:
-    if distance_m >= HANDOVER_END_M:
-      blend = min(max((HANDOVER_START_M - distance_m) / (HANDOVER_START_M - HANDOVER_END_M), 0.0), 1.0)
-    else:
-      blend = 1.0
+  if both and HANDOVER_END_M <= distance_m <= HANDOVER_START_M:
+    blend = min(max((HANDOVER_START_M - distance_m) / (HANDOVER_START_M - HANDOVER_END_M), 0.0), 1.0)
     target = min(mtsc, vtsc * 1.1) if blend < 0.5 else min(vtsc, mtsc * 1.05)
     if prev_both:
       step = MAX_BLEND_STEP_MS * dt

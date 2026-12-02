@@ -1129,6 +1129,9 @@ def test_ngp10_metadrive_3d_drivemode_monod_gridd_pathd_and_locationd_loop(tmp_p
       clk[0] += 3.0  # past POLL_S (1.0s) and LongitudinalSettings CACHE_S (2.0s)
       params.put("DriveMode", mode)
       assert applier.update(now=clk[0]) is True
+      flush_deadline = time.monotonic() + 1.0
+      while (params.get("AccelerationProfile") != mode or params.get("LongitudinalPersonality") != expected_pers[mode]) and time.monotonic() < flush_deadline:
+        time.sleep(0.01)
       assert params.get("AccelerationProfile") == mode
       assert params.get("LongitudinalPersonality") == expected_pers[mode]
       assert params.get_bool("AdaptiveGapEnabled") is False

@@ -3,8 +3,6 @@
 Uses stereo-derived drivable distance, occupancy, and lead tracking
 to apply soft speed adjustments on top of the policy trajectory.
 
-Design reference: docs/eop/controllers/enhanced/LON_NUDGE.md
-
 Inputs (from PathD internal state):
   drivable_limit_m  — forward drivable distance from stereoGround
   occupancy         — bool: any obstacle in safety corridor
@@ -140,7 +138,7 @@ class LonNudge:
     for trk in tracks:
       d_rel = getattr(trk, 'dRel', getattr(trk, 'z', float('inf')))
       y_rel = getattr(trk, 'yRel', getattr(trk, 'x', float('inf')))
-      v_rel = getattr(trk, 'vRel', getattr(trk, 'vx', 0.0))
+      v_rel = getattr(trk, 'vRel', getattr(trk, 'vz', 0.0))
       if d_rel < 0 or abs(y_rel) > 1.8:
         continue  # behind or outside lane
       if best is None or d_rel < best[0]:

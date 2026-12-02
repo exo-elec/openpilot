@@ -7,6 +7,7 @@ exponential repulsive cost. Switch: `RedControllerEnabled`, through the `get_boo
 Frames: modelV2 is calibrated-frame, y **right** positive (a left edge has negative y). `edge_side` follows the
 curvature convention instead: -1 = edge on the left (push right), +1 = edge on the right (push left).
 """
+import math
 import time
 from dataclasses import dataclass
 from enum import Enum
@@ -47,7 +48,10 @@ def vision_edges(model_v2, min_conf: float = MIN_CONF) -> list[RoadEdge]:
   for i, edge in enumerate(getattr(model_v2, 'roadEdges', ()) or ()):
     if i >= 2 or i >= len(stds):
       break
-    conf = max(0.0, min(1.0, 1.0 - float(stds[i])))
+    std = float(stds[i])
+    if not math.isfinite(std):
+      continue
+    conf = max(0.0, min(1.0, 1.0 - std))
     if conf < min_conf or len(edge.x) < 2 or len(edge.x) != len(edge.y):
       continue
     edges.append(RoadEdge('left' if i == 0 else 'right', list(zip(edge.x, edge.y, strict=True)), conf))

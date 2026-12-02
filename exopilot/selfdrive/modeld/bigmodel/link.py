@@ -74,8 +74,17 @@ class PhoneLinkMonitor:
 
   def update(self, params, offroad: bool, set_alert) -> None:
     try:
-      enabled = int(params.get(platform.LINK, return_default=True) or 0) != 0
-      alerts = self._status.update(self._clock(), offroad, enabled, cable_connected(self._root, self._cc), udc_speed_mbps(self._root),
+      mode = int(params.get(platform.LINK, return_default=True) or 0)
+      enabled = mode != 0
+      if mode == 3:
+        from exopilot.selfdrive.modeld.bigmodel import tether
+        ifaces = tether.tether_interfaces()
+        connected = bool(ifaces)
+        speed = 5000 if any(tether.gateway(i) is not None for i in ifaces) else None
+      else:
+        connected = cable_connected(self._root, self._cc)
+        speed = udc_speed_mbps(self._root)
+      alerts = self._status.update(self._clock(), offroad, enabled, connected, speed,
                                    params.get_bool(platform.LOADING), params.get(platform.ACTIVE))
     except Exception:
       return   # a monitor must never take hardwared down; the alerts simply keep their last state
