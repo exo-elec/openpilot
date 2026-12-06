@@ -7,9 +7,9 @@
 | Repository/branch | Current role |
 |---|---|
 | CornerPilot dev/EFR32 | BLE/FreeRTOS gateway, two independent SPI masters |
-| CornerPilot dev/IWR1843 | Two independent77GHz radar nodes, each SPIA slave |
+| CornerPilot dev/IWR6843 | Two independent77GHz radar nodes, each SPIA slave |
 | IWRx843_RADAR dev/IWR | Shared TI controller/voxel source foundation |
-| IWRx843_RADAR dev/IWR1843 | ADAS chip overlay and normal1.3V RF board profile |
+| IWRx843_RADAR dev/IWR6843 | ADAS chip overlay and normal1.3V RF board profile |
 | IWRx843_RADAR dev/IWR6843 | Separate60GHz indoor chip overlay |
 | exopilot HAL/BSP | Device decode, board interfaces and calibration data |
 | openpilot | Vehicle-wide occupied geometry and track fusion |
