@@ -1,5 +1,7 @@
 # CornerPilot paired-radar integration plan — 2026-11-01
 
+> **2026-12-06: the CornerPilot radar part is now the IWR6843AOP (60 GHz), replacing the IWR1843 (77 GHz).** Nothing on this host side depends on the part: the gateway still sends the same corner datagram (corner ids, sensor-frame angles) and field of view is commissioned, not assumed. The measurements below (memory margins, image sizes, the 1843 RF notes) were taken on the IWR1843 and the 6843 figures given beside them are the closer reference; they are kept as written. The file name keeps `IWR1843` until the radar repositories are renamed. Decision: CornerPilot `docs/DECISIONS.md`.
+
 ## Source ownership and hardware profiles
 
 | Repository/branch | Current role |
