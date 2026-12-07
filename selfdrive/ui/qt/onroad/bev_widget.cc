@@ -1,7 +1,11 @@
 #include "selfdrive/ui/qt/onroad/bev_widget.h"
 
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+
+#include <QPainterPath>
+
+#include "selfdrive/ui/qt/theme.h"
 
 BEVWidget::BEVWidget(QWidget *parent) : QWidget(parent) {
   // No default size or mouse-transparency here -- both are presentation
@@ -137,13 +141,21 @@ void BEVWidget::updateState(const UIState &s) {
 void BEVWidget::paintEvent(QPaintEvent *event) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
-  
+  p.setRenderHint(QPainter::TextAntialiasing);
+
   // Update center
   center = QPointF(width() / 2.0f, height() - 40.0f);
-  
-  // Background
-  p.fillRect(rect(), QColor(0, 0, 0, 180));
-  
+
+  // Clip all BEV geometry cleanly inside the rounded Dark Automotive card
+  const QRectF card = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
+  QPainterPath clip;
+  clip.addRoundedRect(card, 12.0, 12.0);
+  p.save();
+  p.setClipPath(clip);
+
+  // Background (translucent Dark Automotive SURFACE)
+  p.fillRect(rect(), QColor(theme::SURFACE.red(), theme::SURFACE.green(), theme::SURFACE.blue(), 0xd8));
+
   // Draw grid
   drawGrid(p);
 
@@ -163,16 +175,18 @@ void BEVWidget::paintEvent(QPaintEvent *event) {
 
   // Draw vehicle
   drawVehicle(p);
-  
-  // Border
-  p.setPen(QPen(QColor(255, 255, 255, 100), 1));
+  p.restore();
+
+  // Border (elevate to ALERT_CRITICAL on severity-2 blind spot)
+  const bool bsd_critical = data_valid && (left_blind_spot == 2 || right_blind_spot == 2);
+  p.setPen(QPen(bsd_critical ? theme::ALERT_CRITICAL : theme::OUTLINE, bsd_critical ? 2.0 : 1.5));
   p.setBrush(Qt::NoBrush);
-  p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
+  p.drawRoundedRect(card, 12.0, 12.0);
 }
 
 void BEVWidget::drawGrid(QPainter &p) {
-  p.setPen(QPen(QColor(255, 255, 255, 30), 1));
-  
+  p.setPen(QPen(QColor(theme::OUTLINE.red(), theme::OUTLINE.green(), theme::OUTLINE.blue(), 0xb0), 1));
+
   // Draw distance circles (every 10m)
   for (int dist_m = 10; dist_m <= 50; dist_m += 10) {
     float radius = dist_m * scale;
@@ -181,24 +195,24 @@ void BEVWidget::drawGrid(QPainter &p) {
       p.drawEllipse(QPointF(center.x(), center.y()), radius, radius);
     }
   }
-  
+
   // Draw center line
-  p.setPen(QPen(QColor(255, 255, 255, 50), 1, Qt::DashLine));
+  p.setPen(QPen(QColor(theme::TEXT_MUTED.red(), theme::TEXT_MUTED.green(), theme::TEXT_MUTED.blue(), 0x55), 1, Qt::DashLine));
   p.drawLine(QPointF(center.x(), 0), QPointF(center.x(), height()));
 }
 
 void BEVWidget::drawRoadEdges(QPainter &p) {
   for (int i = 0; i < 2; ++i) {
     if (road_edges[i].points.size() < 2) continue;
-    
+
     QPolygonF poly;
     for (const auto &pt : road_edges[i].points) {
       poly.append(pt);
     }
-    
-    // Color: red-ish for edges, alpha based on confidence
-    float alpha = std::clamp(1.0f - road_edges[i].std, 0.3f, 0.8f);
-    p.setPen(QPen(QColor(255, 80, 80, int(alpha * 255)), 2));
+
+    // Color: danger red for road edges, alpha based on confidence
+    float alpha = std::clamp(1.0f - road_edges[i].std, 0.3f, 0.85f);
+    p.setPen(QPen(QColor(theme::DANGER.red(), theme::DANGER.green(), theme::DANGER.blue(), int(alpha * 255)), 2));
     p.drawPolyline(poly);
   }
 }
@@ -206,81 +220,80 @@ void BEVWidget::drawRoadEdges(QPainter &p) {
 void BEVWidget::drawLaneLines(QPainter &p) {
   for (int i = 0; i < 4; ++i) {
     if (lane_lines[i].points.size() < 2) continue;
-    
+
     QPolygonF poly;
     for (const auto &pt : lane_lines[i].points) {
       poly.append(pt);
     }
-    
-    // Color based on lane line index
-    QColor color;
-    if (i == 0) color = QColor(255, 200, 50);   // Left outer
-    else if (i == 1) color = QColor(255, 255, 100); // Left inner
-    else if (i == 2) color = QColor(255, 255, 100); // Right inner
-    else color = QColor(255, 200, 50);              // Right outer
-    
+
+    QColor color = (i == 1 || i == 2) ? theme::TEXT : theme::TEXT_SECONDARY;
     float alpha = std::clamp(lane_lines[i].prob, 0.3f, 0.9f);
     color.setAlpha(int(alpha * 255));
-    
-    p.setPen(QPen(color, 2));
+
+    p.setPen(QPen(color, (i == 1 || i == 2) ? 2.0 : 1.5));
     p.drawPolyline(poly);
   }
 }
 
 void BEVWidget::drawVehicle(QPainter &p) {
-  // Draw ego vehicle as a simple rectangle
+  // Draw ego vehicle as a clean automotive silhouette
   float car_w = 1.8f * scale;  // 1.8m wide
   float car_l = 4.5f * scale;  // 4.5m long
-  
+
   QRectF car_rect(center.x() - car_w / 2, center.y() - car_l / 2, car_w, car_l);
-  
-  // Body
-  p.setPen(QPen(QColor(0, 200, 255), 2));
-  p.setBrush(QColor(0, 200, 255, 100));
+
+  // Body (Dark Automotive PRIMARY teal + OVERLAY_BORDER highlight)
+  p.setPen(QPen(theme::OVERLAY_BORDER, 2));
+  p.setBrush(QColor(theme::PRIMARY.red(), theme::PRIMARY.green(), theme::PRIMARY.blue(), 0xcc));
   p.drawRoundedRect(car_rect, 4, 4);
-  
+
   // Direction indicator (small triangle at front)
   QPointF front_triangle[3] = {
-    QPointF(center.x(), center.y() - car_l / 2 - 8),
-    QPointF(center.x() - 6, center.y() - car_l / 2),
-    QPointF(center.x() + 6, center.y() - car_l / 2),
+    QPointF(center.x(), center.y() - car_l / 2 - 7),
+    QPointF(center.x() - 5, center.y() - car_l / 2),
+    QPointF(center.x() + 5, center.y() - car_l / 2),
   };
-  p.setBrush(QColor(0, 200, 255));
+  p.setPen(Qt::NoPen);
+  p.setBrush(theme::OVERLAY_BORDER);
   p.drawPolygon(front_triangle, 3);
 }
 
 void BEVWidget::drawLeads(QPainter &p) {
   for (int i = 0; i < 2; ++i) {
     if (!leads[i].status) continue;
-    
+
     const auto &lead = leads[i];
-    
+
     // Lead vehicle size (assume 1.8m x 4.5m)
     float lead_w = 1.8f * scale;
     float lead_l = 4.5f * scale;
-    
+
     QRectF lead_rect(lead.pos.x() - lead_w / 2, lead.pos.y() - lead_l / 2, lead_w, lead_l);
-    
+
     // Color based on distance
-    QColor color;
+    QColor color = theme::PRIMARY;
     if (lead.dRel < 10.0f) {
-      color = QColor(255, 50, 50);  // Red - close
+      color = theme::DANGER;
     } else if (lead.dRel < 30.0f) {
-      color = QColor(255, 200, 50); // Yellow - medium
-    } else {
-      color = QColor(50, 255, 50);  // Green - far
+      color = theme::WARNING;
     }
-    
+
     p.setPen(QPen(color, 2));
-    p.setBrush(QColor(color.red(), color.green(), color.blue(), 80));
-    p.drawRoundedRect(lead_rect, 3, 3);
-    
-    // Relative speed indicator
+    p.setBrush(QColor(color.red(), color.green(), color.blue(), 95));
+    p.drawRoundedRect(lead_rect, 4, 4);
+
+    // Relative speed indicator with dark scrim pill so lane lines never cut through digits
     if (std::abs(lead.vRel) > 1.0f) {
       QString speed_text = QString::number(int(lead.vRel * 3.6)) + " km/h";
-      p.setFont(QFont("Inter", 8));
-      p.setPen(QPen(Qt::white));
-      p.drawText(lead_rect.topLeft() + QPointF(2, -4), speed_text);
+      const QFont sf = theme::inter(12, QFont::DemiBold);
+      p.setFont(sf);
+      const int tw = p.fontMetrics().horizontalAdvance(speed_text) + 10;
+      const QRectF badge(lead.pos.x() - tw / 2.0, lead_rect.top() - 20.0, tw, 17.0);
+      p.setPen(Qt::NoPen);
+      p.setBrush(QColor(theme::BG.red(), theme::BG.green(), theme::BG.blue(), 0xd8));
+      p.drawRoundedRect(badge, 4, 4);
+      p.setPen(theme::TEXT);
+      p.drawText(badge, Qt::AlignCenter, speed_text);
     }
   }
 }
@@ -288,42 +301,41 @@ void BEVWidget::drawLeads(QPainter &p) {
 void BEVWidget::drawBlindSpots(QPainter &p) {
   // Left blind spot indicator
   if (left_blind_spot > 0) {
-    QColor color = (left_blind_spot == 2) ? QColor(255, 50, 50) : QColor(255, 200, 50);
+    QColor color = (left_blind_spot == 2) ? theme::DANGER : theme::WARNING;
     p.setPen(QPen(color, 3));
     p.setBrush(Qt::NoBrush);
-    
-    // Draw arc on left side
+
     QRectF left_zone(center.x() - 55, center.y() - 40, 55, 80);
-    p.drawArc(left_zone, 90 * 16, 90 * 16);  // Left side arc
-    
+    p.drawArc(left_zone, 90 * 16, 90 * 16);
+
     if (left_blind_spot == 2) {
-      // Flashing warning - draw filled triangle
       QPointF warning_triangle[3] = {
-        QPointF(center.x() - 60, center.y() - 30),
-        QPointF(center.x() - 45, center.y() - 20),
-        QPointF(center.x() - 60, center.y() - 10),
+        QPointF(center.x() - 56, center.y() - 28),
+        QPointF(center.x() - 42, center.y() - 18),
+        QPointF(center.x() - 56, center.y() - 8),
       };
+      p.setPen(Qt::NoPen);
       p.setBrush(color);
       p.drawPolygon(warning_triangle, 3);
     }
   }
-  
+
   // Right blind spot indicator
   if (right_blind_spot > 0) {
-    QColor color = (right_blind_spot == 2) ? QColor(255, 50, 50) : QColor(255, 200, 50);
+    QColor color = (right_blind_spot == 2) ? theme::DANGER : theme::WARNING;
     p.setPen(QPen(color, 3));
     p.setBrush(Qt::NoBrush);
-    
-    // Draw arc on right side
+
     QRectF right_zone(center.x(), center.y() - 40, 55, 80);
-    p.drawArc(right_zone, 0, 90 * 16);  // Right side arc
-    
+    p.drawArc(right_zone, 0, 90 * 16);
+
     if (right_blind_spot == 2) {
       QPointF warning_triangle[3] = {
-        QPointF(center.x() + 60, center.y() - 30),
-        QPointF(center.x() + 45, center.y() - 20),
-        QPointF(center.x() + 60, center.y() - 10),
+        QPointF(center.x() + 56, center.y() - 28),
+        QPointF(center.x() + 42, center.y() - 18),
+        QPointF(center.x() + 56, center.y() - 8),
       };
+      p.setPen(Qt::NoPen);
       p.setBrush(color);
       p.drawPolygon(warning_triangle, 3);
     }

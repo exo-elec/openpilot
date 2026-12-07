@@ -18,6 +18,9 @@ public:
 
 private:
   BluetoothDevice device_;
+  QLabel *title_label_ = nullptr;
+  QLabel *detail_label_ = nullptr;
+  QLabel *status_badge_ = nullptr;
   void updateText();
   QString getDeviceIcon() const;
   QString getDeviceTypeLabel() const;

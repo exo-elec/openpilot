@@ -5,6 +5,7 @@
 
 #include <QPainter>
 
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 
 void drawIcon(QPainter &p, const QPoint &center, const QPixmap &img, const QBrush &bg, float opacity) {
@@ -47,22 +48,27 @@ void PersonalityButton::paintEvent(QPaintEvent *event) {
   static const char *labels[] = {QT_TR_NOOP("AGGR"), QT_TR_NOOP("STD"), QT_TR_NOOP("RELAX")};
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
-  p.setPen(Qt::NoPen);
-  p.setBrush(QColor(0, 0, 0, isDown() ? 210 : 166));
-  p.drawEllipse(QPoint(btn_size / 2, btn_size / 2), btn_size / 2, btn_size / 2);
+  p.setRenderHint(QPainter::TextAntialiasing);
+
+  const QColor bg_col = isDown()
+      ? QColor(theme::SURFACE_RAISED.red(), theme::SURFACE_RAISED.green(), theme::SURFACE_RAISED.blue(), 0xe8)
+      : QColor(theme::SURFACE.red(), theme::SURFACE.green(), theme::SURFACE.blue(), 0xd4);
+  const QColor border_col = engageable ? theme::PRIMARY : theme::OUTLINE;
+  p.setPen(QPen(border_col, 2));
+  p.setBrush(bg_col);
+  p.drawEllipse(QPoint(btn_size / 2, btn_size / 2), btn_size / 2 - 2, btn_size / 2 - 2);
 
   // three distance bars: more bars = larger following gap
   const int bars = personality + 1;
-  p.setBrush(QColor(255, 255, 255, engageable ? 255 : 150));
+  const QColor active_bar = engageable ? theme::TEXT : theme::TEXT_SECONDARY;
+  p.setPen(Qt::NoPen);
+  p.setBrush(active_bar);
   for (int i = 0; i < 3; i++) {
-    p.setOpacity(i < bars ? 1.0 : 0.25);
-    p.drawRoundedRect(QRect(28 + i * 20, 30, 14, 26), 3, 3);
+    p.setOpacity(i < bars ? 1.0 : 0.22);
+    p.drawRoundedRect(QRect(28 + i * 20, 26, 14, 26), 4, 4);
   }
   p.setOpacity(1.0);
-  p.setPen(QColor(255, 255, 255, engageable ? 255 : 150));
-  QFont f = p.font();
-  f.setPixelSize(20);
-  f.setBold(true);
-  p.setFont(f);
-  p.drawText(QRect(0, 62, btn_size, 26), Qt::AlignCenter, tr(labels[std::clamp(personality, 0, 2)]));
+  p.setPen(engageable ? theme::TEXT : theme::TEXT_SECONDARY);
+  p.setFont(theme::inter(19, QFont::DemiBold));
+  p.drawText(QRect(0, 60, btn_size, 28), Qt::AlignCenter, tr(labels[std::clamp(personality, 0, 2)]));
 }

@@ -1,9 +1,51 @@
 #include "selfdrive/ui/qt/onroad/alerts.h"
 
-#include <QPainter>
-#include <map>
+#include <algorithm>
+#include <utility>
 
+#include <QLinearGradient>
+#include <QPainter>
+#include <QPolygon>
+
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
+
+namespace {
+
+void drawEdgeGlow(QPainter &p, const QRect &bounds, const QColor &base, int depth) {
+  auto makeGrad = [&](const QPointF &start, const QPointF &end) {
+    QLinearGradient g(start, end);
+    const std::pair<qreal, int> stops[] = {{0.0, 200}, {0.3, 120}, {0.6, 60}, {1.0, 0}};
+    for (const auto &[pos, alpha] : stops) {
+      g.setColorAt(pos, QColor(base.red(), base.green(), base.blue(), alpha));
+    }
+    return g;
+  };
+
+  const int w = bounds.width();
+  const int h = bounds.height();
+  const int d = std::min({depth, w / 2, h / 2});
+  p.setPen(Qt::NoPen);
+
+  // Mitered 4-edge trapezoids prevent corner alpha double-accumulation
+  const QPolygon left_edge({{0, 0}, {d, d}, {d, h - d}, {0, h}});
+  p.setBrush(makeGrad({0, 0}, {static_cast<qreal>(d), 0}));
+  p.drawPolygon(left_edge);
+
+  const QPolygon right_edge({{w, 0}, {w, h}, {w - d, h - d}, {w - d, d}});
+  p.setBrush(makeGrad({static_cast<qreal>(w), 0}, {static_cast<qreal>(w - d), 0}));
+  p.drawPolygon(right_edge);
+
+  const QPolygon top_edge({{0, 0}, {w, 0}, {w - d, d}, {d, d}});
+  p.setBrush(makeGrad({0, 0}, {0, static_cast<qreal>(d)}));
+  p.drawPolygon(top_edge);
+
+  const QPolygon bottom_edge({{0, h}, {d, h - d}, {w - d, h - d}, {w, h}});
+  p.setBrush(makeGrad({0, static_cast<qreal>(h)}, {0, static_cast<qreal>(h - d)}));
+  p.drawPolygon(bottom_edge);
+}
+
+}  // namespace
 
 void OnroadAlerts::updateState(const UIState &s) {
   Alert a = getAlert(*(s.sm), s.scene.started_frame);
@@ -58,55 +100,87 @@ void OnroadAlerts::paintEvent(QPaintEvent *event) {
   if (alert.size == cereal::SelfdriveState::AlertSize::NONE) {
     return;
   }
-  static std::map<cereal::SelfdriveState::AlertSize, const int> alert_heights = {
-    {cereal::SelfdriveState::AlertSize::SMALL, theme::ALERT_SMALL_H},
-    {cereal::SelfdriveState::AlertSize::MID, theme::ALERT_MID_H},
-    {cereal::SelfdriveState::AlertSize::FULL, height()},
-  };
-  int h = alert_heights[alert.size];
 
-  int margin = 25;
-  int radius = 18;
-  if (alert.size == cereal::SelfdriveState::AlertSize::FULL) {
-    margin = 0;
-    radius = 0;
+  int h = height();
+  if (alert.size == cereal::SelfdriveState::AlertSize::SMALL) {
+    h = theme::ALERT_SMALL_H;
+  } else if (alert.size == cereal::SelfdriveState::AlertSize::MID) {
+    h = theme::ALERT_MID_H;
   }
-  QRect r = QRect(0 + margin, height() - h + margin, width() - margin*2, h - margin*2);
+
+  const bool is_full = (alert.size == cereal::SelfdriveState::AlertSize::FULL);
+  const bool wide = theme::isWide(width());
+  const int margin = is_full ? 0 : 24;
+  const int radius = is_full ? 0 : 16;
+
+  // On wide panels (1600x600), keep SMALL/MID banners centered so side PIP wings remain clear
+  const int max_w = (!is_full && wide) ? 880 : (width() - margin * 2);
+  const int box_w = std::max(1, std::min(width() - margin * 2, max_w));
+  const int box_x = (width() - box_w) / 2;
+  const QRect r(box_x, height() - h + margin, box_w, std::max(1, h - margin * 2));
 
   QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setRenderHint(QPainter::TextAntialiasing);
 
-  // draw background + gradient
+  // 4-edge peripheral warning gradient for USER_PROMPT (amber) and CRITICAL (red) banners
+  if (!is_full && alert.status != cereal::SelfdriveState::AlertStatus::NORMAL) {
+    const QColor glow = (alert.status == cereal::SelfdriveState::AlertStatus::CRITICAL)
+        ? theme::ALERT_CRITICAL
+        : theme::WARNING;
+    drawEdgeGlow(p, rect(), glow, wide ? 44 : 34);
+  }
+
+  // Banner surface fill + depth gradient + crisp border
+  const bool is_normal = (alert.status == cereal::SelfdriveState::AlertStatus::NORMAL);
+  QColor fill = is_normal
+      ? QColor(theme::SURFACE.red(), theme::SURFACE.green(), theme::SURFACE.blue(), 0xf0)
+      : alert_colors[alert.status];
+  if (is_full) {
+    fill.setAlpha(0xfa);
+  }
+
   p.setPen(Qt::NoPen);
-  p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-  p.setBrush(QBrush(alert_colors[alert.status]));
+  p.setBrush(fill);
   p.drawRoundedRect(r, radius, radius);
 
   QLinearGradient g(0, r.y(), 0, r.bottom());
-  g.setColorAt(0, QColor::fromRgbF(0, 0, 0, 0.05));
-  g.setColorAt(1, QColor::fromRgbF(0, 0, 0, 0.35));
-
-  p.setCompositionMode(QPainter::CompositionMode_DestinationOver);
-  p.setBrush(QBrush(g));
+  g.setColorAt(0, QColor::fromRgbF(0, 0, 0, 0.04));
+  g.setColorAt(1, QColor::fromRgbF(0, 0, 0, 0.30));
+  p.setBrush(g);
   p.drawRoundedRect(r, radius, radius);
-  p.setCompositionMode(QPainter::CompositionMode_SourceOver);
 
-  // text
-  const QPoint c = r.center();
-  p.setPen(QColor(0xff, 0xff, 0xff));
-  p.setRenderHint(QPainter::TextAntialiasing);
+  if (!is_full) {
+    p.setPen(QPen(is_normal ? theme::OUTLINE : QColor(255, 255, 255, 75), 2));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(r, radius, radius);
+  }
+
+  // Typography sized cleanly for 600px panel height (and scales cleanly on taller screens)
+  p.setPen(theme::WHITE);
+  const QRect inner = r.adjusted(28, 16, -28, -16);
   if (alert.size == cereal::SelfdriveState::AlertSize::SMALL) {
-    p.setFont(InterFont(42, QFont::DemiBold));
-    p.drawText(r, Qt::AlignCenter, alert.text1);
+    p.setFont(InterFont(38, QFont::DemiBold));
+    p.drawText(inner, Qt::AlignCenter | Qt::TextWordWrap, alert.text1);
   } else if (alert.size == cereal::SelfdriveState::AlertSize::MID) {
-    p.setFont(InterFont(50, QFont::Bold));
-    p.drawText(QRect(0, c.y() - 70, width(), 85), Qt::AlignHCenter | Qt::AlignTop, alert.text1);
-    p.setFont(InterFont(38));
-    p.drawText(QRect(0, c.y() + 12, width(), 50), Qt::AlignHCenter, alert.text2);
+    const int split_y = inner.y() + inner.height() * 54 / 100;
+    p.setFont(InterFont(42, QFont::Bold));
+    p.drawText(QRect(inner.x(), inner.y(), inner.width(), split_y - inner.y()),
+               Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, alert.text1);
+    p.setPen(QColor(255, 255, 255, 225));
+    p.setFont(InterFont(28, QFont::Normal));
+    p.drawText(QRect(inner.x(), split_y + 8, inner.width(), inner.bottom() - split_y - 8),
+               Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, alert.text2);
   } else if (alert.size == cereal::SelfdriveState::AlertSize::FULL) {
-    bool l = alert.text1.length() > 15;
-    p.setFont(InterFont(l ? 75 : 100, QFont::Bold));
-    p.drawText(QRect(0, r.y() + (l ? 135 : 150), width(), 340), Qt::AlignHCenter | Qt::TextWordWrap, alert.text1);
-    p.setFont(InterFont(50));
-    p.drawText(QRect(0, r.height() - (l ? 200 : 235), width(), 170), Qt::AlignHCenter | Qt::TextWordWrap, alert.text2);
+    const bool long_title = alert.text1.length() > 15;
+    const QRect full_inner = r.adjusted(48, 40, -48, -40);
+    const int split_y = full_inner.y() + full_inner.height() * 58 / 100;
+    p.setFont(InterFont(long_title ? 62 : 76, QFont::Bold));
+    p.drawText(QRect(full_inner.x(), full_inner.y(), full_inner.width(), split_y - full_inner.y() - 12),
+               Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, alert.text1);
+    p.setPen(QColor(255, 255, 255, 230));
+    p.setFont(InterFont(36, QFont::Normal));
+    p.drawText(QRect(full_inner.x(), split_y + 12, full_inner.width(), full_inner.bottom() - split_y - 12),
+               Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, alert.text2);
   }
 }
