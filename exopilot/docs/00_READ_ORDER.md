@@ -13,6 +13,7 @@
 
 8. [`NAVPILOT_BIGMODEL.md`](NAVPILOT_BIGMODEL.md) — big model hosted on the phone over USB, NavPilot-owned link (NPBM protocol, no external dependency); plan, decisions, status. [`JETLINK_BIGMODEL.md`](JETLINK_BIGMODEL.md) is the superseded Jetlink-port record.
 9. [`PLP_V5_SPEC.md`](PLP_V5_SPEC.md) — PLP v5, the Pilot Link Protocol (replaces NCP): framing, session, USB-C and BLE transports, registry, security, migration. `exopilot/system/plp/` is the code; USB is the baseline here (comma 3 has no BLE).
+10. [`UXUI_MIGRATION_LINEAGE.md`](UXUI_MIGRATION_LINEAGE.md) — Qt 5.15 C++ UX/UI gradual migration lineage (`openpilot → EDP10 → NGP10 → EOP10 → 01M → 02M → Nagasware-grade C++ Qt5`) and attached Qt5 UI design/review skills.
 
 Runtime code follows the same order:
 
