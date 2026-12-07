@@ -24,7 +24,7 @@ EDP10 remains development-only. “Conservative” describes project scope, not 
 
 ## openpilot vs EDP10
 
-**Base:** DragonPilot 0.10.0 (`549577a29d`) · **Reference:** openpilot v0.10.0 · **Reviewed:** 2026-11-28
+**Base:** DragonPilot 0.10.0 (`549577a29d`) · **Reference:** openpilot v0.10.0 · **Reviewed:** 2026-12-07
 
 ✅ Implemented / inherited · ❌ Absent · ⏳ Deferred / incomplete
 
@@ -130,7 +130,7 @@ Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU + PoCL 5.
 | 01M | EOP10 | ExoPilot 01M RK3588 1024×600 native C++ Qt UI profile |
 | 02M | 01M | ExoPilot 02M RK3576 1600×600 wide native C++ Qt UI profile |
 
-[EDP branch concept](exopilot/docs/BRANCH_CONCEPT.md) · [Migration plan](exopilot/docs/MIGRATION_PLAN.md) · [Other branches: full comparison](https://github.com/exo-elec/openpilot/blob/dev/NGP10/exopilot/docs/BRANCH_FEATURE_COMPARISON.md)
+[EDP branch concept](exopilot/docs/BRANCH_CONCEPT.md) · [Migration plan](exopilot/docs/MIGRATION_PLAN.md) · [Qt5 UX/UI Migration Lineage](exopilot/docs/UXUI_MIGRATION_LINEAGE.md) · [Other branches: full comparison](https://github.com/exo-elec/openpilot/blob/dev/NGP10/exopilot/docs/BRANCH_FEATURE_COMPARISON.md)
 
 ## 🔧 Branches
 

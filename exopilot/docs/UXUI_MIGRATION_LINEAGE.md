@@ -34,6 +34,10 @@ Two hard engineering constraints govern how we get there:
      stable, diffs stay reversible, and every step passes static lint + offscreen
      `ui_snapshot` verification before advancing to the next branch.
 
+3. **Single brand — ExoPilot only.**
+   - Every user-facing screen, dialog, card, and onboarding flow uses **ExoPilot**.
+     Zero legacy product branding remains in tracked UI sources or captures.
+
 ---
 
 ## 2. Lineage Map: `openpilot → EDP10 → NGP10 → EOP10 → 01M → 02M`
@@ -82,9 +86,8 @@ and manual inspection of C++ sources plus rendered `01M` screenshots (`docs/eop/
 
 Each milestone lands as a single-purpose, independently verifiable commit:
 
-1. **Milestone M1 (01M — Phase 4.5 / 4.6b / 4.7):**
-   - Finish unread-settings wiring/hiding decision on `Advanced` panel.
-   - Align `OnroadAlerts` + `BEVWidget` + `OverlayCameraWidget` borders/scrims with `theme::` tokens and Nagasware 4-edge gradient blind-spot/warning cadence.
+1. **[Done `2026-12-07`] Milestone M1 (`01M` → inherited by `02M` — Phase 4.4 BT / 4.5 / 4.6 / 4.7):**
+   - Fixed Bluetooth empty-state overflow & raw-HTML `BluetoothDeviceButton` bug (`bluetooth.{h,cc}`), fixed `TermsPage` layout leak & Dark Automotive onboarding (`onboarding.cc`), resolved top-right `SAM` vs `PersonalityButton` overlap (`hud.cc`, `buttons.cc`), added 45°-mitered 4-edge peripheral warning gradients + `600 px` `FULL` alert layout fix + `880 px` wide centered alert banners (`alerts.cc`), and clipped `BEVWidget` inside rounded Dark Automotive card with lead-speed scrim & wide `156x204` sizing (`bev_widget.cc`, `annotated_camera.cc`).
 2. **Milestone M2 (02M — Phase 5.2d Nagasware 3-Zone Onroad Panels):**
    - Add opt-in C++ `PanelHost` (`Left` + `Right` dock panels flanking the central road camera at `1600x600`, swipe to cycle `{none, nav_map, rear_camera, trip_stats, vehicle_speed}`, press-and-hold to swap, auto-suppressed on critical alerts) matching `selfdrive/ui/views/onroad.py` and `nagasware/pyqt5` without PyQt5.
 3. **Milestone M3 (01M → 02M — Phase 4.8–4.11):**
@@ -107,3 +110,23 @@ python3 -m pytest exopilot/tests/test_boundaries.py
 scons -j$(nproc) selfdrive/ui/tests/ui_snapshot
 QT_QPA_PLATFORM=offscreen selfdrive/ui/tests/ui_snapshot --panel Driving --out /tmp/driving.png
 ```
+
+---
+
+## 6. Visual Capture Review Loop (`2026-12-07`, Qt 5.15 Offscreen)
+
+Every modified screen was compiled against real `theme.{h,cc}`, `toggle.{h,cc}`, bundled `Inter-*.ttf` fonts, and compiled `assets.qrc` QSS via `QT_QPA_PLATFORM=offscreen` at both `1024x600` (`01M`) and `1600x600` (`02M`), inspected visually, fixed, and re-captured:
+
+| Round | Target | Visual Finding Caught on Capture | Fix Verified in Round 2 |
+|---|---|---|---|
+| R1 → R2 | `01M` Home (`1024x600`) | 4-digit `DriveStats` distance (`3840`) crowded adjacent columns (`142`, `64`) | Narrowed right column `350→330 px`, added `horizontalSpacing(12)`, equal column stretch, `29 px` numbers (`36 px` wide) |
+| R1 → R2 | `01M` Sidebar (`1024x600`) | Status cards (`h=85` at `180/265/350/435`) touched each other with `0 px` gap | Reduced height to `76 px` with crisp `8 px` gaps (`178/262/346/430`) and aligned `home_btn` (`y=516`, `w=230`) |
+| R1 → R2 | `01M`/`02M` Settings | Rounded active nav border (`border-radius: 10px` + `border-left: 4px`) created corner wedge | Asymmetric corner radii (`2 px` on accent edge, `8–10 px` opposite) + `1 px` `QStackedWidget` border only |
+| R1 → R2 | `01M`/`02M` HUD | `drawNavInstruction` pill (`Qt::NoPen`) blended into dark night sky vs bordered `SetSpeed` | Matched `2 px` translucent outline (`rgba(255,255,255,65)`) + verified `120` 3-digit ring fit & zero nav overlap |
+| R1 → R2 | `02M` Wide PIP (`1600x600`) | `25% × 72%` side wing at `x=16, y=84` overlapped vertical `"BLIND SPOT"` label & upper HUD band | Repositioned wide wings to `24% × 62%` at `y=172`, `inset=64 px` — clear of top badges, BSD bar, and center ADAS corridor |
+| M1 R1 → R2 | `01M`/`02M` Alerts | 4-edge gradient corners double-accumulated alpha (`200+200`); `FULL` critical alert let HUD bleed through | Replaced corner rects with 45°-mitered trapezoids (`drawEdgeGlow`) and elevated `FULL` fill alpha to `0xfa` |
+| M1 R1 → R2 | `01M`/`02M` BEV + HUD | `SAM` badge overlapped top-right `PersonalityButton`; `-8 km/h` BEV lead label crossed white lane lines | Anchored `SAM` + clock left of `PersonalityButton` (`x = w - pill_w - 156`); added dark scrim pill behind BEV lead speed |
+| M1 R1 | `01M`/`02M` BT + Onboarding | Verified word-wrapped Bluetooth cards/empty-state (zero overflow, zero raw HTML) and Dark Automotive `TermsPage` | Passed clean in Round 1 on both `1024x600` and `1600x600` |
+
+Verified captures live in `docs/eop/ui_design/01m/` (`home_dark_automotive`, `settings_driving_dark`, `settings_bluetooth_dark`, `onboarding_terms_1024x600`, `onroad_hud_1024x600`, `onroad_alert_mid_1024x600`, `onroad_alert_full_1024x600`) and (on `dev/02M`) `docs/eop/ui_design/02m/` (`home_wide_1600x600`, `settings_driving_wide_1600x600`, `onroad_hud_wide_1600x600`, `onroad_wide_alerts_bev_1600x600`, `onboarding_terms_1600x600`).
+
