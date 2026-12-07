@@ -142,9 +142,9 @@ void HudRenderer::drawSetSpeed(QPainter &p, const QRect &surface_rect) {
 
   // Draw set speed
   QString setSpeedStr = is_cruise_set ? QString::number(std::nearbyint(set_speed)) : "–";
-  p.setFont(InterFont(32, QFont::Bold));
+  p.setFont(InterFont(44, QFont::Bold));
   p.setPen(set_speed_color);
-  p.drawText(set_speed_rect.adjusted(0, 42, 0, 0), Qt::AlignTop | Qt::AlignHCenter, setSpeedStr);
+  p.drawText(set_speed_rect.adjusted(0, 48, 0, 0), Qt::AlignTop | Qt::AlignHCenter, setSpeedStr);
 }
 
 void HudRenderer::drawCurrentSpeed(QPainter &p, const QRect &surface_rect) {
@@ -250,14 +250,12 @@ void HudRenderer::drawBlindSpotOverlay(QPainter &p, const QRect &surface_rect) {
 }
 
 void HudRenderer::drawSpeedLimit(QPainter &p, const QRect &surface_rect) {
-  // MUTCD-style speed limit sign: white circle, red border, black number.
-  // Positioned to the right of the set-speed box, vertically centred with it.
-  // Coordinates are relative to the left edge of the camera widget, not the
-  // full screen width. The only supported panel is 1024×600 (qt_window.h).
-
-  const int radius = 28;
-  const int cx = 193;   // right of set-speed box (~x=35+110+20+28)
-  const int cy = 90;    // vertical centre of set-speed box (25 + 130/2)
+  // Speed limit sign: white circle, red border, black number.
+  // Positioned cleanly to the right of the set-speed box (x: 27..152),
+  // vertically centred with it, with dynamic font scaling for 3-digit limits.
+  const int radius = 36;
+  const int cx = is_cruise_available ? 205 : 63;
+  const int cy = 90;
 
   // White fill
   p.setPen(Qt::NoPen);
@@ -265,25 +263,25 @@ void HudRenderer::drawSpeedLimit(QPainter &p, const QRect &surface_rect) {
   p.drawEllipse(QPoint(cx, cy), radius, radius);
 
   // Red border
-  p.setPen(QPen(QColor(255, 0, 0), 4));
+  p.setPen(QPen(QColor(255, 0, 0), 5));
   p.setBrush(Qt::NoBrush);
   p.drawEllipse(QPoint(cx, cy), radius, radius);
 
-  // Speed number in black
+  // Speed number in black — scale down for 3-digit limits (e.g. 100/120)
   QString limitStr = QString::number(static_cast<int>(nav_speed_limit));
   p.setPen(QColor(0, 0, 0));
-  p.setFont(InterFont(52, QFont::Bold));
+  p.setFont(InterFont(limitStr.length() >= 3 ? 26 : 34, QFont::Bold));
   QRect text_rect(cx - radius, cy - radius, radius * 2, radius * 2);
   p.drawText(text_rect, Qt::AlignCenter, limitStr);
 }
 
 void HudRenderer::drawNavInstruction(QPainter &p, const QRect &surface_rect) {
-  // Turn-by-turn arrow + distance, top-left. No map/tiles on-device —
-  // full route lives in the NavPilot phone app; this is just the next maneuver.
+  // Turn-by-turn arrow + distance, stacked below set-speed so it never
+  // overlaps the set-speed box (y: 25..155) or speed-limit sign (y: 54..126).
   const int pill_w = 180;
   const int pill_h = 130;
-  const int x = 20;
-  const int y = 20;
+  const int x = 27;
+  const int y = (is_cruise_available || nav_speed_limit > 0) ? 170 : 25;
   QRect pill(x, y, pill_w, pill_h);
 
   p.setPen(Qt::NoPen);

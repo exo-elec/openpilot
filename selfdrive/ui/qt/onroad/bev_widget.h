@@ -2,6 +2,7 @@
 
 #include <QPainter>
 #include <QWidget>
+#include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/ui.h"
 
 /**
@@ -66,6 +67,7 @@ private:
   int left_blind_spot = 0;   // 0=off, 1=caution, 2=warning
   int right_blind_spot = 0;
   
+  ParamWatcher *param_watch = nullptr;
   bool enabled = false;
   bool data_valid = false;
 };

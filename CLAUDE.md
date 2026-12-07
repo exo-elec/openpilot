@@ -20,6 +20,10 @@ Guidance for Claude Code when working on this openpilot fork.
   for every camera; object detection (YOLOv8) and the driving model stay on
   RKNN — see New Features below
 - **Status**: In development — dev PC testing phase (not hardware-deployed)
+- **Qt5 UX/UI Skills**:
+  - `.claude/skills/qt5-automotive-ui/SKILL.md` — Qt 5.15 C++ Widgets/QPainter/QSS automotive HMI design & gradual migration rules (`exopilot/docs/UXUI_MIGRATION_LINEAGE.md`).
+  - `.claude/skills/qt5-cpp-review/SKILL.md` — Deterministic Qt5 C++ & QSS linter (`python3 .claude/skills/qt5-cpp-review/references/lint-scripts/qt5_ui_lint.py`) + manual review checklist.
+  - `.claude/skills/scrutinize/SKILL.md` — Outsider end-to-end verification before commits.
 
 ## Prerequisites (on real hardware)
 
