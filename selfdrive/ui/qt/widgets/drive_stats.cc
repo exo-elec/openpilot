@@ -24,6 +24,11 @@ static int safe_stoi(const std::string &s, int def = 0) {
   try { return std::stoi(s); } catch (...) { return def; }
 }
 
+static double safe_stod(const std::string &s, double def = 0.0) {
+  if (s.empty()) return def;
+  try { return std::stod(s); } catch (...) { return def; }
+}
+
 static QLabel* newLabel(const QString& text, const QString &type) {
   QLabel* label = new QLabel(text);
   label->setProperty("type", type);
@@ -147,8 +152,8 @@ void DriveStats::updateStats() {
   float total_time_seconds = safe_stof(time_str);
   int total_drives = safe_stoi(drives_str);
   
-  double lifetime_engagement_ratio = lifetime_engagement_str.empty() ? 0.0 : std::stod(lifetime_engagement_str);
-  double current_engagement_ratio = current_engagement_str.empty() ? 0.0 : std::stod(current_engagement_str);
+  double lifetime_engagement_ratio = safe_stod(lifetime_engagement_str);
+  double current_engagement_ratio = safe_stod(current_engagement_str);
 
   // Convert to miles and minutes like sunnypilot's API format
   double total_distance_miles = total_distance_meters * 0.000621371; // meters to miles
@@ -521,9 +526,6 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
       border-radius: 10px;
       background-color: #333333;
     }
-    SetupWidget:hover {
-      background-color: #3B3B3B;
-    }
   )");
 
   // Retain size while hidden
@@ -539,23 +541,11 @@ void SetupWidget::mousePressEvent(QMouseEvent *event) {
 
 void SetupWidget::enterEvent(QEvent *event) {
   hovered = true;
-  setStyleSheet(R"(
-    SetupWidget {
-      border-radius: 10px;
-      background-color: #3B3B3B;
-    }
-  )");
   QFrame::enterEvent(event);
 }
 
 void SetupWidget::leaveEvent(QEvent *event) {
   hovered = false;
-  setStyleSheet(R"(
-    SetupWidget {
-      border-radius: 10px;
-      background-color: #333333;
-    }
-  )");
   QFrame::leaveEvent(event);
 }
 
@@ -593,7 +583,7 @@ DriveInfoDialog::DriveInfoDialog(QWidget *parent) : DialogBase(parent) {
        "• Bird's Eye View (BEV) object overlay\n"
        "• Bluetooth NavPilot app pairing (iOS + Android)\n"
        "• Trip statistics and drive logging"), this);
-  body->setStyleSheet("font-size: 19px; color: #e0e0e0; line-height: 160%;");
+  body->setStyleSheet("font-size: 19px; color: #e0e0e0;");
   body->setWordWrap(true);
   vlayout->addWidget(body);
 

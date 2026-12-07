@@ -8,25 +8,36 @@ BEVWidget::BEVWidget(QWidget *parent) : QWidget(parent) {
   // choices specific to how a caller places this widget (e.g. a small
   // click-through corner overlay), not something this widget should
   // assume. See caller: AnnotatedCameraWidget.
+  enabled = Params().getBool("BEVWidgetEnabled");
+  param_watch = new ParamWatcher(this);
+  param_watch->addParam("BEVWidgetEnabled");
+  QObject::connect(param_watch, &ParamWatcher::paramChanged, this, [this](const QString &, const QString &val) {
+    enabled = (val == "1");
+    if (!enabled && data_valid) {
+      data_valid = false;
+      update();
+    }
+  });
 }
 
 void BEVWidget::updateState(const UIState &s) {
   const SubMaster &sm = *(s.sm);
-  
-  enabled = Params().getBool("BEVWidgetEnabled");
+
   if (!enabled) {
-    data_valid = false;
-    update();  // repaint to reflect the now-invalid state -- this widget no
-               // longer self-hides, so a caller showing it needs a fresh
-               // "nothing to show" paint, not stale content left on screen.
+    if (data_valid) {
+      data_valid = false;
+      update();
+    }
     return;
   }
 
   // Check if model data is available
   if (sm.rcv_frame("modelV2") < s.scene.started_frame ||
       sm.rcv_frame("radarState") < s.scene.started_frame) {
-    data_valid = false;
-    update();
+    if (data_valid) {
+      data_valid = false;
+      update();
+    }
     return;
   }
   
