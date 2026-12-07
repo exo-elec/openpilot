@@ -44,7 +44,7 @@ ExoPilot has not been road-certified on a real vehicle. Read [docs/SAFETY.md](do
 
 ## Feature Comparison: openpilot → EDP10 → NGP10 → EOP10 → 01M → 02M
 
-**Reviewed:** 2026-12-01 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**128 portable Python modules** flow byte-identical `NGP10 → EOP10 → 01M → 02M`)
+**Reviewed:** 2026-12-07 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**128 portable Python modules** flow byte-identical `NGP10 → EOP10 → 01M → 02M`) · **Qt5 UX/UI roadmap:** [`UXUI_MIGRATION_LINEAGE.md`](exopilot/docs/UXUI_MIGRATION_LINEAGE.md)
 
 ```mermaid
 flowchart LR
@@ -52,8 +52,8 @@ flowchart LR
   OP["openpilot v0.10.0"] --> NGP["NGP10 · comma 3 (DLON/DLAT/ALCC/SAM/MonoD foundation)"]
   EDP -. "shared pure policies" .-> NGP
   NGP --> EOP["EOP10 · Rockchip RK3588/RK3576 HAL (C++ Qt)"]
-  EOP --> M1["01M · RK3588 1024×600 (C++ Qt)"]
-  M1 --> M2["02M · RK3576 1600×600 (C++ Qt)"]
+  EOP --> M1["01M · RK3588 1024×600 (C++ Qt Dark Automotive)"]
+  M1 --> M2["02M · RK3576 1600×600 (C++ Qt Wide Shared)"]
 ```
 
 > **Architectural distinction (`EDP10` vs `NGP10`):** `EDP10` keeps DragonPilot's `ACM`/`AEM`/`ALKA` + camera DM foundation with opt-in add-ons (`VTSC`/`MTSC`/`MSLC`/`mapd`/`BRSC`). `NGP10` replaces the longitudinal/lateral/monitoring foundation with **adaptive `DLON` + `DLAT` + `ALCC` + `SAM` (`driveractivityd`) + `MonoD`/`GridD-lite`/`PathD`/`DPP`** before layering all speed and map add-ons on top.
@@ -64,7 +64,7 @@ flowchart LR
 |---|---|---|---|---|---|---|
 | Hardware target | comma 3/3X | comma 3/3X | comma 3/3X | Rockchip RK3588/RK3576 | RK3588 | RK3576 |
 | Vehicle interface | `card` + OpenDBC | `card` + vendored OpenDBC (BYD/Chery) | `card` + pinned OpenDBC | `socketd` + BrownPanda gateway | Carried | Carried |
-| UI backend | Native C++ Qt | DragonPilot C++ Qt | Native C++ Qt + `features_panel` + `MapdAreaRows` | Native C++ Qt (`1024×600`) | Native C++ Qt (`1024×600` themed) | Native C++ Qt (`1600×600` wide) |
+| UI backend | Native C++ Qt | DragonPilot C++ Qt | **Native C++ Qt (`2160×1080`, styled `features_panel` + `MapdAreaRows`)** | Native C++ Qt (`1024×600`, `DISPLAY_SIZE` profile) | Native C++ Qt (`1024×600` Dark Automotive) | Native C++ Qt (`1600×600` wide, 100% shared Qt5 tree) |
 | Phone BigModel & PLP v5 | ❌ | ❌ | ✅ USB/TCP `plpd` (`5601`, `core`/`device`/`vehicle`/`drive`/`locate` + [`PLP_SERVICE_INVENTORY.md`](exopilot/docs/PLP_SERVICE_INVENTORY.md)) + one-way local fallback (iOS Apple Silicon & Snapdragon 8-series: S25/S26, POCO F8/F9 Ultra) | ✅ USB + BLE GATT (`+perception`) | Carried | Carried |
 
 ### Longitudinal Foundation & Speed Controllers
