@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QTransform>
@@ -9,6 +10,7 @@
 
 #include "common/util.h"
 #include "common/params.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/qt/widgets/input.h"
 
@@ -63,62 +65,75 @@ void TrainingGuide::paintEvent(QPaintEvent *event) {
   QPainter painter(this);
 
   QRect bg(0, 0, painter.device()->width(), painter.device()->height());
-  painter.fillRect(bg, QColor("#000000"));
+  painter.fillRect(bg, theme::BG);
 
   image = loadImage(currentIndex);
   QRect rect(image.rect());
   rect.moveCenter(bg.center());
   painter.drawImage(rect.topLeft(), image);
 
-  // progress bar
+  // progress bar (Dark Automotive PRIMARY teal)
   if (currentIndex > 0 && currentIndex < (boundingRect.size() - 2)) {
-    const int h = 20;
+    const int h = 14;
     const int w = (currentIndex / (float)(boundingRect.size() - 2)) * width();
-    painter.fillRect(QRect(0, height() - h, w, h), QColor("#465BEA"));
+    painter.fillRect(QRect(0, height() - h, width(), h), theme::SURFACE);
+    painter.fillRect(QRect(0, height() - h, w, h), theme::PRIMARY);
   }
 }
 
 void TermsPage::showEvent(QShowEvent *event) {
-  QVBoxLayout *main_layout = new QVBoxLayout(this);
-  main_layout->setContentsMargins(25, 20, 25, 20);
-  main_layout->setSpacing(0);
+  if (layout()) {
+    return;
+  }
 
-  QVBoxLayout *vlayout = new QVBoxLayout();
-  vlayout->setContentsMargins(40, 40, 40, 0);
-  main_layout->addLayout(vlayout);
+  const bool wide = theme::isWide(deviceScreenSize().width());
+  QVBoxLayout *outer = new QVBoxLayout(this);
+  outer->setContentsMargins(wide ? 260 : 48, 36, wide ? 260 : 48, 36);
+  outer->setSpacing(0);
 
-  QLabel *title = new QLabel(getBrand());
-  title->setStyleSheet("font-size: 48px; font-weight: 500;");
-  vlayout->addWidget(title, 0, Qt::AlignTop | Qt::AlignLeft);
+  QFrame *card = new QFrame(this);
+  card->setObjectName("OnboardingCard");
+  card->setStyleSheet("#OnboardingCard { background-color: #131a1c; border: 1px solid #2a3639; border-radius: 16px; }");
+  QVBoxLayout *vlayout = new QVBoxLayout(card);
+  vlayout->setContentsMargins(44, 38, 44, 38);
+  vlayout->setSpacing(18);
 
-  vlayout->addSpacing(30);
-  QLabel *desc = new QLabel(tr("You must accept the Terms and Conditions to use ExoPilot."));
+  QLabel *eyebrow = new QLabel(tr("TERMS & SAFETY"), card);
+  QFont ef = eyebrow->font();
+  ef.setPixelSize(15);
+  ef.setWeight(QFont::DemiBold);
+  ef.setLetterSpacing(QFont::AbsoluteSpacing, 2.5);
+  eyebrow->setFont(ef);
+  eyebrow->setStyleSheet("color: #7c8b8d; background: transparent;");
+  vlayout->addWidget(eyebrow);
+
+  QLabel *title = new QLabel(getBrand(), card);
+  title->setStyleSheet("font-size: 40px; font-weight: 600; color: #e6ebea; background: transparent;");
+  vlayout->addWidget(title);
+
+  QLabel *desc = new QLabel(tr("You must accept the Terms and Conditions to use ExoPilot.\n\nKeep your eyes on the road and be ready to take control at all times."), card);
   desc->setWordWrap(true);
-  desc->setStyleSheet("font-size: 36px; font-weight: 300;");
-  vlayout->addWidget(desc, 0);
+  desc->setStyleSheet("font-size: 24px; font-weight: 400; color: #b3c0c0; background: transparent;");
+  vlayout->addWidget(desc);
 
   vlayout->addStretch();
 
-  QHBoxLayout* buttons = new QHBoxLayout;
+  QHBoxLayout *buttons = new QHBoxLayout;
   buttons->setMargin(0);
-  buttons->setSpacing(20);
-  main_layout->addLayout(buttons);
+  buttons->setSpacing(18);
 
-  QPushButton *decline_btn = new QPushButton(tr("Decline"));
-  buttons->addWidget(decline_btn);
+  QPushButton *decline_btn = new QPushButton(tr("Decline"), card);
+  decline_btn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
+  buttons->addWidget(decline_btn, 1);
   QObject::connect(decline_btn, &QPushButton::clicked, this, &TermsPage::declinedTerms);
 
-  accept_btn = new QPushButton(tr("Agree"));
-  accept_btn->setStyleSheet(R"(
-    QPushButton {
-      background-color: #465BEA;
-    }
-    QPushButton:pressed {
-      background-color: #3049F4;
-    }
-  )");
-  buttons->addWidget(accept_btn);
+  accept_btn = new QPushButton(tr("Agree"), card);
+  accept_btn->setStyleSheet(theme::controlStyle(theme::Control::PRIMARY));
+  buttons->addWidget(accept_btn, 1);
   QObject::connect(accept_btn, &QPushButton::clicked, this, &TermsPage::acceptedTerms);
+
+  vlayout->addLayout(buttons);
+  outer->addWidget(card, 1);
 }
 
 void DeclinePage::showEvent(QShowEvent *event) {
@@ -126,31 +141,47 @@ void DeclinePage::showEvent(QShowEvent *event) {
     return;
   }
 
-  QVBoxLayout *main_layout = new QVBoxLayout(this);
-  main_layout->setMargin(25);
-  main_layout->setSpacing(20);
+  const bool wide = theme::isWide(deviceScreenSize().width());
+  QVBoxLayout *outer = new QVBoxLayout(this);
+  outer->setContentsMargins(wide ? 260 : 48, 36, wide ? 260 : 48, 36);
+  outer->setSpacing(0);
 
-  QLabel *text = new QLabel(this);
-  text->setText(tr("You must accept the Terms and Conditions in order to use ExoPilot."));
-  text->setStyleSheet(R"(font-size: 36px; font-weight: 300; margin: 40px;)");
+  QFrame *card = new QFrame(this);
+  card->setObjectName("OnboardingCard");
+  card->setStyleSheet("#OnboardingCard { background-color: #131a1c; border: 1px solid #2a3639; border-radius: 16px; }");
+  QVBoxLayout *vlayout = new QVBoxLayout(card);
+  vlayout->setContentsMargins(44, 38, 44, 38);
+  vlayout->setSpacing(20);
+
+  QLabel *title = new QLabel(tr("Terms Declined"), card);
+  title->setStyleSheet("font-size: 36px; font-weight: 600; color: #e6ebea; background: transparent;");
+  vlayout->addWidget(title);
+
+  QLabel *text = new QLabel(tr("You must accept the Terms and Conditions in order to use ExoPilot."), card);
+  text->setStyleSheet("font-size: 24px; font-weight: 400; color: #b3c0c0; background: transparent;");
   text->setWordWrap(true);
-  main_layout->addWidget(text, 0, Qt::AlignCenter);
+  vlayout->addWidget(text);
 
-  QHBoxLayout* buttons = new QHBoxLayout;
-  buttons->setSpacing(20);
-  main_layout->addLayout(buttons);
+  vlayout->addStretch();
 
-  QPushButton *back_btn = new QPushButton(tr("Back"));
-  buttons->addWidget(back_btn);
+  QHBoxLayout *buttons = new QHBoxLayout;
+  buttons->setMargin(0);
+  buttons->setSpacing(18);
 
+  QPushButton *back_btn = new QPushButton(tr("Back"), card);
+  back_btn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
+  buttons->addWidget(back_btn, 1);
   QObject::connect(back_btn, &QPushButton::clicked, this, &DeclinePage::getBack);
 
-  QPushButton *uninstall_btn = new QPushButton(tr("Decline, uninstall %1").arg(getBrand()));
-  uninstall_btn->setStyleSheet("background-color: #B73D3D");
-  buttons->addWidget(uninstall_btn);
+  QPushButton *uninstall_btn = new QPushButton(tr("Decline, uninstall %1").arg(getBrand()), card);
+  uninstall_btn->setStyleSheet(theme::controlStyle(theme::Control::DANGER));
+  buttons->addWidget(uninstall_btn, 1);
   QObject::connect(uninstall_btn, &QPushButton::clicked, [=]() {
     Params().putBool("DoUninstall", true);
   });
+
+  vlayout->addLayout(buttons);
+  outer->addWidget(card, 1);
 }
 
 void OnboardingWindow::updateActiveScreen() {
@@ -191,16 +222,9 @@ OnboardingWindow::OnboardingWindow(QWidget *parent) : QStackedWidget(parent) {
   connect(declinePage, &DeclinePage::getBack, [=]() { updateActiveScreen(); });
 
   setStyleSheet(R"(
-    * {
-      color: white;
-      background-color: black;
-    }
-    QPushButton {
-      height: 80px;
-      font-size: 28px;
-      font-weight: 400;
-      border-radius: 10px;
-      background-color: #4F4F4F;
+    OnboardingWindow, TermsPage, DeclinePage {
+      background-color: #0d1113;
+      color: #e6ebea;
     }
   )");
   updateActiveScreen();

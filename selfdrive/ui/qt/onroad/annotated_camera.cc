@@ -7,6 +7,7 @@
 
 #include "common/swaglog.h"
 #include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 
 // Window that shows camera view and variety of info drawn on top
@@ -28,7 +29,8 @@ AnnotatedCameraWidget::AnnotatedCameraWidget(VisionStreamType type, QWidget *par
   // This corner-overlay placement is this call site's own choice -- size,
   // position, and click-through are specific to floating over the camera
   // view, not something BEVWidget assumes.
-  bev_widget->setFixedSize(130, 180);
+  const bool wide = theme::isWide(deviceScreenSize().width());
+  bev_widget->setFixedSize(wide ? 156 : 130, wide ? 204 : 180);
   bev_widget->setAttribute(Qt::WA_TransparentForMouseEvents);
   // Position is set in resizeEvent(), not here: this widget has not been
   // laid out yet at construction time, so width()/height() are still Qt's

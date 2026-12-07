@@ -182,8 +182,9 @@ void HudRenderer::drawDriverStatus(QPainter &p, const QRect &surface_rect) {
   int pad_x = 12, pad_y = 6;
   int pill_w = text_w + pad_x * 2;
   int pill_h = fm.height() + pad_y * 2;
-  int x = surface_rect.width() - pill_w - 20;
-  int y = 20;
+  // Clear of top-right PersonalityButton (btn_size=110 + UI_BORDER_SIZE=30 + 16px gap)
+  int x = surface_rect.width() - pill_w - 156;
+  int y = 26;
 
   QRect pill(x, y, pill_w, pill_h);
   p.setPen(QPen(QColor(255, 255, 255, 50), 1));
@@ -193,8 +194,8 @@ void HudRenderer::drawDriverStatus(QPainter &p, const QRect &surface_rect) {
   p.setPen(theme::WHITE);
   p.drawText(pill, Qt::AlignCenter, label);
 
-  // On wide panels (02M 1600x600), show a compact Nagasware-style clock pill
-  // beside the driver status badge without encroaching on the speed cluster.
+  // On wide panels (02M 1600x600), show a compact clock pill beside the driver
+  // status badge without encroaching on the speed cluster or PersonalityButton.
   if (theme::isWide(surface_rect.width())) {
     const QString clock_str = QDateTime::currentDateTime().toString("HH:mm");
     const int cw = fm.horizontalAdvance(clock_str) + pad_x * 2;
