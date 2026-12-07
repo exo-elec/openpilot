@@ -1,6 +1,6 @@
 # PLP v5 Service Inventory & Transport Parity Matrix
 
-Updated: 2026-12-01. Source of truth for message numbers: [`exopilot/system/plp/registry.json`](../system/plp/registry.json) (mirrored in `navpilot/packages/plp/registry/plp_registry.json`).
+Updated: 2026-12-07. Source of truth for message numbers: [`exopilot/system/plp/registry.json`](../system/plp/registry.json) (mirrored in `navpilot/packages/plp/registry/plp_registry.json`).
 
 ## Invariants (Slice 2 acceptance gates)
 
@@ -19,15 +19,15 @@ Updated: 2026-12-01. Source of truth for message numbers: [`exopilot/system/plp/
 | 0 | `core` | `PlpSession` (`hello`, `ping`) | `PlpSession` (`hello`, `ping`) | `PlpSession` + `PlpTcpLink` | on connect / 0.33 Hz ping | Link trust | **Implemented** |
 | 1 | `device` | `CompanionHandlers` (`capabilities` → `info`) | `CompanionHandlers` (`capabilities` → `info`) | `PlpDevice` → `Client.capabilities` | on connect / on change | Link trust | **Implemented** |
 | 2 | `vehicle` | `CompanionHandlers` (`telemetry` d2p) | `CompanionHandlers` (`telemetry` d2p) | `PlpVehicle` → `Client.telemetryStream` | 10 Hz / 5–10 Hz | Link trust | **Implemented (telemetry); OBD/info planned** |
-| 3 | `nav` | — (not advertised) | — (stays on legacy NCP v4.1) | — (stays on NCP v4.1) | event / 1 Hz | Paired / Link | **Planned** |
-| 4 | `drive` | `CompanionHandlers` (`profile` p2d req, `adas_state` d2p) | `CompanionHandlers` (`profile` p2d req, `adas_state` d2p) | `PlpDrive` ↔ `Client.sendDrivingProfile` / `adasStateStream` | on demand / 5–10 Hz | Link trust | **Implemented (profile + adas_state); mission/alert planned** |
-| 5 | `perception` | — (not advertised on comma 3; no corner radar) | `CompanionHandlers` (`blind_spot` d2p, `radar_pair_control` p2d req, `radar_pair_status` d2p) | `PlpPerception` ↔ `Client.blindSpotStream` / `radarPairStatusStream` / `sendRadarPairControl` | 10 Hz / 5–10 Hz (pair status 1 Hz open) | Link trust | **Implemented (EOP10+ corner radar hosts)** |
+| 3 | `nav` | — (not advertised yet) | — (stays on legacy NCP v4.1 until host handler lands) | **`PlpNav`** (`navigate`/`cancel`/`route`/`guidance`/`favorites`/`traffic`/`convoy_*`) wired in `Client` & `RoutingService` with NCP fallback | event / 1 Hz | Paired / Link | **Phone implemented; host planned** |
+| 4 | `drive` | `CompanionHandlers` (`profile` p2d req, `adas_state` d2p) | `CompanionHandlers` (`profile` p2d req, `adas_state` d2p) | **`PlpDrive`** ↔ `Client` (`profile` + `adas_state` active; `sendMission` & `onAlert` → `SafetyAlertBanner` wired on phone) | on demand / 5–10 Hz | Link trust | **Active (`profile` + `adas_state`); `mission`/`alert` phone-ready, host planned** |
+| 5 | `perception` | — (not advertised on comma 3; no corner radar) | `CompanionHandlers` (`blind_spot` d2p, `radar_pair_control` p2d req, `radar_pair_status` d2p) | **`PlpPerception`** ↔ `Client` (`blind_spot` + `radar_pair_*` active; additive `onScene` `(5, 4)` → `RealityViewCanvas` phone-ready) | 10–20 Hz / 5–10 Hz (pair status 1 Hz open) | Link trust | **Active (EOP10+ corner radar); `scene` phone-ready, host planned** |
 | 6 | `auth` | — (not advertised) | — (stays on legacy NCP v4.1) | — (stays on NCP v4.1) | on pair | Encrypted BLE / Link | **Planned (3 retired slots)** |
 | 7 | `voice` | — (not advertised) | — (stays on legacy NCP v4.1) | — (stays on NCP v4.1) | on demand | Paired / Link | **Planned** |
 | 8 | `locate` | `LocateSink` (`gnss_fix`, `map_horizon`) | `LocateSink` (`gnss_fix`, `map_horizon`) | `PlpLocate` ← `Client.sendGnssFix` / `sendMapHorizon` | 1–5 Hz fix / 0.2–1 Hz horizon | Link trust | **Implemented** |
 | 9 | `system` | — (not advertised) | — (stays on legacy NCP v4.1) | — (stays on NCP v4.1) | 1 Hz | Link trust | **Planned** |
 
-## Complete 42-Message Registry Inventory
+## Complete Message Registry Inventory (42 Registered + Additive `(5, 4)` Phone-GPU Scene Slot)
 
 | Key | Full Name | Legacy v4 | Dir | Kind | Channel | Payload Contract (JSON) | Host Handler | Phone Handler | State |
 |---|---|---|---|---|---|---|---|---|---|
@@ -40,23 +40,24 @@ Updated: 2026-12-01. Source of truth for message numbers: [`exopilot/system/plp/
 | `(2, 3)` | `vehicle.control` | `0x25` | `p2d` | request | `2` interactive | Reserved vehicle control | Planned | Planned | Planned |
 | `(2, 4)` | `vehicle.obd_request` | `0x2D` | `p2d` | request | `2` interactive | `{command}` | Planned (`obdCommand` pub) | Planned | Planned |
 | `(2, 5)` | `vehicle.data` | `0x2E` | `p2d` | notify | `1` realtime | Interpreted OBD `VehicleData` | Planned (`ncpVehicleData` pub) | Planned | Planned |
-| `(3, 1)` | `nav.guidance` | `0x11` | `d2p` | notify | `2` interactive | Next maneuver instruction | Planned | Planned | Planned |
-| `(3, 2)` | `nav.route` | `0x15` | `d2p` | notify | `3` bulk | Route geometry polyline | Planned | Planned | Planned |
-| `(3, 3)` | `nav.navigate` | `0x20` | `p2d` | request | `2` interactive | `{latitude, longitude, name?, address?, waypoints?}` | Planned | Planned | Planned |
-| `(3, 4)` | `nav.cancel` | `0x21` | `p2d` | request | `2` interactive | `{}` | Planned | Planned | Planned |
-| `(3, 5)` | `nav.favorites` | `0x26` | `p2d` | notify | `3` bulk | `{favorites: [...]}` | Planned | Planned | Planned |
-| `(3, 6)` | `nav.traffic` | `0x27` | `p2d` | notify | `3` bulk | `{segments: [...], timestamp}` | Planned | Planned | Planned |
+| `(3, 1)` | `nav.guidance` | `0x11` | `d2p` | notify | `2` interactive | Next maneuver instruction (`instruction`, `roadName`, `distanceM`, `duration`, `type`) | Planned | `PlpNav.onGuidance` → `Client.navStream` → `RoutingService` | **Phone-ready** |
+| `(3, 2)` | `nav.route` | `0x15` | `d2p` | notify | `3` bulk | Route geometry polyline (`coordinates`, `maneuvers`, `distanceRemainingM`, `timeRemainingS`) | Planned | `PlpNav.onRoute` → `Client.navStream` → `RoutingService` | **Phone-ready** |
+| `(3, 3)` | `nav.navigate` | `0x20` | `p2d` | request | `2` interactive | `{latitude, longitude, name?, address?, waypoints?, arrivalOption?}` | Planned | `PlpNav.sendNavigate` ← `Client.sendNavigate` | **Phone-ready** |
+| `(3, 4)` | `nav.cancel` | `0x21` | `p2d` | request | `2` interactive | `{}` | Planned | `PlpNav.sendCancel` ← `Client.sendCancelNav` | **Phone-ready** |
+| `(3, 5)` | `nav.favorites` | `0x26` | `p2d` | notify | `3` bulk | `{favorites: [...]}` | Planned | `PlpNav.sendFavorites` ← `Client.sendSyncFavorites` | **Phone-ready** |
+| `(3, 6)` | `nav.traffic` | `0x27` | `p2d` | notify | `3` bulk | `{segments: [...], timestamp}` | Planned | `PlpNav.sendTraffic` ← `Client.sendTrafficUpdate` | **Phone-ready** |
 | `(3, 7)` | `nav.search` | `0x50`/`0x51` | `both` | req/resp | `2` interactive | Place search request/response | Planned | Planned | Planned |
-| `(3, 8)` | `nav.convoy_lead` | `0x70` | `p2d` | notify | `2` interactive | `{friendId, latitude, longitude, ...}` | Planned | Planned | Planned |
-| `(3, 9)` | `nav.convoy_cancel` | `0x71` | `p2d` | notify | `2` interactive | `{}` | Planned | Planned | Planned |
-| `(3, 10)` | `nav.convoy_status` | `0x72` | `d2p` | notify | `2` interactive | Follow status | Planned | Planned | Planned |
+| `(3, 8)` | `nav.convoy_lead` | `0x70` | `p2d` | notify | `2` interactive | `{friendId, latitude, longitude, accuracy?, speed?, heading?}` | Planned | `PlpNav.sendConvoyLead` ← `Client.sendConvoyLead` | **Phone-ready** |
+| `(3, 9)` | `nav.convoy_cancel` | `0x71` | `p2d` | notify | `2` interactive | `{}` | Planned | `PlpNav.sendConvoyCancel` ← `Client.sendConvoyCancel` | **Phone-ready** |
+| `(3, 10)` | `nav.convoy_status` | `0x72` | `d2p` | notify | `2` interactive | Follow status | Planned | `PlpNav.onConvoyStatus` → `Client.convoyStatusStream` | **Phone-ready** |
 | `(4, 1)` | `drive.profile` | `0x22` | `p2d` | request | `2` interactive | req: `{profile, accelLimit?, maxSpeed?, jerk*?, followDistance?}` / resp: `{ok, profile, driveMode, personality}` | `CompanionHandlers._on_drive_profile` | `PlpDrive.setProfile` ← `Client.sendDrivingProfile` | **Active** |
-| `(4, 2)` | `drive.mission` | `0x23` | `p2d` | request | `2` interactive | `{guidanceType, message?, targetSoc?, suggestedSpeed?}` | Planned | Planned | Planned |
-| `(4, 3)` | `drive.adas_state` | `0x12` | `d2p` | notify | `1` realtime | `{enabled, state, engaged, vCruise, latActive, longActive}` | `CompanionHandlers.send_adas_state` | `PlpDrive.onAdasState` → `Client.adasStateStream` | **Active** |
-| `(4, 4)` | `drive.alert` | `0x13` | `d2p` | notify | `1` realtime | `{active, severity, text1, text2}` | Planned | Planned | Planned |
+| `(4, 2)` | `drive.mission` | `0x23` | `p2d` | request | `2` interactive | `{guidanceType, message?, targetSoc?, suggestedSpeed?}` (supports `arrival_option`, `convoy_ping`) | Planned | `PlpDrive.sendMission` ← `Client.sendMissionGuidance` | **Phone-ready** |
+| `(4, 3)` | `drive.adas_state` | `0x12` | `d2p` | notify | `1` realtime | `{enabled, state, engaged, vCruise, latActive, longActive}` | `CompanionHandlers.send_adas_state` | `PlpDrive.onAdasState` → `Client.adasStateStream` / `adasModelStream` | **Active** |
+| `(4, 4)` | `drive.alert` | `0x13` | `d2p` | notify | `1` realtime | `{active, severity, alertText1/title, alertText2/subtitle, code?}` | Planned | `PlpDrive.onAlert` → `SafetyAlertModel` → `SafetyAlertBanner` | **Phone-ready** |
 | `(5, 1)` | `perception.blind_spot` | `0x0602` | `d2p` | notify | `1` realtime | `{valid, left, right, rearCrossTraffic, lcaBlocked, radarPresence, radarUnknown}` | `CompanionHandlers.send_blind_spot` | `PlpPerception.onBlindSpot` → `BlindSpotModel.fromJson` | **Active (EOP10+)** |
 | `(5, 2)` | `perception.radar_pair_control` | `0x0610` | `p2d` | request | `2` interactive | req: `{open: bool}` / resp: `{ok: true, open: bool}` | `CompanionHandlers._on_radar_pair_control` | `PlpPerception.setRadarPairControl` ← `Client.sendRadarPairControl` | **Active (EOP10+)** |
 | `(5, 3)` | `perception.radar_pair_status` | `0x0611` | `d2p` | notify | `2` interactive | `{windowOpen, pairs, candidates}` | `CompanionHandlers.send_radar_pair_status` | `PlpPerception.onRadarPairStatus` → `RadarPairStatusModel.fromJson` | **Active (EOP10+)** |
+| `(5, 4)` | `perception.scene` *(additive)* | — | `d2p` | notify | `1` realtime | `{pathCurvature?, speedLimitKph?, leftLaneProb?, rightLaneProb?, leadDistanceM?, actors: [{id, kind, x, y, vRel?, isLead?, alert?}]}` | Planned (`modelV2`/`radarState`/`stereoObjects` publisher) | `PlpPerception.onScene` → `PerceptionSceneModel` → `RealityViewCanvas` | **Phone-ready** |
 | `(6, 1)` | `auth.handshake` | `0x2A` | `p2d` | request | — | Retired (reserved) | — | — | **Retired** |
 | `(6, 2)` | `auth.pair` | `0x2B`/`0x36` | `both` | req/resp | `2` interactive | `{code}` → `{success, error?}` | Planned | Planned | Planned |
 | `(6, 3)` | `auth.unpair` | `0x2C` | `p2d` | request | `2` interactive | `{}` | Planned | Planned | Planned |

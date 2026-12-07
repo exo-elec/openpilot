@@ -65,7 +65,7 @@ flowchart LR
 | Hardware target | comma 3/3X | comma 3/3X | comma 3/3X | Rockchip RK3588/RK3576 | RK3588 | RK3576 |
 | Vehicle interface | `card` + OpenDBC | `card` + vendored OpenDBC (BYD/Chery) | `card` + pinned OpenDBC | `socketd` + BrownPanda gateway | Carried | Carried |
 | UI backend | Native C++ Qt | DragonPilot C++ Qt | **Native C++ Qt (`2160×1080`, styled `features_panel` + `MapdAreaRows`)** | Native C++ Qt (`1024×600`, `DISPLAY_SIZE` profile) | Native C++ Qt (`1024×600` Dark Automotive) | Native C++ Qt (`1600×600` wide, 100% shared Qt5 tree) |
-| Phone BigModel & PLP v5 | ❌ | ❌ | ✅ USB/TCP `plpd` (`5601`, `core`/`device`/`vehicle`/`drive`/`locate` + [`PLP_SERVICE_INVENTORY.md`](exopilot/docs/PLP_SERVICE_INVENTORY.md)) + one-way local fallback (iOS Apple Silicon & Snapdragon 8-series: S25/S26, POCO F8/F9 Ultra) | ✅ USB + BLE GATT (`+perception`) | Carried | Carried |
+| Phone BigModel & PLP v5 | ❌ | ❌ | ✅ USB/TCP `plpd` (`5601`, `core`/`device`/`vehicle`/`drive`/`locate` + [`PLP_SERVICE_INVENTORY.md`](exopilot/docs/PLP_SERVICE_INVENTORY.md); NavPilot phone-side `nav`/`drive.mission`/`drive.alert`/`perception.scene` & phone-GPU Reality View ready) + one-way local fallback (iOS Apple Silicon & Snapdragon 8-series: S25/S26, POCO F8/F9 Ultra) | ✅ USB + BLE GATT (`+perception`) | Carried | Carried |
 
 ### Longitudinal Foundation & Speed Controllers
 

@@ -159,21 +159,22 @@ Handlers move over one service at a time through the registry's v4 mapping. Noth
 6. Where the cereal output for the locate service goes (blocks wiring `LocateSink` into localization).
 7. Reserving the `FLAG_ACK_REQ` behaviour now, or removing it until a message needs it.
 
-## 12. Migration status (2026-10-13)
+## 12. Migration status (2026-12-07)
 
 | Piece | State |
 |---|---|
-| Registry (42 messages, v4 mapping), framing, channels, hello, dispatch, session | **Done**, comma (`exopilot/system/plp/`, 61 tests with the neighbouring suites) and phone (`packages/plp`, 18 tests); golden frames, hello bytes and a full hello/error exchange are shared fixtures |
-| USB cable, iPhone (TCP 5601) | **Code done**: `cable.py`, `plpd.py`, started by the manager when `BigModelLink = 2` (NGP10 `system/manager`, EOP line `exopilot/system/manager`). Loopback-tested only. **Not run on a board or an iPhone**; the gadget design itself is Jetlink's, which is proven on an iPhone |
-| Locate service (GNSS fix, map horizon) | Done on both sides; the comma holds the results in `LocateSink`, the phone sends through `PlpLocate`, falling back to NCP when PLP is not agreed. **Nothing reads `LocateSink` yet** (cereal output undecided) |
+| Registry (42 messages, v4 mapping), framing, channels, hello, dispatch, session | **Done**, comma (`exopilot/system/plp/`) and phone (`packages/plp`, **32 tests**); golden frames, hello bytes and full hello/error exchanges are shared fixtures |
+| USB cable, TCP 5601 (`plpd` ↔ `PlpTcpLink`) | **Done (loopback & MetaDrive 3D verified)**: `cable.py`, `plpd.py`, `PilotLinkManager` break-before-make failover (PLP TCP → NCP TCP → BLE) with `_socket.done` async reset handling and zero duplicate delivery. Physical iPhone/board soak still pending |
+| Locate service (`gnss_fix`, `map_horizon`) | **Done on both sides**: `PlpLocate` → `LocateSink` → `MTSC` curve speed control verified end-to-end in MetaDrive 3D; NCP v4.1 fallback preserved |
+| Companion services (`device`, `vehicle`, `drive`, `perception`) | **Done on both sides (active)**: `device.capabilities`/`info`, `vehicle.telemetry`, `drive.profile`/`adas_state`, and EOP10+ `perception.blind_spot` (incl. `radarUnknown`) & `radar_pair_control`/`status` verified live in MetaDrive 3D |
+| Phone-side `nav`, `drive.mission`/`alert`, and additive `perception.scene` `(5, 4)` | **Phone done (`navpilot` `PlpNav`, `PlpDrive.sendMission`/`onAlert`, `PlpPerception.onScene`, `Client`, `RoutingService`, `RealityViewCanvas`, `SafetyAlertBanner`)**; host-side `plpd` handlers are planned next (automatic NCP v4.1 fallback until host advertises `nav`) |
 | BLE, comma side | **Code done, untested on BlueZ**: `ble_stream.py` (chunking, pacing; tested, including a 70-byte MTU), `bluetoothd/plp_gatt.py` (second GATT application, own service UUID, hooked into `bluetoothd`). The D-Bus shell has been exercised only with the D-Bus parts stubbed |
 | BLE, phone side | **Not done.** Needs the native BLE layer to hand bytes to a `PlpSession` and read the ATT MTU |
 | Android cable | **Decided, not built.** A second vendor interface for PLP (Jetlink's composite-gadget precedent); `plp/bulk.py` has the padding rule and is tested. The second FunctionFS function and the app side are not done |
-| NCP v4.1 | Unchanged except one fix: the BLE notify holds one lock per frame (it took it per chunk, so frames from two threads could interleave). The fixed 500-byte chunk size is **not** fixed: the legacy path is left alone |
-| v4 handlers moved to PLP | **Not started.** The registry maps every v4 type; moving `ncp_session` handlers service by service needs a board and a phone, and `ncp_session` cannot be imported in the dev container (capnp) |
-| Renames | None yet, by design: `ncp_*` files and `CableNCP` keep their names until PLP has run end to end |
+| NCP v4.1 | Preserved as automatic fallback for unadvertised services (BLE notify holds one lock per frame). Legacy path untouched |
+| Renames | `NcpLinkManager`/`NcpLink` renamed to `PilotLinkManager`/`PilotLink`; remaining `ncp_*` legacy files stay until NCP v4.1 is retired |
 
-What "clean" means here: PLP exists beside NCP, nothing in v4.1 behaviour changed, nothing was renamed, and every unverified piece is listed above. The order to finish: (1) iPhone against `plpd` on a comma 3; (2) BLE bench and the Android second interface; (3) move `auth.pair` and the vehicle and nav handlers; (4) retire NCP and rename.
+What "clean" means here: PLP exists beside NCP, nothing in v4.1 behaviour regressed, and every unverified hardware piece is listed above. Next milestones: (1) host-side `plpd` handlers for `nav.*`, `drive.mission`/`alert`, and `perception.scene` (`modelV2`/`radarState`/`stereoObjects`); (2) physical iPhone/Android USB & BLE bench soak on EOP10/01M/02M; (3) move remaining `auth`/`vehicle`/`system` handlers; (4) retire NCP v4.1.
 
 ## References
 
