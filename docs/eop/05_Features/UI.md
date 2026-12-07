@@ -11,16 +11,17 @@
 ---
 
 
-> **Full Name:** EnhancedOpenPilot User Interface
-> **Platform:** Qt 5 / C++ with OpenGL acceleration
-> **Target:** RK3588 Mali-G610 GPU @ 60 FPS
-> **Last Updated:** 2026-04-08
+> **Full Name:** ExoPilot User Interface
+> **Platform:** Native C++ Qt 5.15 (`QWidget` / `QPainter` / `QOpenGLWidget` / QSS)
+> **Targets:** RK3588 (`01M` `1024x600`) & RK3576 (`02M` `1600x600`, shared via `DISPLAY_SIZE` → `UI_PANEL_WIDTH`/`UI_PANEL_HEIGHT`)
+> **Design System & Lineage:** [`exopilot/docs/UXUI_MIGRATION_LINEAGE.md`](../../../exopilot/docs/UXUI_MIGRATION_LINEAGE.md), [`.claude/skills/qt5-automotive-ui/SKILL.md`](../../../.claude/skills/qt5-automotive-ui/SKILL.md)
+> **Last Updated:** 2026-12-07
 
 ---
 
 ## 1. Objective
 
-The EOP UI provides a high-performance, interactive dashboard optimized for the RK3588's Mali-G610 GPU. It ensures smooth 60 FPS rendering of complex 3D vision overlays, navigation maps, and real-time ADAS status while maintaining isolation from safety-critical control loops.
+The ExoPilot UI provides a high-performance, automotive-grade Qt 5.15 dashboard optimized for Rockchip Mali GPUs. It renders real-time ADAS overlays, HUD telemetry, blind-spot PIPs, and parked settings using one shared profile-driven C++ codebase across `01M` and `02M`, strictly isolated from safety-critical control loops.
 
 ---
 
