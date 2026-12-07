@@ -7,52 +7,54 @@
 #include "selfdrive/ui/qt/util.h"
 
 void Sidebar::drawButton(QPainter &p, const QRect &r, const QPixmap &icon, const QString &text, bool pressed) {
-  // Same family as the status cards (drawMetric): 14 px radius, soft white
-  // outline, a blue tab on the left; filled a step lighter so it reads as a
-  // button, darker while pressed.
+  // Interactive CTA card: SURFACE_RAISED fill, PRIMARY teal tab (distinct from
+  // non-interactive hardware metric bars), and OUTLINE border.
   p.setPen(Qt::NoPen);
-  p.setBrush(pressed ? QColor(0x2a, 0x2a, 0x2a) : QColor(0x4a, 0x4a, 0x4a));
-  p.drawRoundedRect(r, 14, 14);
+  p.setBrush(pressed ? theme::OUTLINE : theme::SURFACE_RAISED);
+  p.drawRoundedRect(r, 12, 12);
 
-  p.setBrush(theme::GOOD);
-  p.setClipRect(r.x() + 4, r.y(), 18, r.height(), Qt::ReplaceClip);
-  p.drawRoundedRect(QRect(r.x() + 3, r.y() + 3, 70, r.height() - 6), 12, 12);
+  p.setBrush(theme::PRIMARY);
+  p.setClipRect(r.x() + 4, r.y(), 16, r.height(), Qt::ReplaceClip);
+  p.drawRoundedRect(QRect(r.x() + 3, r.y() + 3, 70, r.height() - 6), 10, 10);
   p.setClipping(false);
 
-  QPen pen(QColor(0xff, 0xff, 0xff, 0x55));
+  QPen pen(theme::OUTLINE);
   pen.setWidth(2);
   p.setPen(pen);
   p.setBrush(Qt::NoBrush);
-  p.drawRoundedRect(r, 14, 14);
+  p.drawRoundedRect(r, 12, 12);
 
   p.setFont(theme::inter(24, QFont::DemiBold));
   const int text_w = p.fontMetrics().horizontalAdvance(text);
   const int gap = 14;
-  const QRect content = r.adjusted(22, 0, 0, 0);  // right of the tab
+  const QRect content = r.adjusted(20, 0, 0, 0);  // right of the tab
   int x = content.x() + (content.width() - icon.width() - gap - text_w) / 2;
   p.drawPixmap(x, r.y() + (r.height() - icon.height()) / 2, icon);
-  p.setPen(theme::WHITE);
+  p.setPen(theme::TEXT);
   p.drawText(QRect(x + icon.width() + gap, r.y(), text_w + 2, r.height()), Qt::AlignLeft | Qt::AlignVCenter, text);
 }
 
 void Sidebar::drawMetric(QPainter &p, const QPair<QString, QString> &label, QColor c, int y) {
-  const QRect rect = {15, y, 230, 85};
+  const QRect rect = {15, y, 230, 76};
 
   p.setPen(Qt::NoPen);
+  p.setBrush(theme::SURFACE_RAISED);
+  p.drawRoundedRect(rect, 12, 12);
+
   p.setBrush(QBrush(c));
-  p.setClipRect(rect.x() + 4, rect.y(), 18, rect.height(), Qt::ClipOperation::ReplaceClip);
-  p.drawRoundedRect(QRect(rect.x() + 3, rect.y() + 3, 70, 80), 12, 12);
+  p.setClipRect(rect.x() + 4, rect.y(), 16, rect.height(), Qt::ClipOperation::ReplaceClip);
+  p.drawRoundedRect(QRect(rect.x() + 3, rect.y() + 3, 70, rect.height() - 6), 10, 10);
   p.setClipping(false);
 
-  QPen pen = QPen(QColor(0xff, 0xff, 0xff, 0x55));
+  QPen pen(theme::OUTLINE);
   pen.setWidth(2);
   p.setPen(pen);
   p.setBrush(Qt::NoBrush);
-  p.drawRoundedRect(rect, 14, 14);
+  p.drawRoundedRect(rect, 12, 12);
 
-  p.setPen(QColor(0xff, 0xff, 0xff));
-  p.setFont(InterFont(22, QFont::DemiBold));
-  p.drawText(rect.adjusted(22, 0, 0, 0), Qt::AlignCenter, label.first + "\n" + label.second);
+  p.setPen(theme::TEXT);
+  p.setFont(InterFont(21, QFont::DemiBold));
+  p.drawText(rect.adjusted(20, 0, 0, 0), Qt::AlignCenter, label.first + "\n" + label.second);
 }
 
 Sidebar::Sidebar(QWidget *parent) : QFrame(parent), onroad(false), flag_pressed(false), settings_pressed(false), mic_indicator_pressed(false) {
@@ -220,6 +222,9 @@ void Sidebar::paintEvent(QPaintEvent *event) {
   p.setRenderHint(QPainter::Antialiasing);
 
   p.fillRect(rect(), theme::SIDEBAR_BG);
+  p.setPen(QPen(theme::OUTLINE, 1));
+  p.drawLine(width() - 1, 0, width() - 1, height());
+  p.setPen(Qt::NoPen);
 
   // buttons
   drawButton(p, settings_btn, gear_img, tr("Settings"), settings_pressed);
@@ -241,14 +246,14 @@ void Sidebar::paintEvent(QPaintEvent *event) {
   int x = 35;
   const QColor gray = theme::INACTIVE;
   for (int i = 0; i < 5; ++i) {
-    p.setBrush(i < net_strength ? Qt::white : gray);
-    p.drawEllipse(x, 115, 16, 16);
-    x += 22;
+    p.setBrush(i < net_strength ? theme::TEXT : gray);
+    p.drawEllipse(x, 110, 14, 14);
+    x += 20;
   }
 
-  p.setFont(InterFont(20));
-  p.setPen(QColor(0xff, 0xff, 0xff));
-  const QRect r = QRect(35, 150, width() - 60, 30);
+  p.setFont(InterFont(18));
+  p.setPen(theme::TEXT_SECONDARY);
+  const QRect r = QRect(35, 134, width() - 60, 28);
 
   if (net_type == "Hotspot") {
     p.drawPixmap(r.x(), r.y() + (r.height() - link_img.height()) / 2, link_img);
@@ -256,9 +261,9 @@ void Sidebar::paintEvent(QPaintEvent *event) {
     p.drawText(r, Qt::AlignLeft | Qt::AlignVCenter, net_type);
   }
 
-  // metrics: hardware-level only — TEMP / PANDA / WIFI / BLE
-  drawMetric(p, temp_status.first, temp_status.second, 180);
-  drawMetric(p, panda_status.first, panda_status.second, 265);
-  drawMetric(p, wifi_status.first, wifi_status.second, 350);
-  drawMetric(p, ble_status.first, ble_status.second, 435);
+  // metrics: hardware-level only — TEMP / PANDA / WIFI / BLE (76px cards, 8px gaps)
+  drawMetric(p, temp_status.first, temp_status.second, 178);
+  drawMetric(p, panda_status.first, panda_status.second, 262);
+  drawMetric(p, wifi_status.first, wifi_status.second, 346);
+  drawMetric(p, ble_status.first, ble_status.second, 430);
 }

@@ -2,8 +2,10 @@
 
 #include <cmath>
 
+#include <QDateTime>
 #include <QPainterPath>
 
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 
 constexpr int SET_SPEED_NA = 255;
@@ -160,37 +162,49 @@ void HudRenderer::drawCurrentSpeed(QPainter &p, const QRect &surface_rect) {
 void HudRenderer::drawDriverStatus(QPainter &p, const QRect &surface_rect) {
   // Availability decay, not camera presence or gaze.
   QString label = tr("SAM · READY");
-  QColor bg_color(0x00, 0xd8, 0x4a, 0xcc);
+  QColor bg_color(theme::PRIMARY.red(), theme::PRIMARY.green(), theme::PRIMARY.blue(), 0xd8);
   if (awareness <= 0.0f) {
     label = tr("TAKE CONTROL");
-    bg_color = QColor(0xff, 0x33, 0x33, 0xcc);
+    bg_color = theme::ALERT_CRITICAL;
   } else if (awareness <= 0.25f) {
     label = tr("RESPOND NOW");
-    bg_color = QColor(0xff, 0xa5, 0x00, 0xcc);
+    bg_color = theme::ALERT_WARNING;
   } else if (awareness <= 0.5f) {
     label = tr("HANDS ON WHEEL");
-    bg_color = QColor(0xff, 0xa5, 0x00, 0xcc);
+    bg_color = theme::ALERT_WARNING;
   }
 
-  QFont font = InterFont(16, QFont::DemiBold);
+  QFont font = InterFont(18, QFont::DemiBold);
   font.setStyleStrategy(QFont::PreferAntialias);
   p.setFont(font);
   QFontMetrics fm(font);
   int text_w = fm.horizontalAdvance(label);
-  int pad_x = 8, pad_y = 4;
+  int pad_x = 12, pad_y = 6;
   int pill_w = text_w + pad_x * 2;
   int pill_h = fm.height() + pad_y * 2;
   int x = surface_rect.width() - pill_w - 20;
   int y = 20;
 
   QRect pill(x, y, pill_w, pill_h);
-  p.setPen(Qt::NoPen);
+  p.setPen(QPen(QColor(255, 255, 255, 50), 1));
   p.setBrush(bg_color);
   p.drawRoundedRect(pill, pill_h / 2, pill_h / 2);
 
-  p.setPen(QColor(0xff, 0xff, 0xff, 0xee));
+  p.setPen(theme::WHITE);
   p.drawText(pill, Qt::AlignCenter, label);
 
+  // On wide panels (02M 1600x600), show a compact Nagasware-style clock pill
+  // beside the driver status badge without encroaching on the speed cluster.
+  if (theme::isWide(surface_rect.width())) {
+    const QString clock_str = QDateTime::currentDateTime().toString("HH:mm");
+    const int cw = fm.horizontalAdvance(clock_str) + pad_x * 2;
+    QRect clock_pill(x - cw - 12, y, cw, pill_h);
+    p.setPen(QPen(theme::OUTLINE, 1));
+    p.setBrush(QColor(theme::SURFACE.red(), theme::SURFACE.green(), theme::SURFACE.blue(), 0xc8));
+    p.drawRoundedRect(clock_pill, pill_h / 2, pill_h / 2);
+    p.setPen(theme::TEXT_SECONDARY);
+    p.drawText(clock_pill, Qt::AlignCenter, clock_str);
+  }
 }
 
 void HudRenderer::drawText(QPainter &p, int x, int y, const QString &text, int alpha) {
@@ -205,7 +219,7 @@ void HudRenderer::drawBlindSpotOverlay(QPainter &p, const QRect &surface_rect) {
   // Show red side-bar warning when blinker is on AND blind spot is occupied
   int w = surface_rect.width();
   int h = surface_rect.height();
-  int bar_w = 24;
+  int bar_w = theme::isWide(w) ? 32 : 24;
 
   // Pulsing alpha for visibility
   int alpha = 120 + int(80 * sinf(bsd_pulse * 3.14159f * 2.0f));
@@ -284,7 +298,7 @@ void HudRenderer::drawNavInstruction(QPainter &p, const QRect &surface_rect) {
   const int y = (is_cruise_available || nav_speed_limit > 0) ? 170 : 25;
   QRect pill(x, y, pill_w, pill_h);
 
-  p.setPen(Qt::NoPen);
+  p.setPen(QPen(QColor(255, 255, 255, 65), 2));
   p.setBrush(QColor(0, 0, 0, 166));
   p.drawRoundedRect(pill, 20, 20);
 

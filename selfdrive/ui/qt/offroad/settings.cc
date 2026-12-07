@@ -474,29 +474,41 @@ void SettingsWindow::unlockAdvanced() {
 }
 
 SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
+  const bool wide = theme::isWide(deviceScreenSize().width());
 
-  // setup two main layouts
+  // Navigation bar (left column on 1024x600, Nagasware horizontal top tab bar on >= 1280px wide)
   sidebar_widget = new QWidget;
-  QVBoxLayout *sidebar_layout = new QVBoxLayout(sidebar_widget);
+  QBoxLayout *sidebar_layout = wide
+      ? static_cast<QBoxLayout *>(new QHBoxLayout(sidebar_widget))
+      : static_cast<QBoxLayout *>(new QVBoxLayout(sidebar_widget));
   panel_widget = new QStackedWidget();
 
   // close button
   QPushButton *close_btn = new QPushButton(tr("×"));
-  close_btn->setStyleSheet(R"(
+  const int close_sz = wide ? 52 : 64;
+  close_btn->setStyleSheet(QString(R"(
     QPushButton {
-      font-size: 32px;
-      padding-bottom: 4px;
-      border-radius: 35px;
-      background-color: #292929;
+      font-size: 30px;
+      padding-bottom: 3px;
+      border: 1px solid #2a3639;
+      border-radius: %1px;
+      background-color: #1d2629;
+      color: #e6ebea;
       font-weight: 400;
     }
     QPushButton:pressed {
-      background-color: #3B3B3B;
+      background-color: #2a3639;
     }
-  )");
-  close_btn->setFixedSize(70, 70);
-  sidebar_layout->addSpacing(25);
-  sidebar_layout->addWidget(close_btn, 0, Qt::AlignCenter);
+  )").arg(close_sz / 2));
+  close_btn->setFixedSize(close_sz, close_sz);
+  if (!wide) {
+    sidebar_layout->addSpacing(12);
+    sidebar_layout->addWidget(close_btn, 0, Qt::AlignCenter);
+    sidebar_layout->addSpacing(12);
+  } else {
+    sidebar_layout->addWidget(close_btn, 0, Qt::AlignVCenter);
+    sidebar_layout->addSpacing(16);
+  }
   QObject::connect(close_btn, &QPushButton::clicked, this, &SettingsWindow::closeSettings);
 
   // setup panels
@@ -524,36 +536,78 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
     {tr("Advanced"), new ExoPilotPanel(this, ExoPilotPanel::ADVANCED)},
   };
 
+  const QString nav_style = wide ? QString(R"(
+    QPushButton {
+      color: #7c8b8d;
+      border: none;
+      border-bottom: 3px solid transparent;
+      border-top-left-radius: 8px;
+      border-top-right-radius: 8px;
+      border-bottom-left-radius: 2px;
+      border-bottom-right-radius: 2px;
+      background-color: transparent;
+      padding: 0 22px;
+      min-height: 52px;
+      font-size: 22px;
+      font-weight: 500;
+    }
+    QPushButton:checked {
+      color: #e6ebea;
+      background-color: #1d2629;
+      border-bottom: 3px solid #2f7566;
+    }
+    QPushButton:pressed {
+      background-color: #2a3639;
+      color: #e6ebea;
+    }
+  )") : QString(R"(
+    QPushButton {
+      color: #7c8b8d;
+      border: none;
+      border-left: 4px solid transparent;
+      border-top-left-radius: 2px;
+      border-bottom-left-radius: 2px;
+      border-top-right-radius: 10px;
+      border-bottom-right-radius: 10px;
+      background-color: transparent;
+      padding: 0 16px;
+      text-align: left;
+      font-size: 22px;
+      font-weight: 500;
+    }
+    QPushButton:checked {
+      color: #e6ebea;
+      background-color: #1d2629;
+      border-left: 4px solid #2f7566;
+    }
+    QPushButton:pressed {
+      background-color: #2a3639;
+      color: #e6ebea;
+    }
+  )");
+
   nav_btns = new QButtonGroup(this);
   for (auto &[name, panel] : panels) {
     QPushButton *btn = new QPushButton(name);
     btn->setCheckable(true);
     btn->setChecked(nav_btns->buttons().size() == 0);
-    btn->setStyleSheet(R"(
-      QPushButton {
-        color: grey;
-        border: none;
-        background: none;
-        font-size: 22px;
-        font-weight: 500;
-      }
-      QPushButton:checked {
-        color: white;
-      }
-      QPushButton:pressed {
-        color: #ADADAD;
-      }
-    )");
-    btn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    btn->setStyleSheet(nav_style);
+    if (wide) {
+      btn->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
+      sidebar_layout->addWidget(btn, 1, Qt::AlignVCenter);
+    } else {
+      btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+      sidebar_layout->addWidget(btn);
+    }
     nav_btns->addButton(btn);
-    sidebar_layout->addWidget(btn, 0, Qt::AlignRight);
     if (name == tr("Advanced")) {
       advanced_btn = btn;
       btn->setVisible(false);
     }
 
-    const int lr_margin = (name == tr("WiFi") || name == tr("Bluetooth")) ? 0 : 50;
-    panel->setContentsMargins(lr_margin, 25, lr_margin, 25);
+    const bool full_bleed = (name == tr("WiFi") || name == tr("Bluetooth"));
+    const int lr_margin = wide ? (full_bleed ? 80 : 180) : (full_bleed ? 0 : 44);
+    panel->setContentsMargins(lr_margin, 24, lr_margin, 24);
 
     ScrollView *panel_frame = new ScrollView(panel, this);
     panel_widget->addWidget(panel_frame);
@@ -563,26 +617,45 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
       panel_widget->setCurrentWidget(w);
     });
   }
-  sidebar_layout->setContentsMargins(25, 25, 50, 25);
 
-  // main settings layout, sidebar + main panel
-  QHBoxLayout *main_layout = new QHBoxLayout(this);
+  if (wide) {
+    sidebar_layout->setContentsMargins(12, 6, 12, 6);
+    sidebar_layout->setSpacing(10);
+    sidebar_widget->setFixedHeight(theme::TOP_NAV_H);
 
-  sidebar_widget->setFixedWidth(210);
-  main_layout->addWidget(sidebar_widget);
-  main_layout->addWidget(panel_widget);
+    QVBoxLayout *main_layout = new QVBoxLayout(this);
+    main_layout->setContentsMargins(16, 10, 16, 16);
+    main_layout->setSpacing(10);
+    main_layout->addWidget(sidebar_widget);
+    main_layout->addWidget(panel_widget, 1);
+  } else {
+    sidebar_layout->setContentsMargins(14, 16, 14, 16);
+    sidebar_layout->setSpacing(6);
+    sidebar_widget->setFixedWidth(theme::SETTINGS_NAV_W);
+
+    QHBoxLayout *main_layout = new QHBoxLayout(this);
+    main_layout->setContentsMargins(12, 12, 16, 12);
+    main_layout->setSpacing(12);
+    main_layout->addWidget(sidebar_widget);
+    main_layout->addWidget(panel_widget, 1);
+  }
 
   setStyleSheet(R"(
     * {
-      color: white;
+      color: #e6ebea;
       font-size: 24px;
     }
     SettingsWindow {
-      background-color: black;
+      background-color: #0d1113;
     }
-    QStackedWidget, ScrollView {
-      background-color: #292929;
-      border-radius: 18px;
+    QStackedWidget {
+      background-color: #131a1c;
+      border: 1px solid #2a3639;
+      border-radius: 16px;
+    }
+    ScrollView {
+      background-color: transparent;
+      border: none;
     }
   )");
 }
