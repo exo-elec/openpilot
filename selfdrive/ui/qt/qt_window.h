@@ -28,11 +28,22 @@ const QString ASSET_PATH = ":/";
 // and every widget below is laid out in absolute coordinates against it.
 //
 // Nothing may render the UI at another size or aspect ratio. On a dev PC
-// whose screen cannot physically fit 1024x600, setMainWindow() applies a
-// uniform scale -- the same layout, smaller -- rather than letting the
-// window take an arbitrary shape the layout was never designed for.
-constexpr int PANEL_WIDTH = 1024;
-constexpr int PANEL_HEIGHT = 600;
+// whose screen cannot physically fit the configured panel, setMainWindow()
+// applies a uniform scale -- the same layout, smaller -- rather than letting
+// the window take an arbitrary shape the layout was never designed for.
+//
+// Panel dimensions are injected from common/build_profile.py (DISPLAY_SIZE) by
+// selfdrive/ui/SConscript via UI_PANEL_WIDTH / UI_PANEL_HEIGHT (1024x600 on
+// EOP10/01M, 1600x600 on 02M), falling back to 1024x600 for direct builds.
+#ifndef UI_PANEL_WIDTH
+#define UI_PANEL_WIDTH 1024
+#endif
+#ifndef UI_PANEL_HEIGHT
+#define UI_PANEL_HEIGHT 600
+#endif
+
+constexpr int PANEL_WIDTH = UI_PANEL_WIDTH;
+constexpr int PANEL_HEIGHT = UI_PANEL_HEIGHT;
 
 inline QSize deviceScreenSize() {
   return {PANEL_WIDTH, PANEL_HEIGHT};

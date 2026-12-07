@@ -1,5 +1,5 @@
 # One source tree, with renderer-specific build actions selected by profile.
-from common.build_profile import UI_BACKEND
+from common.build_profile import DISPLAY_SIZE, UI_BACKEND
 
 if UI_BACKEND == "cpp":
   import json
@@ -17,6 +17,7 @@ if UI_BACKEND == "cpp":
 
   # FIXME: remove this once we're on 5.15 (24.04)
   qt_env['CXXFLAGS'] += ["-Wno-deprecated-declarations"]
+  qt_env.Append(CPPDEFINES=[('UI_PANEL_WIDTH', DISPLAY_SIZE[0]), ('UI_PANEL_HEIGHT', DISPLAY_SIZE[1])])
 
   qt_util = qt_env.Library("qt_util", ["#selfdrive/ui/qt/api.cc", "#selfdrive/ui/qt/util.cc"], LIBS=base_libs)
   widgets_src = ["qt/widgets/input.cc", "qt/prime_state.cc",
