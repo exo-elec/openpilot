@@ -32,7 +32,7 @@ AbstractControl::AbstractControl(const QString &title, const QString &desc, cons
   // value next to control button
   value = new ElidedLabel();
   value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-  value->setStyleSheet("color: #aaaaaa");
+  value->setStyleSheet("color: #b3c0c0;");
   value->setMaximumWidth(320);
   hlayout->addWidget(value);
 
@@ -41,7 +41,7 @@ AbstractControl::AbstractControl(const QString &title, const QString &desc, cons
   // description
   description = new QLabel(desc);
   description->setContentsMargins(40, 12, 40, 12);
-  description->setStyleSheet("font-size: 22px; color: grey");
+  description->setStyleSheet("font-size: 20px; color: #7c8b8d;");
   description->setWordWrap(true);
   description->setVisible(false);
   main_layout->addWidget(description);

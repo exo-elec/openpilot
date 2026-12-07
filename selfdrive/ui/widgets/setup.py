@@ -31,11 +31,11 @@ class SetupWidget(Widget):
 
     # Title
     font = gui_app.font(cast(FontWeight, FontWeight.BOLD))
-    rl.draw_text_ex(font, "EOP Setup", rl.Vector2(x, y), 75, 0, rl.WHITE)
+    rl.draw_text_ex(font, "ExoPilot Setup", rl.Vector2(x, y), 75, 0, rl.WHITE)
     y += 113  # 75 + 38 spacing
 
     # Description
-    desc = "EnhancedOpenPilot (EOP) is ready to use. No cloud account required."
+    desc = "ExoPilot is ready to use. No cloud account required."
     light_font = gui_app.font(cast(FontWeight, FontWeight.LIGHT))
     wrapped = wrap_text(light_font, desc, 50, int(w))
     for line in wrapped:

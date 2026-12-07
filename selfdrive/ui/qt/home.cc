@@ -9,6 +9,8 @@
 #include "common/params.h"
 #include "selfdrive/ui/qt/offroad/drive_mode.h"
 #include "selfdrive/ui/qt/offroad/safety_panel.h"
+#include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/qt/widgets/drive_stats.h"
 
@@ -89,69 +91,71 @@ void HomeWindow::mouseDoubleClickEvent(QMouseEvent* e) {
 // OffroadHome: the offroad home page
 
 OffroadHome::OffroadHome(QWidget* parent) : QFrame(parent) {
+  const bool wide = theme::isWide(deviceScreenSize().width());
   QVBoxLayout* main_layout = new QVBoxLayout(this);
-  main_layout->setContentsMargins(20, 20, 20, 20);
+  main_layout->setContentsMargins(wide ? 28 : 20, 20, wide ? 28 : 20, 20);
 
   // top header
   QHBoxLayout* header_layout = new QHBoxLayout();
   header_layout->setContentsMargins(0, 0, 0, 0);
-  header_layout->setSpacing(10);
+  header_layout->setSpacing(12);
 
   update_notif = new QPushButton(tr("UPDATE"));
   update_notif->setVisible(false);
-  update_notif->setStyleSheet("background-color: #364DEF;");
+  update_notif->setStyleSheet(theme::controlStyle(theme::Control::PRIMARY));
   QObject::connect(update_notif, &QPushButton::clicked, [=]() { center_layout->setCurrentIndex(1); });
   header_layout->addWidget(update_notif, 0, Qt::AlignHCenter | Qt::AlignLeft);
 
   alert_notif = new QPushButton();
   alert_notif->setVisible(false);
-  alert_notif->setStyleSheet("background-color: #E22C2C;");
+  alert_notif->setStyleSheet(theme::controlStyle(theme::Control::DANGER));
   QObject::connect(alert_notif, &QPushButton::clicked, [=] { center_layout->setCurrentIndex(2); });
   header_layout->addWidget(alert_notif, 0, Qt::AlignHCenter | Qt::AlignLeft);
 
   date = new ElidedLabel();
+  date->setStyleSheet("color: #e6ebea; font-size: 28px; font-weight: 500;");
   header_layout->addWidget(date, 0, Qt::AlignHCenter | Qt::AlignLeft);
 
   version = new ElidedLabel();
+  version->setStyleSheet("color: #b3c0c0; font-size: 24px; font-weight: 500;");
   header_layout->addWidget(version, 0, Qt::AlignHCenter | Qt::AlignRight);
 
   main_layout->addLayout(header_layout);
 
   // main content
-  main_layout->addSpacing(15);
+  main_layout->addSpacing(16);
   center_layout = new QStackedLayout();
 
   QWidget *home_widget = new QWidget(this);
   {
     QHBoxLayout *home_layout = new QHBoxLayout(home_widget);
     home_layout->setContentsMargins(0, 0, 0, 0);
-    home_layout->setSpacing(18);
+    home_layout->setSpacing(wide ? 24 : 18);
 
-    // left: DriveStats (trip/drive info) - FrogPilot style
+    // left: DriveStats (trip/drive info)
     QStackedWidget *left_widget = new QStackedWidget(this);
     left_widget->addWidget(new DriveStats(this));
-    left_widget->setStyleSheet("border-radius: 10px;");
+    left_widget->setStyleSheet("border-radius: 12px;");
     left_widget->setCurrentIndex(0);
 
-    home_layout->addWidget(left_widget, 1);
+    home_layout->addWidget(left_widget, wide ? 3 : 1);
 
     // right: DriveModeButton, SetupWidget
     QWidget* right_widget = new QWidget(this);
     QVBoxLayout* right_column = new QVBoxLayout(right_widget);
     right_column->setContentsMargins(0, 0, 0, 0);
-    right_widget->setFixedWidth(350);
-    right_column->setSpacing(18);
+    right_widget->setFixedWidth(wide ? 480 : 330);
+    right_column->setSpacing(16);
 
     DriveModeButton *drive_mode = new DriveModeButton(this);
     QObject::connect(drive_mode, &DriveModeButton::openSettings, this, &OffroadHome::openSettings);
-    right_column->addWidget(drive_mode, 1);
+    right_column->addWidget(drive_mode, 0);
 
-    // EOP: SetupWidget shows EOP info dialog on click
     SetupWidget *setup_widget = new SetupWidget(this);
     QObject::connect(setup_widget, &SetupWidget::openSettings, this, &OffroadHome::openSettings);
     right_column->addWidget(setup_widget, 1);
 
-    home_layout->addWidget(right_widget, 1);
+    home_layout->addWidget(right_widget, wide ? 2 : 1);
   }
   center_layout->addWidget(home_widget);
 
@@ -171,19 +175,13 @@ OffroadHome::OffroadHome(QWidget* parent) : QFrame(parent) {
 
   setStyleSheet(R"(
     * {
-      color: white;
+      color: #e6ebea;
     }
     OffroadHome {
-      background-color: black;
-    }
-    OffroadHome > QPushButton {
-      padding: 10px 20px;
-      border-radius: 5px;
-      font-size: 24px;
-      font-weight: 500;
+      background-color: #0d1113;
     }
     OffroadHome > QLabel {
-      font-size: 32px;
+      font-size: 28px;
     }
   )");
 }

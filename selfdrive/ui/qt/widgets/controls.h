@@ -286,7 +286,7 @@ class ListWidget : public QWidget {
 private:
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
-    p.setPen(Qt::gray);
+    p.setPen(theme::OUTLINE);
     auto is_section = [&](int i) {
       QWidget *w = inner_layout.itemAt(i)->widget();
       return w != nullptr && w->objectName() == "settingsSection";

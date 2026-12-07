@@ -21,9 +21,13 @@ constexpr int BORDER_SIZE = 30;        // status-coloured frame around the camer
 constexpr int HEADER_HEIGHT = 250;     // gradient the HUD text sits in
 constexpr int SIDEBAR_W = 260;
 constexpr int SETTINGS_NAV_W = 210;
+constexpr int TOP_NAV_H = 68;          // horizontal settings tab bar on wide panels (02M)
+constexpr int WIDE_MIN_W = 1280;       // threshold for wide Nagasware layout adaptations
 constexpr int ALERT_SMALL_H = 150;
 constexpr int ALERT_MID_H = 235;
 constexpr int TOUCH_MIN_H = 56;        // touch target on a panel used while driving
+
+inline bool isWide(int width) { return width >= WIDE_MIN_W; }
 
 // ---- status colours, indexed by UIStatus (ui.h) ----------------------------
 inline const QColor STATUS_DISENGAGED{0x17, 0x33, 0x49, 0xc8};
@@ -43,7 +47,6 @@ inline const QColor DANGER{0xc9, 0x22, 0x31};
 inline const QColor INACTIVE{0x54, 0x54, 0x54};
 inline const QColor WHITE{0xff, 0xff, 0xff};
 inline const QColor BLACK{0x00, 0x00, 0x00};
-inline const QColor SIDEBAR_BG{57, 57, 57};
 
 // Dark automotive chrome (assets/qss/dark_automotive.qss), for painted widgets
 // that must match the styled ones next to them.
@@ -56,6 +59,7 @@ inline const QColor TEXT_SECONDARY{0xb3, 0xc0, 0xc0};
 inline const QColor TEXT_MUTED{0x7c, 0x8b, 0x8d};
 inline const QColor TEXT_DISABLED{0x5c, 0x6b, 0x6d};
 inline const QColor PRIMARY{0x2f, 0x75, 0x66};
+inline const QColor SIDEBAR_BG = SURFACE;
 
 // Side/rear camera overlay border; replaced by the blind-spot colour when that
 // side is occupied.
@@ -80,9 +84,14 @@ constexpr int CONTROL_H = 52;
 constexpr int CONTROL_RADIUS = 10;
 constexpr int CONTROL_FONT_PX = 24;
 
-inline const QColor CONTROL_BG{0x39, 0x39, 0x39};          // on the #292929 panel
-inline const QColor CONTROL_BG_PRESSED{0x4a, 0x4a, 0x4a};
-inline const QColor CONTROL_TEXT{0xe4, 0xe4, 0xe4};
+inline const QColor CONTROL_BG = SURFACE_RAISED;
+inline const QColor CONTROL_BG_PRESSED = OUTLINE;
+inline const QColor CONTROL_TEXT = TEXT;
+inline const QColor TOGGLE_ON = PRIMARY;
+inline const QColor TOGGLE_ON_DISABLED{0x1f, 0x4d, 0x43};
+inline const QColor TOGGLE_OFF = OUTLINE;
+inline const QColor TOGGLE_KNOB = TEXT;
+inline const QColor TOGGLE_KNOB_DISABLED = TEXT_MUTED;
 
 enum class Control {
   PRIMARY,    // the one action a page is for (Connect, Install)

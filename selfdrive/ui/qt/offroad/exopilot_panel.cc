@@ -34,12 +34,17 @@ QWidget *settingsSection(const QString &title) {
     auto *l = new QFrame();
     l->setFrameShape(QFrame::HLine);
     l->setFixedHeight(1);
-    l->setStyleSheet("background-color: #3a3a3a;");
+    l->setStyleSheet("background-color: #2a3639;");
     return l;
   };
 
   auto *lbl = new QLabel(title.toUpper());
-  lbl->setStyleSheet("font-size: 16px; font-weight: bold; color: #E4E4E4; letter-spacing: 3px;");
+  QFont lf = lbl->font();
+  lf.setPixelSize(15);
+  lf.setWeight(QFont::DemiBold);
+  lf.setLetterSpacing(QFont::AbsoluteSpacing, 2.5);
+  lbl->setFont(lf);
+  lbl->setStyleSheet("color: #7c8b8d;");
   lbl->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
 
   layout->addWidget(makeLine(), 1);

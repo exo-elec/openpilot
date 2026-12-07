@@ -2,6 +2,8 @@
 
 #include <QPainter>
 
+#include "selfdrive/ui/qt/theme.h"
+
 Toggle::Toggle(QWidget *parent) : QAbstractButton(parent),
 _height(55),
 _height_rect(40),
@@ -12,8 +14,8 @@ _anim(new QPropertyAnimation(this, "offset_circle", this))
   _x_circle = _radius;
   _y_circle = _radius;
   _y_rect = (_height - _height_rect)/2;
-  circleColor = QColor(0xffffff); // placeholder
-  green = QColor(0xffffff); // placeholder
+  circleColor = theme::TOGGLE_KNOB;
+  green = theme::TOGGLE_ON;
   setEnabled(true);
 }
 
@@ -23,12 +25,12 @@ void Toggle::paintEvent(QPaintEvent *e) {
   p.setPen(Qt::NoPen);
   p.setRenderHint(QPainter::Antialiasing, true);
 
-  // Draw toggle background left
+  // Draw toggle background left (active accent)
   p.setBrush(green);
   p.drawRoundedRect(QRect(0, _y_rect, _x_circle + _radius, _height_rect), _height_rect/2, _height_rect/2);
 
-  // Draw toggle background right
-  p.setBrush(QColor(0x393939));
+  // Draw toggle background right (inactive track)
+  p.setBrush(theme::TOGGLE_OFF);
   p.drawRoundedRect(QRect(_x_circle - _radius, _y_rect, width() - (_x_circle - _radius), _height_rect), _height_rect/2, _height_rect/2);
 
   // Draw toggle circle
@@ -74,10 +76,10 @@ bool Toggle::getEnabled() {
 void Toggle::setEnabled(bool value) {
   enabled = value;
   if (value) {
-    circleColor.setRgb(0xfafafa);
-    green.setRgb(0x33ab4c);
+    circleColor = theme::TOGGLE_KNOB;
+    green = theme::TOGGLE_ON;
   } else {
-    circleColor.setRgb(0x888888);
-    green.setRgb(0x227722);
+    circleColor = theme::TOGGLE_KNOB_DISABLED;
+    green = theme::TOGGLE_ON_DISABLED;
   }
 }

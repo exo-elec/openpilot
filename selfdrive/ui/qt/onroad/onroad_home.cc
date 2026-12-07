@@ -7,6 +7,7 @@
 
 #include "common/params.h"
 
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 
 OnroadWindow::OnroadWindow(QWidget *parent) : QWidget(parent) {
@@ -104,16 +105,16 @@ void OnroadWindow::createOverlays() {
 
   // Left side camera overlay (BGR from uvcd)
   left_overlay_ = new OverlayCameraWidget("uvcd", VISION_STREAM_SIDE_LEFT, this);
-  left_overlay_->setBorderColor(QColor(0, 200, 255, 220));
-  left_overlay_->setBorderWidth(3);
+  left_overlay_->setBorderColor(theme::OVERLAY_BORDER);
+  left_overlay_->setBorderWidth(theme::OVERLAY_BORDER_PX);
   left_overlay_->setCornerRadius(12);
   left_overlay_->hide();
   left_overlay_->setAttribute(Qt::WA_TransparentForMouseEvents);
 
   // Right side camera overlay (BGR from uvcd)
   right_overlay_ = new OverlayCameraWidget("uvcd", VISION_STREAM_SIDE_RIGHT, this);
-  right_overlay_->setBorderColor(QColor(0, 200, 255, 220));
-  right_overlay_->setBorderWidth(3);
+  right_overlay_->setBorderColor(theme::OVERLAY_BORDER);
+  right_overlay_->setBorderWidth(theme::OVERLAY_BORDER_PX);
   right_overlay_->setCornerRadius(12);
   right_overlay_->hide();
   right_overlay_->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -129,15 +130,30 @@ void OnroadWindow::updateOverlayGeometry() {
   const int h = height();
   if (w <= 0 || h <= 0) return;
 
-  // Side overlays: 28% width, 62% height, upper portion (avoid rear strip)
-  const int side_w = static_cast<int>(w * 0.28);
-  const int side_h = static_cast<int>(h * 0.62);
-  left_overlay_->setGeometry(0, 0, side_w, side_h);
-  right_overlay_->setGeometry(w - side_w, 0, side_w, side_h);
+  if (theme::isWide(w)) {
+    // Wide 1600x600 proportions: side wings flank the central road corridor,
+    // staying below top HUD badges (y >= 172) and inset clear of BSD edge bars.
+    const int side_w = static_cast<int>(w * 0.24);
+    const int side_h = static_cast<int>(h * 0.62);
+    const int side_y = 172;
+    const int side_inset = 64;
+    left_overlay_->setGeometry(side_inset, side_y, side_w, side_h);
+    right_overlay_->setGeometry(w - side_w - side_inset, side_y, side_w, side_h);
 
-  // Rear overlay: full width, 35% height, bottom strip
-  const int rear_h = static_cast<int>(h * 0.35);
-  rear_overlay_->setGeometry(0, h - rear_h, w, rear_h);
+    const int rear_w = static_cast<int>(w * 0.56);
+    const int rear_h = static_cast<int>(h * 0.38);
+    rear_overlay_->setGeometry((w - rear_w) / 2, h - rear_h - 12, rear_w, rear_h);
+  } else {
+    // 1024x600 side overlays: 28% width, 62% height, upper portion (avoid rear strip)
+    const int side_w = static_cast<int>(w * 0.28);
+    const int side_h = static_cast<int>(h * 0.62);
+    left_overlay_->setGeometry(0, 0, side_w, side_h);
+    right_overlay_->setGeometry(w - side_w, 0, side_w, side_h);
+
+    // Rear overlay: full width, 35% height, bottom strip
+    const int rear_h = static_cast<int>(h * 0.35);
+    rear_overlay_->setGeometry(0, h - rear_h, w, rear_h);
+  }
 }
 
 void OnroadWindow::updateOverlayVisibility(const UIState &s) {
