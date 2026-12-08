@@ -11,8 +11,8 @@
    Task list and footprint audit: [`CODE_BOUNDARY_TASKS.md`](CODE_BOUNDARY_TASKS.md).
 8. [`STEERING_ACTIVITY_MONITORING.md`](STEERING_ACTIVITY_MONITORING.md) — shared decay policies and the existing controlsd warning/deceleration contract.
 
-8. [`NAVPILOT_BIGMODEL.md`](NAVPILOT_BIGMODEL.md) — big model hosted on the phone over USB, NavPilot-owned link (NPBM protocol, no external dependency); plan, decisions, status. [`JETLINK_BIGMODEL.md`](JETLINK_BIGMODEL.md) is the superseded Jetlink-port record.
-9. [`PLP_V5_SPEC.md`](PLP_V5_SPEC.md) — PLP v5, the Pilot Link Protocol (replaces NCP): framing, session, USB-C and BLE transports, registry, security, migration. `exopilot/system/plp/` is the code; USB is the baseline here (comma 3 has no BLE).
+8. [`NAVPILOT_BIGMODEL.md`](NAVPILOT_BIGMODEL.md) — **retired 2026-12-08**, BLE-only going forward: historical record of the phone-hosted BigModel link (NPBM protocol). [`JETLINK_BIGMODEL.md`](JETLINK_BIGMODEL.md#retired) is the earlier superseded Jetlink-port record, now also retired.
+9. [`PLP_V5_SPEC.md`](PLP_V5_SPEC.md) — PLP v5, the Pilot Link Protocol (replaces NCP): framing, session, registry, security, migration. `exopilot/system/plp/` is the code. **BLE GATT is the only transport on EOP10/01M/02M as of 2026-12-08** (USB-cable PLP retired along with the BigModel link above); see the doc's own [Retired](PLP_V5_SPEC.md#retired) section.
 
 Runtime code follows the same order:
 

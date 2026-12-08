@@ -1,3 +1,5 @@
+> **Retired 2026-12-08.** The phone-as-compute BigModel feature this parity doc tracks was fully removed from the live code (see [`NAVPILOT_BIGMODEL.md`](NAVPILOT_BIGMODEL.md) and [`JETLINK_BIGMODEL.md`](JETLINK_BIGMODEL.md#retired)). Kept as a historical record of the upstream-parity comparison.
+
 # Big-model parity with upstream: the phone as the compute
 
 Compared 2026-10-11 against upstream `commaai/openpilot` master `6f4c0faf1` (2026-10-10). The goal is the same behaviour as

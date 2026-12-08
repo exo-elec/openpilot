@@ -1,3 +1,7 @@
+## Retired
+
+> **Retired 2026-12-08** on top of the 2026-10-12 supersession below: the whole phone-hosted BigModel/NPBM feature (both the NavPilot-owned link this doc was superseded by, and the Jetlink port recorded here) was un-wired from the live code and the `exopilot/selfdrive/modeld/bigmodel/` module deleted. ExoPilot is BLE-only going forward.
+
 > **Superseded 2026-10-12** by [`NAVPILOT_BIGMODEL.md`](NAVPILOT_BIGMODEL.md): the link is now NavPilot's own and Jetlink is no longer a
 > dependency (no `jetlink_repo`, no `jetlinkd`, no `jetlink_adapter.py`). What follows is the record of the Jetlink port; the cereal,
 > `selfdrived`, settling, alert and upstream-parity decisions in it still stand.
