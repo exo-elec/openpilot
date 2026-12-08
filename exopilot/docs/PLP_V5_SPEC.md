@@ -1,3 +1,7 @@
+## Retired
+
+> **Retired 2026-12-08: USB-cable PLP transport removed.** `exopilot/system/plp/plpd.py` and `cable.py` (the USB-C-cable server this spec describes under "USB-C cable") are deleted along with the phone-hosted BigModel link they depended on. **PLP v5 on EOP10/01M/02M is BLE GATT only now** (`plp_gatt`, service UUID `0ac2bfc2-457f-4979-b921-4ff0946bd329`, unaffected by this retirement). NGP10 (comma 3/3X) still has no BLE hardware, so this retirement affects EOP10/01M/02M only — whether NGP10's own USB-only PLP/BigModel path is still current needs a separate check against `dev/NGP10` before relying on it. The USB-C/TCP sections below describe the removed design and are kept as historical record.
+
 # PLP v5, the Pilot Link Protocol: design and specification (draft 1)
 
 Status: draft for owner review. The framing, registry, session, hello, USB cable server and locate handlers are implemented and tested on the comma side (`exopilot/system/plp/`, 42 tests) and the registry is shared with the phone (`packages/plp/registry/plp_registry.json`). The Dart framing, the BLE transport, the Android bulk transport and every on-device or on-phone run are **not** done. Items marked **[verify]** come from secondary sources or are my inference and must be checked on hardware or against the primary document before they become requirements.

@@ -1,3 +1,5 @@
+> **Retired 2026-12-08.** The phone-hosted BigModel/NPBM link described below was fully un-wired from `modeld.py`, `selfdrived.py`, `bluetoothd.py`, `hardwared.py` and `process_config.py`, and the `exopilot/selfdrive/modeld/bigmodel/` module was deleted. ExoPilot is BLE-only going forward (see [`JETLINK_BIGMODEL.md`](JETLINK_BIGMODEL.md#retired) and [`PLP_V5_SPEC.md`](PLP_V5_SPEC.md#retired) for the related USB-cable-transport retirement). What follows is kept as the historical record of the feature and its design decisions.
+
 # Big model on the phone: NavPilot-owned link (port plan and status)
 
 > The phone's other traffic (GNSS fix, map horizon, later navigation, vehicle data) rides **PLP v5**, a separate protocol and port on the same cable: `PLP_V5_SPEC.md`. NPBM stays the big-model protocol and is not part of PLP; on Android PLP gets its own bulk interface so the model path is untouched.
