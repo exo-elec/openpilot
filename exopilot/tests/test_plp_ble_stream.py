@@ -114,3 +114,52 @@ def test_a_session_runs_over_the_ble_stream_with_small_mtu():
   for s in (d2p, p2d):
     s.stop()
   assert sink.horizons_taken == 1
+
+
+def _frame(channel, tag, size=100):
+  return F.Frame(R.KIND_NOTIFY, 8, 2, bytes([tag]) * size, channel).encode()
+
+
+def _drain(s, now):
+  out = []
+  while True:
+    frame, wait = s._pick(now)
+    if frame is None:
+      return out, wait
+    out.append(frame)
+
+
+def test_a_vehicle_frame_overtakes_waiting_bulk():
+  s = B.BleStream(lambda c: True)
+  bulk = [_frame(F.CH_BULK, i) for i in (1, 2)]
+  car = _frame(F.CH_REALTIME, 9)
+  for fr in bulk:
+    s.send(fr)
+  s.send(car)
+  assert s._pick(0.0)[0] == car
+  assert s._pick(0.0)[0] == bulk[0]
+
+
+def test_bulk_is_rate_limited_but_other_channels_are_not():
+  size = len(_frame(F.CH_BULK, 1))
+  s = B.BleStream(lambda c: True, bulk_bytes_per_s=size * 10)    # ten bulk frames a second
+  for i in range(3):
+    s.send(_frame(F.CH_BULK, i))
+  out, wait = _drain(s, 5.0)
+  assert len(out) == 1 and wait == pytest.approx(0.1)
+  assert s.queued_bytes(F.CH_BULK) == 2 * size
+  s.send(_frame(F.CH_REALTIME, 9))
+  assert len(_drain(s, 5.0)[0]) == 1                            # the vehicle frame does not wait
+  assert len(_drain(s, 5.11)[0]) == 1
+
+
+def test_stop_flushes_paced_bulk():
+  got = []
+  s = B.BleStream(lambda c: got.append(c) or True, bulk_bytes_per_s=1)
+  s.set_mtu(185)
+  frames = [_frame(F.CH_BULK, i) for i in (1, 2, 3)]
+  for fr in frames:
+    s.send(fr)
+  s.start()
+  s.stop()
+  assert b''.join(got) == b''.join(frames)
