@@ -26,7 +26,6 @@ from openpilot.selfdrive.selfdrived.events import EmptyAlert
 
 from openpilot.system.hardware import HARDWARE
 from exopilot.system.manager.compute_fault_policy import critical_inference_fault
-from exopilot.selfdrive.modeld.bigmodel.gate import BigModelGate
 from exopilot.selfdrive.controls.lib.green_light import GreenLightNotice
 from exopilot.selfdrive.controls.lib.lead_departure import LeadDepartureNotice
 from openpilot.system.version import get_build_metadata
@@ -158,7 +157,6 @@ class SelfdriveD:
     # EOP: Green light / lead departing alert state
     self._green_light = GreenLightNotice()
     self._lead_departure = LeadDepartureNotice()
-    self._big_model_gate = BigModelGate()
 
     # EOP: Health Monitor — graduated system degradation on thermal/CPU/memory stress
     self._health_monitor_enabled = self.params.get_bool("HealthMonitorEnabled")
@@ -517,8 +515,7 @@ class SelfdriveD:
     # generic catch-all. ideally, a more specific event should be added above instead
     has_disable_events = self.events.contains(ET.NO_ENTRY) and (self.events.contains(ET.SOFT_DISABLE) or self.events.contains(ET.IMMEDIATE_DISABLE))
     no_system_errors = (not has_disable_events) or (len(self.events) == num_events)
-    settling = self._big_model_gate.settling()  # upstream's big_model_settling: hold these checks back around a big-model load
-    if not self.sm.all_checks() and no_system_errors and not settling:
+    if not self.sm.all_checks() and no_system_errors:
       if not self.sm.all_alive():
         self.events.add(EventName.commIssue)
       elif not self.sm.all_freq_ok():
@@ -590,9 +587,6 @@ class SelfdriveD:
         self._tts_green_light_active = True
     else:
       self._tts_green_light_active = False
-
-    for name in self._big_model_gate.events(self.params.get, self.enabled, self.sm.seen['modelV2'] and not self.sm.alive['modelV2']):
-      self.events.add(getattr(EventName, name))
 
     # EOP: Lead departing alert — lead moves away while we're stopped (policy: exopilot/selfdrive/controls/lib/lead_departure.py)
     radar_state = self.sm['radarState']

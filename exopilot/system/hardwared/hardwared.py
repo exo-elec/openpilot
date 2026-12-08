@@ -29,8 +29,6 @@ from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.core_config import set_daemon_affinity
 from openpilot.common.params import Params
-from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
-from exopilot.selfdrive.modeld.bigmodel.link import PhoneLinkMonitor
 
 
 class RailStatus(IntEnum):
@@ -118,7 +116,6 @@ class HardwareD:
 
         self.pm = messaging.PubMaster(['powerState'])
         self.params = Params()
-        self.phone_link = PhoneLinkMonitor()  # the phone-hosted big model's counterpart of upstream's big-model status alerts
 
         # Power rails, discovered from sysfs (see class docstring)
         self.rail_dirs = discover_regulators()
@@ -271,8 +268,6 @@ class HardwareD:
             entry.enabled = rail.enabled
 
         self.pm.send('powerState', msg)
-
-        self.phone_link.update(self.params, self.params.get_bool("IsOffroad"), set_offroad_alert)
 
     def run(self):
         """Main daemon loop."""

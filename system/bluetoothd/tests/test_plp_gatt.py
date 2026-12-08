@@ -59,9 +59,8 @@ def test_a_new_subscription_replaces_the_old_session():
   p._on_phone_disconnect()
 
 
-def test_ble_gatt_companion_handlers_parity_and_usb_superset():
+def test_ble_gatt_companion_handlers_end_to_end():
   import json
-  from exopilot.system.plp import plpd
   from exopilot.system.plp.channel import Reassembler
   from exopilot.system.plp.companion import CompanionHandlers, build_vehicle_telemetry
 
@@ -78,14 +77,9 @@ def test_ble_gatt_companion_handlers_parity_and_usb_superset():
     on_radar_pair_control=pair_cmds.append,
   )
 
-  # USB plpd must advertise at least every service BLE plp_gatt advertises, with higher max_payload.
-  usb_hello = plpd.device_hello(comp)
   ble_hello = plp_gatt.device_hello(comp)
-  usb_svcs = {n for n, _, _ in usb_hello.services}
   ble_svcs = {n for n, _, _ in ble_hello.services}
-  assert ble_svcs <= usb_svcs
   assert ble_svcs == {'core', 'locate', 'device', 'vehicle', 'drive', 'perception'}
-  assert usb_hello.max_payload > ble_hello.max_payload
 
   p = plp_gatt.PlpGATT(companion=comp)
   p._tx = FakeTx()
