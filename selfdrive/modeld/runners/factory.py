@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Factory for creating the active modeld driving runner.
 
-The split RKNN/ONNX runner is the on-board driving model. The big model does not come from here: it runs on a
-phone over USB (exopilot/selfdrive/modeld/bigmodel) and is attached by modeld on top of this runner.
+The split RKNN/ONNX runner is the on-board driving model.
 """
 
 from __future__ import annotations

@@ -10,7 +10,6 @@ import subprocess
 SCOPES = ('exopilot/selfdrive/', 'exopilot/system/', 'exopilot/common/')
 EXEMPT = {
   'exopilot/common/param_migration.py',            # each branch adds the keys it renamed
-  'exopilot/selfdrive/modeld/bigmodel/platform.py',  # "the one file a branch rewrites" (port role, camera geometry)
 }
 
 

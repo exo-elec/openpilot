@@ -6,7 +6,6 @@ import math
 
 import pytest
 
-from exopilot.system.plp import plpd
 from exopilot.system.plp import registry as R
 from exopilot.system.plp.channel import Message
 from exopilot.system.plp.companion import (
@@ -19,7 +18,6 @@ from exopilot.system.plp.companion import (
 )
 from exopilot.system.plp.frame import CH_INTERACTIVE, ENC_JSON
 from exopilot.system.plp.hello import Hello
-from exopilot.system.plp.locate import LocateSink
 from exopilot.system.plp.session import PlpSession
 
 
@@ -52,16 +50,6 @@ def test_advertised_services_only_lists_enabled_handlers():
 
   full_set = CompanionHandlers(hardware='rk3588', enable_vehicle=True, enable_drive=True, enable_perception=True)
   assert full_set.advertised_services() == (('device', 1, 1), ('vehicle', 1, 1), ('drive', 1, 1), ('perception', 1, 1))
-
-
-def test_plpd_build_backwards_compatible_and_advertises_companion_services():
-  sink = LocateSink()
-  srv_default = plpd.build(sink, bind_addr='127.0.0.1', port=0, allowed_prefix='127.')
-  assert {n for n, _, _ in srv_default.hello.services} == {'core', 'locate'}
-
-  companion = CompanionHandlers(hardware='rk3588', enable_vehicle=True, enable_drive=True, enable_perception=True)
-  srv_full = plpd.build(sink, companion=companion, bind_addr='127.0.0.1', port=0, allowed_prefix='127.')
-  assert {n for n, _, _ in srv_full.hello.services} == {'core', 'locate', 'device', 'vehicle', 'drive', 'perception'}
 
 
 def test_device_capabilities_request_returns_device_info_with_matching_request_id():

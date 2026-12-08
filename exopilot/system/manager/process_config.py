@@ -9,7 +9,6 @@ from openpilot.system.hardware import HARDWARE, TICI
 from openpilot.system.hardware.hw import Paths
 from openpilot.common.params import Params
 from openpilot.system.manager.process import PythonProcess, NativeProcess
-from exopilot.selfdrive.modeld.bigmodel import platform as bigmodel_platform
 
 
 # EOP-CLEANUP: TTL-cached param wrapper for process conditions.
@@ -52,30 +51,6 @@ def mapd_enabled(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def always_run(started: bool, params: Params, CP: car.CarParams) -> bool:
   return True
-
-_bigmodel_link_cache = (float("-inf"), False)
-
-
-def bigmodel_link(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # the gadget owner holds the USB-C port for the phone while a gadget mode (1 or 2) is on, onroad and offroad alike. Tethering
-  # (3) needs no owner: the board stays the USB host. The mode is an INT (not a bool the helper above caches), so it gets the
-  # same TTL here: one read per period, not per poll.
-  global _bigmodel_link_cache
-  now = time.monotonic()
-  if now - _bigmodel_link_cache[0] >= _PARAM_TTL_S:
-    _bigmodel_link_cache = (now, int(params.get(bigmodel_platform.LINK, return_default=True) or 0) in (1, 2))
-  return _bigmodel_link_cache[1]
-
-_plp_link_cache = (float("-inf"), False)
-
-
-def plp_link(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # PLP over the iPhone cable (BigModelLink = 2): bigmodeld makes the network, plpd serves it. Same TTL as above.
-  global _plp_link_cache
-  now = time.monotonic()
-  if now - _plp_link_cache[0] >= _PARAM_TTL_S:
-    _plp_link_cache = (now, int(params.get(bigmodel_platform.LINK, return_default=True) or 0) == 2)
-  return _plp_link_cache[1]
 
 def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started
@@ -151,8 +126,6 @@ procs = [
   PythonProcess("spkd", "system.spkd.spkd", always_run),     # Speaker (I2S)
   PythonProcess("rtcd", "system.rtcd.rtcd", always_run),     # RTC time sync
   PythonProcess("socketd", "system.socketd.socketd", always_run),
-  PythonProcess("bigmodeld", "exopilot.selfdrive.modeld.bigmodel.gadget", bigmodel_link),  # phone-hosted big model: USB gadget owner (modes 1 and 2)
-  PythonProcess("plpd", "exopilot.system.plp.plpd", plp_link),  # PLP v5 over the iPhone cable (mode 2); the BLE transport joins bluetoothd
   PythonProcess("pigeond", "system.ubloxd.pigeond", always_run),
   NativeProcess("ubloxd", "system/ubloxd", ["./ubloxd"], always_run),  # pigeond's ubloxRaw -> gpsLocationExternal (u-blox NEO-M8U / ZED-F9P)
   PythonProcess("inferenced", "system.inferenced.inferenced", always_run),  # Centralized compute HAL

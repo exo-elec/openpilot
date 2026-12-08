@@ -41,7 +41,6 @@ from openpilot.selfdrive.modeld.runners import create_driving_runner, DrivingRun
 
 # Centralized inference HAL - ONLY way to access NPU
 from openpilot.system.inferenced import InferenceClient
-from exopilot.selfdrive.modeld.bigmodel.hook import BigModelHook
 
 
 PROCESS_NAME = "selfdrive.modeld.modeld"
@@ -402,9 +401,6 @@ def main(demo=False) -> int:
     # Create InferenceD client - ONLY way to access NPU
     client = InferenceClient("modeld")
 
-    bigmodel = BigModelHook(Params(), get_action_from_model)  # phone-over-USB big model (BigModelLink, default off)
-    bigmodel.prepare()  # reads the model metadata and opens the phone listener before the process goes realtime
-
     # Setup process
     set_daemon_affinity("modeld")
     config_realtime_process(DT_MDL, 54)
@@ -461,7 +457,6 @@ def main(demo=False) -> int:
         time.sleep(0.1)
 
     cloudlog.warning(f"Vision stream ready, main_wide_camera={main_wide_camera}")
-    model = bigmodel.attach(model, vipc_client_main)
 
     # Setup messaging
     pm = messaging.PubMaster(["modelV2", "drivingModelData", "cameraOdometry"])
@@ -584,14 +579,11 @@ def main(demo=False) -> int:
                 'traffic_convention': traffic_convention,
             }
 
-            # The phone-backed model hands itself back to the small model (bigmodel.attach); anything raised here is real
             mt1 = time.perf_counter()
             model.frame_drop_ratio, model.delays = frame_drop_ratio, (sm["liveDelay"].lateralDelay, CP.longitudinalActuatorDelay)
             model_output = model.run(bufs, transforms, inputs, prepare_only)
             mt2 = time.perf_counter()
             model_execution_time = mt2 - mt1
-            if getattr(model, 'handed_over', lambda: False)():
-                run_count = 0  # a swap or hand-back stalls a frame: not lag
 
             # Publish results
             if model_output is not None:
