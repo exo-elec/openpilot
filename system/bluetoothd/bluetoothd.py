@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Bluetooth daemon for OpenPilot.
 
-Manages both Classic SPP (RFCOMM, for legacy OBD scanners) and BLE GATT
-(Nordic UART Service, for NavPilot on iOS + Android) simultaneously.
+Manages Classic SPP (RFCOMM, ELM327 passthrough for third-party OBD scanner
+apps) and PLP v5 over BLE GATT (NavPilot, now the device's only companion
+app) simultaneously. The legacy NCP v4.1 Nordic UART BLE service has been
+retired now that NavPilot is PLP-only.
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ except ImportError:
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.system.bluetoothd import spp, pairing_agent, ble_gatt, ncp_session, ble_central, plp_gatt
+from openpilot.system.bluetoothd import spp, pairing_agent, ncp_session, ble_central, plp_gatt
 from openpilot.system.hardware import HARDWARE
 from exopilot.system.plp.companion import (
     CompanionHandlers,
@@ -81,7 +83,7 @@ class BluetoothD:
         self.ble_central = ble_central.BLECentral(params=self.params)
 
         # PLP v5 over BLE on its own GATT service, sharing portable companion handlers with USB plpd.
-        # NCP v4.1 stays active alongside for older apps.
+        # NCP v4.1's Nordic UART BLE service has been retired — NavPilot is PLP-only.
         #
         # on_vehicle_data references self._session, created below this block — fine,
         # since the lambda body only runs once a PLP vehicle.data notify actually
@@ -102,8 +104,7 @@ class BluetoothD:
         # ONE shared NCP session — ensures a single PubMaster per service in this process
         self._session = ncp_session.NCPSession(params=self.params, ble_central=self.ble_central, plp_sink=self.plp_gatt)
 
-        self.sppd  = spp.SPPD(params=self.params,      session=self._session)
-        self.gattd = ble_gatt.GATTD(params=self.params, session=self._session)
+        self.sppd  = spp.SPPD(params=self.params, session=self._session)
         self._pairing_agent = None
 
     def _device_name(self) -> str:
@@ -145,20 +146,17 @@ class BluetoothD:
         self._session.start()
         cloudlog.info('bluetoothd: NCP session started')
 
-        # Start Classic SPP (RFCOMM) — legacy OBD scanners + NavPilot fallback
+        # Start Classic SPP (RFCOMM) — ELM327 passthrough for third-party OBD scanner apps
         self.sppd.run()
         cloudlog.info('bluetoothd: SPP started')
 
-        # Start BLE GATT (Nordic UART) — NavPilot on iOS + Android
+        # Start PLP v5 over BLE — NavPilot's only companion link
         if self.bus:
-            if self.gattd.setup(self.bus):
-                self.gattd.start()
-                cloudlog.info('bluetoothd: BLE GATT started')
-            else:
-                cloudlog.warning('bluetoothd: BLE GATT not available')
             if self.plp_gatt.setup(self.bus):
                 self.plp_gatt.start()
                 cloudlog.info('bluetoothd: PLP over BLE started')
+            else:
+                cloudlog.warning('bluetoothd: PLP over BLE not available')
 
         # Start BLE central for ESP32 corner radars — only when its param is on.
         # When enabled, ble_central is the SOLE radarCornerTracks publisher (msgq allows
@@ -184,7 +182,6 @@ class BluetoothD:
         cloudlog.info('bluetoothd: stopping')
         self._session.stop()
         self.plp_gatt.stop()
-        self.gattd.stop()
         self.ble_central.stop()
         pairing_agent.unregister_agent(self._pairing_agent)
         self.sppd.stop()

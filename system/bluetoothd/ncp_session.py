@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""NCP session — shared NCP v4.1 protocol logic for all transports.
+"""NCP session — shared NCP v4.1 protocol logic (now dormant for the
+companion link) plus the pm/sm cereal hub this process shares.
 
-ONE NCPSession lives per bluetoothd process, shared by SPPD and GATTD.
-This ensures a single PubMaster per service (msgq rejects multiple publishers
-for the same service in one process).
+NavPilot is PLP-only now (BLE GATT's legacy NCP service is retired; see
+plp_gatt.py), so handle_frame()'s command dispatch is unreachable in
+production. Kept rather than deleted: existing tests (test_radar_pair.py,
+test_protocol.py, test_blindspot.py) call it directly, and
+publish_vehicle_data()/the radar-pair-status and blind-spot builders below
+are still live, shared with the PLP path. SPPD still shares this class for
+its pm/sm (one PubMaster/SubMaster per process) — not as an NCP transport.
 
 Transport layer calls add_transport/remove_transport; telemetry is broadcast
-to all active transports. Command responses go back via the per-call reply_fn
-already handled by each transport's receive path.
+to all active transports, but nothing registers one anymore, so that path
+is a no-op kept for the same reason as handle_frame.
 """
 from __future__ import annotations
 

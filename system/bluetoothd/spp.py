@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """SPP (Serial Port Profile) daemon — Classic Bluetooth RFCOMM transport.
 
-Handles BOTH protocols simultaneously on the same socket:
-- NCP v4.1 framed JSON: delegates to NCPSession for all protocol logic
-- ELM327 raw ASCII: direct bridge to obd2d for legacy OBD scanner apps
+ELM327 raw ASCII bridge to obd2d, for third-party OBD scanner apps (never
+NavPilot — NavPilot is PLP-only over BLE now, never over classic Bluetooth).
+Used to also mux in NCP v4.1 framed JSON for NavPilot itself; that branch
+was retired along with the rest of NCP.
 """
 from __future__ import annotations
 
 import socket
-import struct
 import time
 import threading
 import logging
@@ -26,7 +26,7 @@ except ImportError:
     messaging = None
     Params = None
 
-from openpilot.system.bluetoothd import protocol, device, ncp_session
+from openpilot.system.bluetoothd import device, ncp_session
 
 logger = logging.getLogger('bluetoothd.spp')
 
@@ -34,48 +34,18 @@ RFCOMM_CHANNEL = 1
 
 
 class Client:
-    """SPP client connection — dual NCP + ELM327 mux on one socket."""
+    """SPP client connection — ELM327 ASCII bridge on one socket."""
 
-    def __init__(self, sock: socket.socket, addr: str, on_frame: Callable,
+    def __init__(self, sock: socket.socket, addr: str,
                  on_close: Callable, on_raw: Callable | None = None,
                  send_lock: threading.Lock | None = None):
         self.sock = sock
         self.addr = addr
-        self.on_frame = on_frame
         self.on_close = on_close
         self.on_raw = on_raw
         self.running = False
         self._buffer = b''
-        # Shared with NCPSession's _send_locked so both response and telemetry
-        # writes go through the same lock — prevents interleaved sendall on the socket.
         self._send_lock = send_lock or threading.Lock()
-
-    def _looks_like_ncp_frame(self, data: bytes, offset: int = 0) -> bool:
-        if len(data) - offset < 4:
-            return False
-        length = struct.unpack('>H', data[offset:offset + 2])[0]
-        if not (4 <= length <= 65535):
-            return False
-        msg_type = struct.unpack('>H', data[offset + 2:offset + 4])[0]
-        return 0x00 <= msg_type <= 0x6F
-
-    def _looks_like_elm327_line(self, data: bytes, offset: int = 0) -> bool:
-        if len(data) - offset < 1:
-            return False
-        first = chr(data[offset]).upper() if data[offset] < 128 else ''
-        return first in ('A', 'S') or first in '0123456789'
-
-    def _try_ncp_frame(self) -> bool:
-        frame, consumed = protocol.Frame.decode(self._buffer)
-        if consumed:
-            self._buffer = self._buffer[consumed:]
-        if frame is not None:
-            response = self.on_frame(frame)
-            if response:
-                with self._send_lock:
-                    self.sock.sendall(response.encode())
-            return True
-        return False
 
     def _try_elm327_line(self) -> bool:
         cr_pos = self._buffer.find(b'\r')
@@ -98,16 +68,9 @@ class Client:
 
     def _process_buffer(self) -> None:
         while self._buffer:
-            if self._looks_like_ncp_frame(self._buffer):
-                if self._try_ncp_frame():
-                    continue
-                break
-            if self._looks_like_elm327_line(self._buffer):
-                if self._try_elm327_line():
-                    continue
-                break
-            logger.debug('SPP: dropping unexpected byte 0x%02x', self._buffer[0])
-            self._buffer = self._buffer[1:]
+            if self._try_elm327_line():
+                continue
+            break
 
     def run(self):
         self.running = True
@@ -135,8 +98,9 @@ class Client:
 class SPPD:
     """SPP daemon — Classic Bluetooth RFCOMM transport + ELM327 passthrough.
 
-    NCP protocol logic lives entirely in NCPSession (ncp_session.py).
     SPPD owns: socket management, ELM327 ↔ obd2d bridge, reconnect logic.
+    Shares NCPSession only for its pm/sm (one PubMaster/SubMaster per process)
+    — not as an NCP transport; NavPilot never connects over SPP.
     """
 
     MAX_RECONNECT = 10
@@ -207,25 +171,10 @@ class SPPD:
         if self.client:
             self.client.close()
 
-        # One lock shared by both the NCP response path (Client._send_lock)
-        # and the telemetry broadcast path (_send_locked) — same socket, one writer at a time.
-        shared_lock = threading.Lock()
-
-        def _send_locked(data: bytes) -> None:
-            with shared_lock:
-                try:
-                    sock.sendall(data)
-                except Exception:
-                    pass
-
-        self.session.add_transport('spp', _send_locked)
-
         self.client = Client(
             sock=sock, addr=addr,
-            on_frame=self._handle_frame,
             on_close=self._on_disconnect,
             on_raw=self._handle_elm327_raw,
-            send_lock=shared_lock,
         )
         threading.Thread(target=self.client.run, daemon=True).start()
 
@@ -236,7 +185,6 @@ class SPPD:
 
     def _on_disconnect(self):
         logger.info('SPP client disconnected')
-        self.session.remove_transport('spp')
         self.client = None
         if self.auto_reconnect:
             self._schedule_reconnect()
@@ -255,11 +203,6 @@ class SPPD:
         if self.running and not self.client:
             if not self._connect_client():
                 self._schedule_reconnect()
-
-    # ── NCP — delegated to NCPSession ─────────────────────────────────────────
-
-    def _handle_frame(self, frame: protocol.Frame) -> protocol.Frame | None:
-        return self.session.handle_frame(frame)
 
     # ── ELM327 passthrough — SPP-specific ─────────────────────────────────────
 
