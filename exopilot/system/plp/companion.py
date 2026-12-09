@@ -36,6 +36,7 @@ PROFILE_MAP: dict[str, tuple[int, str]] = {
 
 _DEVICE_INFO = registry.BY_NAME['device.info']
 _VEHICLE_TELEMETRY = registry.BY_NAME['vehicle.telemetry']
+_VEHICLE_DATA = registry.BY_NAME['vehicle.data']
 _DRIVE_PROFILE = registry.BY_NAME['drive.profile']
 _DRIVE_ADAS_STATE = registry.BY_NAME['drive.adas_state']
 _PERCEPTION_BLIND_SPOT = registry.BY_NAME['perception.blind_spot']
@@ -111,6 +112,15 @@ def parse_driving_profile(raw: bytes, received_at: float = 0.0) -> DrivingProfil
     follow_distance=follow_distance,
     received_at=received_at,
   )
+
+
+def parse_vehicle_data(raw: bytes) -> dict:
+  """Validate an inbound `vehicle.data` JSON payload (interpreted OBD telemetry
+  from the phone). All fields besides the envelope are optional and keep
+  whatever type the phone sent — the caller's `on_vehicle_data` callback owns
+  turning this into a cereal message, matching `ncp_session.py`'s field set.
+  """
+  return _decode_json_object(raw, 'vehicle.data')
 
 
 def parse_radar_pair_control(raw: bytes) -> bool:
@@ -240,6 +250,7 @@ class CompanionHandlers:
     device_info_provider: Callable[[], dict] | None = None,
     on_profile: Callable[[DrivingProfileCommand], None] | None = None,
     on_radar_pair_control: Callable[[bool], None] | None = None,
+    on_vehicle_data: Callable[[dict], None] | None = None,
     clock: Callable[[], float] = time.monotonic,
   ) -> None:
     self.hardware = hardware
@@ -251,12 +262,15 @@ class CompanionHandlers:
     self._device_info_provider = device_info_provider
     self._on_profile_cb = on_profile
     self._on_radar_pair_control_cb = on_radar_pair_control
+    self._on_vehicle_data_cb = on_vehicle_data
     self.clock = clock
 
     self.latest_profile: DrivingProfileCommand | None = None
     self.profile_updates = 0
     self.latest_radar_pair_open: bool | None = None
     self.capabilities_requests = 0
+    self.latest_vehicle_data: dict | None = None
+    self.vehicle_data_updates = 0
 
   def advertised_services(self) -> tuple[tuple[str, int, int], ...]:
     """Return only services backed by active handlers on this host."""
@@ -290,6 +304,8 @@ class CompanionHandlers:
       session.on('drive.profile', self._on_drive_profile)
     if self.enable_perception and self._on_radar_pair_control_cb is not None:
       session.on('perception.radar_pair_control', self._on_radar_pair_control)
+    if self.enable_vehicle and self._on_vehicle_data_cb is not None:
+      session.on('vehicle.data', self._on_vehicle_data)
 
   def _on_capabilities(self, m: Message) -> Message:
     if m.payload:
@@ -356,6 +372,14 @@ class CompanionHandlers:
       ENC_JSON,
       m.request_id,
     )
+
+  def _on_vehicle_data(self, m: Message) -> None:
+    data = parse_vehicle_data(m.payload)
+    if self._on_vehicle_data_cb is not None:
+      self._on_vehicle_data_cb(data)
+    self.latest_vehicle_data = data
+    self.vehicle_data_updates += 1
+    return None
 
   @staticmethod
   def _negotiated(session: PlpSession | None, service_name: str) -> bool:
