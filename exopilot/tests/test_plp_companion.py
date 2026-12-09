@@ -15,6 +15,7 @@ from exopilot.system.plp.companion import (
   build_vehicle_telemetry,
   parse_driving_profile,
   parse_radar_pair_control,
+  parse_vehicle_data,
 )
 from exopilot.system.plp.frame import CH_INTERACTIVE, ENC_JSON
 from exopilot.system.plp.hello import Hello
@@ -187,6 +188,39 @@ def test_perception_blind_spot_and_radar_pair_control_roundtrip():
   status_payload = {'windowOpen': True, 'pairs': [], 'candidates': []}
   assert comp.send_radar_pair_status(device, status_payload) is True
   assert json.loads(got_pair_status[0].payload) == status_payload
+
+
+def test_vehicle_data_notify_invokes_callback_and_tracks_latest():
+  """PLP v5 path for the interpreted-OBD 'core subscription value' — the same
+  field set ncp_session.py's _handle_vehicle_data builds, now reachable over
+  PLP instead of only raw NCP framing."""
+  received: list[dict] = []
+  comp = CompanionHandlers(enable_vehicle=True, on_vehicle_data=received.append)
+  phone, device = _wire_pair(comp, (('core', 1, 1), ('vehicle', 1, 1)))
+  phone.hello_request()
+
+  vd = R.BY_NAME['vehicle.data']
+  payload = {'valid': True, 'batterySoc': 71.5, 'vehicleSpeed': 18.2, 'vin': 'TESTVIN123'}
+  phone.send(Message(R.KIND_NOTIFY, vd.service, vd.message, json.dumps(payload).encode(), CH_INTERACTIVE, ENC_JSON, request_id=0))
+
+  assert received == [payload]
+  assert comp.latest_vehicle_data == payload
+  assert comp.vehicle_data_updates == 1
+  assert parse_vehicle_data(json.dumps(payload).encode()) == payload
+
+
+def test_vehicle_data_ignored_when_vehicle_service_not_enabled():
+  received: list[dict] = []
+  comp = CompanionHandlers(enable_vehicle=False, on_vehicle_data=received.append)
+  phone, _ = _wire_pair(comp, (('core', 1, 1),))
+  phone.hello_request()
+
+  vd = R.BY_NAME['vehicle.data']
+  phone.send(Message(R.KIND_NOTIFY, vd.service, vd.message, b'{"valid":true}', CH_INTERACTIVE, ENC_JSON, request_id=0))
+
+  assert received == []
+  assert comp.latest_vehicle_data is None
+  assert comp.vehicle_data_updates == 0
 
 
 def test_builders_reject_non_finite_floats():
