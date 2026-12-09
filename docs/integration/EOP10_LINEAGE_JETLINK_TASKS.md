@@ -470,3 +470,34 @@ classic-Bluetooth NavPilot fallback is no longer needed either.
 them directly, or leave them as documented dead code indefinitely, (3) only
 then start the navpilot (Flutter) client-side NCP removal — a completely
 separate repo and has not been touched for this at all yet.
+
+### Verification update: cereal rename confirmed working, hardware unplugged (2026-12-10)
+
+`pip install pycapnp` (previously missing in this dev container) now lets
+the real `cereal/__init__.py` loader run end to end. Confirmed directly:
+`custom.VehicleData.new_message()` round-trips (`valid`/`batterySoc` set
+and read back correctly) and `log.Event.new_message(); e.init('vehicleData')`
+also round-trips — the `NcpVehicleData`→`VehicleData` /
+`ncpVehicleData`→`vehicleData` rename from the previous entry is now
+verified at the schema level, not just by lint/grep.
+
+Also installed `pyzmq`, which got test collection for
+`system/bluetoothd/tests/*` past its first blocker (`cloudlog` needing
+`zmq`) and the second (`ValueError: Unknown platform: pc`, which was really
+just the same missing-`pycapnp` chain one level deeper, through
+`cereal.messaging` → ... → the hardware registry's `pc` platform import).
+Collection now fails one level further in, on `ModuleNotFoundError: No
+module named 'msgq'` (`cereal.messaging`'s compiled IPC layer) —
+**did not attempt to install this one**: it's not a normal pip package in
+this codebase (vendored/compiled, not on PyPI under that name), and
+installing an arbitrary same-named PyPI package would be the wrong fix even
+if one exists. So `system/bluetoothd/tests/*` still cannot run end-to-end
+in this dev container; this is now a narrower, better-understood gap than
+before (schema loading works, only the IPC transport layer doesn't), not a
+reason to avoid trusting the schema-level verification above.
+
+Hardware (the physical ExoPilot/TBOX bench unit) was unplugged partway
+through this session — no on-device verification was possible for this or
+the previous entry's changes regardless of the above. Both entries' changes
+are lint/compile/schema verified only; still need a real build or bench run
+to confirm end to end.
