@@ -21,7 +21,7 @@ from exopilot.selfdrive.adaptd.adaptd import (
 )
 
 LongitudinalPersonality = log.LongitudinalPersonality
-NcpVehicleData = custom.NcpVehicleData
+VehicleData = custom.VehicleData
 
 
 class TestAdaptiveDrivingComputer:
@@ -30,7 +30,7 @@ class TestAdaptiveDrivingComputer:
   def test_normal_conditions_standard(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0
@@ -49,7 +49,7 @@ class TestAdaptiveDrivingComputer:
   def test_low_soc_relaxed(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 15.0
     vd.batteryTempMax = 25.0
@@ -66,7 +66,7 @@ class TestAdaptiveDrivingComputer:
   def test_critical_soc_traffic(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 8.0
     vd.batteryTempMax = 25.0
@@ -82,7 +82,7 @@ class TestAdaptiveDrivingComputer:
   def test_high_soc_limited_regen(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 95.0
     vd.batteryTempMax = 25.0
@@ -97,7 +97,7 @@ class TestAdaptiveDrivingComputer:
   def test_hot_battery_derating(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 50.0
@@ -114,7 +114,7 @@ class TestAdaptiveDrivingComputer:
   def test_critical_battery_temp(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 60.0
@@ -129,7 +129,7 @@ class TestAdaptiveDrivingComputer:
   def test_cold_battery_limited_regen(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0
@@ -145,7 +145,7 @@ class TestAdaptiveDrivingComputer:
   def test_hot_motor_derating(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0
@@ -161,7 +161,7 @@ class TestAdaptiveDrivingComputer:
   def test_critical_motor_temp(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0
@@ -176,7 +176,7 @@ class TestAdaptiveDrivingComputer:
   def test_hot_inverter(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0
@@ -192,7 +192,7 @@ class TestAdaptiveDrivingComputer:
   def test_low_range_relaxed(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0
@@ -208,7 +208,7 @@ class TestAdaptiveDrivingComputer:
   def test_critical_range_traffic(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0
@@ -224,7 +224,7 @@ class TestAdaptiveDrivingComputer:
   def test_high_coolant_temp(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0
@@ -240,7 +240,7 @@ class TestAdaptiveDrivingComputer:
   def test_multiple_reasons_stacked(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 15.0
     vd.batteryTempMax = 50.0
@@ -256,7 +256,7 @@ class TestAdaptiveDrivingComputer:
   def test_invalid_data_returns_disabled_profile(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = False
     profile = comp.update(vd)
     assert profile.reason_code == "no_data"
@@ -264,7 +264,7 @@ class TestAdaptiveDrivingComputer:
   def test_hysteresis_prevents_oscillation(self):
     comp = AdaptiveDrivingComputer()
     comp.set_enabled(True)
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 50.0
     vd.batteryTempMax = 25.0

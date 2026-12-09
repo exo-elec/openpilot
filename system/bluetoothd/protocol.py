@@ -36,7 +36,7 @@ Control Flow:
 KEY PRINCIPLE: Clean separation — obd2d does ZERO interpretation.
 - obd2d queries raw Mode 01/09/22 PIDs and forwards raw bytes to the app
 - App parses proprietary responses (vehicle-specific lookup tables)
-- App sends structured NcpVehicleData back to device
+- App sends structured VehicleData back to device
 - Device never interprets proprietary PIDs directly
 
 Wire format (NCP only — ELM327 is plain ASCII):

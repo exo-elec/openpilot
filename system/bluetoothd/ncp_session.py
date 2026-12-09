@@ -100,7 +100,7 @@ class NCPSession:
 
         # ONE pm/sm for the whole process — msgq rejects multiple publishers
         if messaging:
-            self.pm = messaging.PubMaster(['obdCommand', 'voiceCommandRequest', 'ncpVehicleData'])
+            self.pm = messaging.PubMaster(['obdCommand', 'voiceCommandRequest', 'vehicleData'])
             self.sm = messaging.SubMaster([
                 'carState', 'navInstruction', 'navRoute', 'obdState',
                 'selfdriveState', 'controlsState', 'deviceState', 'alertDebug',
@@ -292,7 +292,7 @@ class NCPSession:
             return protocol.make_error(f'Vehicle info error: {e}')
 
     def publish_vehicle_data(self, data: dict) -> None:
-        """Build and publish the `ncpVehicleData` cereal message from an
+        """Build and publish the `vehicleData` cereal message from an
         interpreted-OBD JSON body — shared by the raw NCP frame path
         (`_handle_vehicle_data` below) and the PLP v5 `vehicle.data` path
         (`CompanionHandlers.on_vehicle_data`, wired in `bluetoothd.py`) so
@@ -301,8 +301,8 @@ class NCPSession:
         """
         if not self.pm or not messaging:
             return
-        msg = messaging.new_message('ncpVehicleData')
-        vd = msg.ncpVehicleData
+        msg = messaging.new_message('vehicleData')
+        vd = msg.vehicleData
         vd.valid             = data.get('valid', True)
         vd.batterySoc        = data.get('batterySoc', -1.0)
         vd.batterySoh        = data.get('batterySoh', -1.0)
@@ -328,7 +328,7 @@ class NCPSession:
         vd.vin               = data.get('vin', '')
         vd.vehicleType       = data.get('vehicleType', '')
         vd.timestamp         = data.get('timestamp', int(time.time() * 1e9))  # noqa: TID251
-        self.pm.send('ncpVehicleData', msg)
+        self.pm.send('vehicleData', msg)
 
     def _handle_vehicle_data(self, frame: protocol.Frame) -> protocol.Frame:
         if not self.pm or not messaging:

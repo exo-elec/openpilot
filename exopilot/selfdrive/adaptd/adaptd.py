@@ -8,11 +8,11 @@ and publishes adaptiveDrivingState for controlsd/selfdrived.
 Architecture (clean separation):
     obd2d ──(raw OBD, NO interpretation)──> BLE ──> NavPilot
     NavPilot ──(interprets Mode 22 PIDs, subscription value)──> BLE ──> bluetoothd SPP
-    bluetoothd ──(ncpVehicleData)──> adaptd ──(adaptiveDrivingState)──> controlsd
+    bluetoothd ──(vehicleData)──> adaptd ──(adaptiveDrivingState)──> controlsd
 
 Design principle: obd2d does ZERO interpretation. All PID decoding, proprietary
 Mode 22 parsing, and vehicle-specific logic lives in NavPilot (subscription).
-adaptd ONLY consumes ncpVehicleData from NavPilot — never from obd2d.
+adaptd ONLY consumes vehicleData from NavPilot — never from obd2d.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ except ImportError:
 logger = logging.getLogger('adaptd')
 
 LongitudinalPersonality = log.LongitudinalPersonality
-NcpVehicleData = custom.NcpVehicleData
+VehicleData = custom.VehicleData
 
 
 # ---------------------------------------------------------------------------
@@ -106,8 +106,8 @@ class AdaptiveDrivingComputer:
     self._last_change_time: float = 0.0
     self._enabled: bool = False
 
-  def update(self, vd: NcpVehicleData) -> AdaptiveProfile:
-    """Compute adaptive profile from NcpVehicleData."""
+  def update(self, vd: VehicleData) -> AdaptiveProfile:
+    """Compute adaptive profile from VehicleData."""
     now = time.monotonic()
     profile = AdaptiveProfile(timestamp=int(now * 1e9))
     profile.enabled = self._enabled
@@ -253,18 +253,18 @@ class AdaptD:
 
     if messaging:
       self.pm = messaging.PubMaster(['adaptiveDrivingState'])
-      self.sm = messaging.SubMaster(['ncpVehicleData', 'obdState'], frequency=int(1 / DT_CTRL))
+      self.sm = messaging.SubMaster(['vehicleData', 'obdState'], frequency=int(1 / DT_CTRL))
     else:
       self.pm = None
       self.sm = None
 
-  def _obd_state_to_vehicle_data(self, obd) -> NcpVehicleData:
-    """Convert obdState to NcpVehicleData for fallback adaptation.
+  def _obd_state_to_vehicle_data(self, obd) -> VehicleData:
+    """Convert obdState to VehicleData for fallback adaptation.
 
     obd2d provides basic Mode 01 PIDs. We map what we have; missing
     fields stay at sentinel values so the computer ignores them.
     """
-    vd = NcpVehicleData.new_message()
+    vd = VehicleData.new_message()
     vd.valid = obd.obdConnected
     vd.batterySoc = obd.batterySoc if obd.batterySoc >= 0 else -1.0
     vd.batteryVoltage = obd.batteryVoltage if obd.batteryVoltage > 0 else -1.0
@@ -316,8 +316,8 @@ class AdaptD:
     ads.timestamp = profile.timestamp
 
     # Populate raw telemetry if available from last vehicle data
-    if self.sm and self.sm.updated['ncpVehicleData']:
-      vd = self.sm['ncpVehicleData']
+    if self.sm and self.sm.updated['vehicleData']:
+      vd = self.sm['vehicleData']
       ads.soc = vd.batterySoc
       ads.rangeKm = vd.rangeRemaining
       ads.batteryTemp = vd.batteryTempMax
@@ -337,10 +337,10 @@ class AdaptD:
       return
 
     profile: AdaptiveProfile | None = None
-    vd: NcpVehicleData | None = None
+    vd: VehicleData | None = None
 
-    if self.sm and self.sm.updated['ncpVehicleData']:
-      vd = self.sm['ncpVehicleData']
+    if self.sm and self.sm.updated['vehicleData']:
+      vd = self.sm['vehicleData']
     elif self.sm and self.sm.updated['obdState']:
       # Fallback: use obd2d's basic OBD data when NavPilot isn't connected
       vd = self._obd_state_to_vehicle_data(self.sm['obdState'])

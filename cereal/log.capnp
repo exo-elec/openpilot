@@ -3861,8 +3861,8 @@ struct Event {
     # Adaptive Driving (OBD-based personality control)
     adaptiveDrivingState @287 :Custom.AdaptiveDrivingState;
 
-    # NavPilot interpreted OBD telemetry (phone → device)
-    ncpVehicleData @288 :Custom.NcpVehicleData;
+    # NavPilot interpreted OBD telemetry (NavPilot → ExoPilot, PLP v5 with legacy NCP fallback)
+    vehicleData @288 :Custom.VehicleData;
 
     # Audio pipeline + platform status daemons
     audioData @289 :AudioData;          # soundd -> spkd PCM transport
