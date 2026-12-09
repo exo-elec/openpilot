@@ -403,9 +403,10 @@ struct AdaptiveDrivingState @0xb4ea0a039234a515 {
   timestamp @13 :UInt64;       # Mono time in nanoseconds
 }
 
-# NCP Vehicle Data — sent from NavPilot (phone) to device via BLE
-# Contains interpreted OBD telemetry that NavPilot decoded from raw ELM327 responses
-struct NcpVehicleData @0xbe2faa50e7c9e4d4 {
+# Interpreted vehicle data — sent from NavPilot to ExoPilot over BLE PLP v5
+# (vehicle.data) with a legacy NCP fallback. Contains interpreted OBD
+# telemetry that NavPilot decoded from raw ELM327 responses.
+struct VehicleData @0xbe2faa50e7c9e4d4 {
   valid @0 :Bool;              # Data is fresh and valid
   batterySoc @1 :Float32;      # Battery SOC (%)
   batterySoh @2 :Float32;      # Battery SOH (%)

@@ -1131,7 +1131,7 @@ def test_eop10_metadrive_3d_traffic_perception_aeb_bsd_sqsc_lhlc_rcsc_sam_alcc_p
 
     # AdaptD: critical SOC (8%) + hot battery (58 C) derating
     adapt = AdaptiveDrivingComputer()
-    vd = custom.NcpVehicleData.new_message()
+    vd = custom.VehicleData.new_message()
     vd.valid = True
     vd.batterySoc = 8.0
     vd.rangeRemaining = 20.0

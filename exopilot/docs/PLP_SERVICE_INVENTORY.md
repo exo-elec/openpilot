@@ -39,7 +39,7 @@ Updated: 2026-12-01. Source of truth for message numbers: [`exopilot/system/plp/
 | `(2, 2)` | `vehicle.info` | `0x24`/`0x34` | `both` | req/resp | `2` interactive | `{vin, vehicleType, make, ...}` | Planned (`obdState` bridge) | Planned | Planned |
 | `(2, 3)` | `vehicle.control` | `0x25` | `p2d` | request | `2` interactive | Reserved vehicle control | Planned | Planned | Planned |
 | `(2, 4)` | `vehicle.obd_request` | `0x2D` | `p2d` | request | `2` interactive | `{command}` | Planned (`obdCommand` pub) | Planned | Planned |
-| `(2, 5)` | `vehicle.data` | `0x2E` | `p2d` | notify | `1` realtime | Interpreted OBD `VehicleData` | Planned (`ncpVehicleData` pub) | Planned | Planned |
+| `(2, 5)` | `vehicle.data` | `0x2E` | `p2d` | notify | `1` realtime | Interpreted OBD `VehicleData` | `CompanionHandlers.on_vehicle_data` → `vehicleData` pub | `PlpVehicle.sendVehicleData` | **Active** |
 | `(3, 1)` | `nav.guidance` | `0x11` | `d2p` | notify | `2` interactive | Next maneuver instruction | Planned | Planned | Planned |
 | `(3, 2)` | `nav.route` | `0x15` | `d2p` | notify | `3` bulk | Route geometry polyline | Planned | Planned | Planned |
 | `(3, 3)` | `nav.navigate` | `0x20` | `p2d` | request | `2` interactive | `{latitude, longitude, name?, address?, waypoints?}` | Planned | Planned | Planned |

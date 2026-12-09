@@ -159,7 +159,7 @@ _services: dict[str, tuple] = {
   "obdResponse": (False, 0.),          # obd2d → SPP
   "obdState": (True, 2., 10),          # Periodic OBD state (RPM, speed, temps)
   "adaptiveDrivingState": (True, 2., 10),   # Adaptive driving params from adaptd
-  "ncpVehicleData": (True, 2., 10),         # Interpreted OBD from NavPilot
+  "vehicleData": (True, 2., 10),            # Interpreted OBD from NavPilot (PLP or legacy NCP)
   "voiceCommandRequest": (False, 0.),       # bluetoothd → voice pipeline
 
   # Bluetooth SPP services

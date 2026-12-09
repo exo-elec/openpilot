@@ -37,7 +37,7 @@ blindSpotAlert + radar2d ───► SPPD + GATTD ──► BLIND_SPOT 0x0602 (
 
 Phone (ELM327 raw) ──► SPPD ──► obdCommand ──► obd2d ──► obdResponse ──► SPPD ──► phone
 Phone (CMD_NAVIGATE) ───────► SPPD / GATTD ──► NavDestination param ──► navd
-Phone (CMD_VEHICLE_DATA) ───► SPPD / GATTD ──► ncpVehicleData ──► adaptd
+Phone (CMD_VEHICLE_DATA) ───► SPPD / GATTD ──► vehicleData ──► adaptd
 ```
 
 ## Blind-spot feed (BLIND_SPOT 0x0602, 10 Hz)
