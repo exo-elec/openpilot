@@ -291,39 +291,50 @@ class NCPSession:
         except Exception as e:
             return protocol.make_error(f'Vehicle info error: {e}')
 
+    def publish_vehicle_data(self, data: dict) -> None:
+        """Build and publish the `ncpVehicleData` cereal message from an
+        interpreted-OBD JSON body — shared by the raw NCP frame path
+        (`_handle_vehicle_data` below) and the PLP v5 `vehicle.data` path
+        (`CompanionHandlers.on_vehicle_data`, wired in `bluetoothd.py`) so
+        `adaptd` sees the same message regardless of which transport the
+        phone used.
+        """
+        if not self.pm or not messaging:
+            return
+        msg = messaging.new_message('ncpVehicleData')
+        vd = msg.ncpVehicleData
+        vd.valid             = data.get('valid', True)
+        vd.batterySoc        = data.get('batterySoc', -1.0)
+        vd.batterySoh        = data.get('batterySoh', -1.0)
+        vd.batteryVoltage    = data.get('batteryVoltage', -1.0)
+        vd.batteryCurrent    = data.get('batteryCurrent', 0.0)
+        vd.batteryTempMax    = data.get('batteryTempMax', -273.0)
+        vd.batteryTempMin    = data.get('batteryTempMin', -273.0)
+        vd.batteryPower      = data.get('batteryPower', 0.0)
+        vd.chargingStatus    = data.get('chargingStatus', 0)
+        vd.chargingPower     = data.get('chargingPower', 0.0)
+        vd.rangeRemaining    = data.get('rangeRemaining', -1.0)
+        vd.motorRpm          = data.get('motorRpm', -1.0)
+        vd.motorTemp         = data.get('motorTemp', -273.0)
+        vd.inverterTemp      = data.get('inverterTemp', -273.0)
+        vd.auxBatteryVoltage = data.get('auxBatteryVoltage', -1.0)
+        vd.engineRpm         = data.get('engineRpm', -1.0)
+        vd.coolantTemp       = data.get('coolantTemp', -273.0)
+        vd.throttlePos       = data.get('throttlePos', -1.0)
+        vd.engineLoad        = data.get('engineLoad', -1.0)
+        vd.fuelLevel         = data.get('fuelLevel', -1.0)
+        vd.vehicleSpeed      = data.get('vehicleSpeed', -1.0)
+        vd.odometer          = data.get('odometer', -1.0)
+        vd.vin               = data.get('vin', '')
+        vd.vehicleType       = data.get('vehicleType', '')
+        vd.timestamp         = data.get('timestamp', int(time.time() * 1e9))  # noqa: TID251
+        self.pm.send('ncpVehicleData', msg)
+
     def _handle_vehicle_data(self, frame: protocol.Frame) -> protocol.Frame:
         if not self.pm or not messaging:
             return protocol.make_error('Vehicle data not available')
         try:
-            data = frame.to_json()
-            msg = messaging.new_message('ncpVehicleData')
-            vd = msg.ncpVehicleData
-            vd.valid             = data.get('valid', True)
-            vd.batterySoc        = data.get('batterySoc', -1.0)
-            vd.batterySoh        = data.get('batterySoh', -1.0)
-            vd.batteryVoltage    = data.get('batteryVoltage', -1.0)
-            vd.batteryCurrent    = data.get('batteryCurrent', 0.0)
-            vd.batteryTempMax    = data.get('batteryTempMax', -273.0)
-            vd.batteryTempMin    = data.get('batteryTempMin', -273.0)
-            vd.batteryPower      = data.get('batteryPower', 0.0)
-            vd.chargingStatus    = data.get('chargingStatus', 0)
-            vd.chargingPower     = data.get('chargingPower', 0.0)
-            vd.rangeRemaining    = data.get('rangeRemaining', -1.0)
-            vd.motorRpm          = data.get('motorRpm', -1.0)
-            vd.motorTemp         = data.get('motorTemp', -273.0)
-            vd.inverterTemp      = data.get('inverterTemp', -273.0)
-            vd.auxBatteryVoltage = data.get('auxBatteryVoltage', -1.0)
-            vd.engineRpm         = data.get('engineRpm', -1.0)
-            vd.coolantTemp       = data.get('coolantTemp', -273.0)
-            vd.throttlePos       = data.get('throttlePos', -1.0)
-            vd.engineLoad        = data.get('engineLoad', -1.0)
-            vd.fuelLevel         = data.get('fuelLevel', -1.0)
-            vd.vehicleSpeed      = data.get('vehicleSpeed', -1.0)
-            vd.odometer          = data.get('odometer', -1.0)
-            vd.vin               = data.get('vin', '')
-            vd.vehicleType       = data.get('vehicleType', '')
-            vd.timestamp         = data.get('timestamp', int(time.time() * 1e9))  # noqa: TID251
-            self.pm.send('ncpVehicleData', msg)
+            self.publish_vehicle_data(frame.to_json())
             return protocol.make_ack(protocol.MessageType.CMD_VEHICLE_DATA)
         except Exception:
             logger.exception('%s: vehicle data error', self._name)

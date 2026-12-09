@@ -82,6 +82,10 @@ class BluetoothD:
 
         # PLP v5 over BLE on its own GATT service, sharing portable companion handlers with USB plpd.
         # NCP v4.1 stays active alongside for older apps.
+        #
+        # on_vehicle_data references self._session, created below this block — fine,
+        # since the lambda body only runs once a PLP vehicle.data notify actually
+        # arrives, well after __init__ (and self._session) exists.
         plp_companion = CompanionHandlers(
             hardware=HARDWARE.get_device_type(),
             requires_pairing=True,
@@ -91,6 +95,7 @@ class BluetoothD:
             enable_perception=True,
             on_profile=lambda cmd: apply_profile_to_params(self.params, cmd),
             on_radar_pair_control=lambda open_window: apply_radar_pair_open_to_params(self.params, open_window),
+            on_vehicle_data=lambda data: self._session.publish_vehicle_data(data),
         )
         self.plp_gatt = plp_gatt.PlpGATT(companion=plp_companion)
 
