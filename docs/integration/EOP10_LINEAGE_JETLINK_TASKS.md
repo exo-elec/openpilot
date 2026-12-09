@@ -308,3 +308,74 @@ first"):**
 **Status at this checkpoint:** plan agreed and documented; implementation
 not yet started (was about to add the `companion.py` handler when this was
 written). Resume at step 1 above.
+
+### NCP retirement progress: PLP parity shipped, cereal renamed, host split still pending (2026-12-09)
+
+**Shipped and pushed to `dev/EOP10`** (all after the plan above):
+- `companion.py`: `vehicle.data` handler (`04788e742`... `bc4843919`).
+- `bluetoothd.py`/`ncp_session.py`: wired the handler to the same cereal
+  publish path (`7f54e4e1f`).
+- `cereal/custom.capnp` + `log.capnp` + `services.py`: renamed
+  `NcpVehicleData`/`ncpVehicleData` → `VehicleData`/`vehicleData` (binary ids
+  unchanged: struct `@0xbe2faa50e7c9e4d4`, field `@288`) now that PLP carries
+  it too, not just NCP. Updated every Python consumer (`adaptd.py` + its
+  tests, `test_eop10_metadrive_loop.py`, `protocol.py` docstring,
+  `system/bluetoothd/README.md` diagram, `PLP_SERVICE_INVENTORY.md` — which
+  still said "Planned" for a handler that's now active) (`14fdae039`).
+  **Caveat**: not verified with a live capnp/pycapnp compile in this dev
+  environment (`pycapnp` isn't installed here; same pre-existing gap as the
+  `ValueError: Unknown platform: pc` test-collection errors elsewhere in this
+  session) — `ruff` and `py_compile` pass on every touched file, ids and
+  names checked by hand for collisions, but a real build should confirm the
+  schema actually loads before this ships to hardware.
+- Navpilot side (separate repo): `PlpVehicle.sendVehicleData()` added and
+  wired into `Client.sendVehicleData()`; 38/38 plp + 131/131 Flutter tests
+  pass. See navpilot's `docs/PROJECT_STATUS.md`.
+
+**Owner decisions made along the way:**
+- Radar-gateway wire protocol (ExoPilot↔IWR6843/EFR32, GATT
+  `7DC4D9A1-...`) gets a formal name: **RLP (Radar Link Protocol)**.
+  Phone/companion-link protocol keeps its existing name, **PLP** (NLP
+  considered and rejected — collides with Natural Language Processing).
+- **Architecture: no more separate handheld phone.** NavPilot's only
+  deployment target is now the TBOX itself (the CarlinKit Car-Box already
+  running NavPilot) — not a second, separate phone device also pairing to
+  ExoPilot. Reason given: an uncontrolled phone environment can't guarantee
+  it's foregrounded/connected/present; the TBOX is dedicated, always-on,
+  always wired into the car, and its screen *is* the car's display. The
+  BLE PLP v5 link to ExoPilot is unchanged in kind — same protocol, same
+  negotiation — just one device fills the role instead of two. Does not
+  change any of today's NCP/PLP protocol work. **Does** mean any existing
+  dual-device/screen-sharing assumptions elsewhere in navpilot (Settings,
+  docs) should get a separate cleanup pass later — not folded into this one.
+
+**Found, not yet resolved — real complication for the remaining removal:**
+`NCPSession` (`system/bluetoothd/ncp_session.py`) is not purely the phone's
+legacy protocol handler. It's the **shared session hub for the whole
+bluetoothd process** — both BLE GATT (`ble_gatt.py`, the phone/TBOX's link)
+and Classic Bluetooth SPP (`spp.py`, documented as "legacy OBD scanners,"
+but its own docstring says SPP muxes BOTH NCP-framed JSON AND raw ELM327 on
+the same socket — so SPP may itself be an alternate NavPilot transport, not
+only third-party scanner hardware; not yet fully confirmed which). Both
+transports share one `NCPSession` instance for its `pm`/`sm` cereal hub
+(`obdCommand`, `voiceCommandRequest`, `vehicleData`) and its OBD Mode
+01/09 passthrough logic. 16 files reference `NCPSession`/`ncp_session`
+total, including the Qt UI's own state reader and two large simulation
+test suites (`test_hal_brownpanda_metadrive_loop.py`,
+`test_eop10_closed_loop.py`).
+
+**Owner decision on scope:** split cleanly — keep `NCPSession` as the
+shared hub (SPP's OBD passthrough, `pm`/`sm` ownership, untouched), remove
+only the phone-facing NCP command surface: the legacy BLE GATT
+service/characteristics in `ble_gatt.py` (so the TBOX's NavPilot can no
+longer even open an NCP connection over BLE — it only ever reaches
+`plp_gatt.py`'s PLP v5 service), and `NCPSession`'s phone-protocol command
+dispatch (nav/profile/pairing/voice/convoy/etc. — the `CMD_*` handlers
+`handle_frame()` routes to) once confirmed SPP never legitimately needs
+them. **Not yet started** — needs reading `ble_gatt.py` and `spp.py` in
+full to confirm the SPP/phone question before touching anything, then the
+matching navpilot-side removal (`frame_protocol.dart`'s `Frame`/
+`MessageType` framing, `client.dart`'s ~20 NCP fallback branches, the
+already-dead pair-with-code flow, `ncp_write_queue.dart`, and NCP-aware
+transport/UI files) — none of the navpilot client-side removal has started
+yet either.
