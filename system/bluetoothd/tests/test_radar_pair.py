@@ -108,36 +108,6 @@ class TestBLECentralAccessors:
         assert central.pairing_window_open() is True
 
 
-class TestRadarPairControl:
-    """Inbound 0x0610 — sets/clears BLERadarPairingOpen, ACK semantics."""
-
-    def _session(self, params):
-        return NCPSession(params=params, ble_central=make_central())
-
-    def test_open_sets_param_and_acks(self):
-        params = FakeParams()
-        session = self._session(params)
-        resp = session.handle_frame(protocol.Frame.from_json(
-            protocol.MessageType.RADAR_PAIR_CONTROL, {'open': True}))
-        assert params.store['BLERadarPairingOpen'] == '1'
-        assert resp is not None
-        assert resp.msg_type == protocol.MessageType.RESPONSE_ACK
-
-    def test_close_clears_param(self):
-        params = FakeParams({'BLERadarPairingOpen': '1'})
-        session = self._session(params)
-        session.handle_frame(protocol.Frame.from_json(
-            protocol.MessageType.RADAR_PAIR_CONTROL, {'open': False}))
-        assert params.store['BLERadarPairingOpen'] == '0'
-
-    def test_missing_open_defaults_closed(self):
-        params = FakeParams({'BLERadarPairingOpen': '1'})
-        session = self._session(params)
-        session.handle_frame(protocol.Frame.from_json(
-            protocol.MessageType.RADAR_PAIR_CONTROL, {}))
-        assert params.store['BLERadarPairingOpen'] == '0'
-
-
 class TestRadarPairStatus:
     """Outbound 0x0611 — pinned payload shape, cadence rules."""
 

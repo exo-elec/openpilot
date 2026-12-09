@@ -192,8 +192,8 @@ def test_perception_blind_spot_and_radar_pair_control_roundtrip():
 
 def test_vehicle_data_notify_invokes_callback_and_tracks_latest():
   """PLP v5 path for the interpreted-OBD 'core subscription value' — the same
-  field set ncp_session.py's _handle_vehicle_data builds, now reachable over
-  PLP instead of only raw NCP framing."""
+  field set ncp_session.py's publish_vehicle_data() builds (now PLP's only
+  path there; the raw-NCP-frame handler that used to share it is deleted)."""
   received: list[dict] = []
   comp = CompanionHandlers(enable_vehicle=True, on_vehicle_data=received.append)
   phone, device = _wire_pair(comp, (('core', 1, 1), ('vehicle', 1, 1)))

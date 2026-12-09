@@ -16,7 +16,6 @@ is a no-op kept for the same reason as handle_frame.
 """
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
@@ -57,24 +56,17 @@ def build_radar_pair_status(ble_central, now: float | None = None) -> dict | Non
 
 
 class NCPSession:
-    """NCP v4.1 protocol handler, transport-agnostic.
+    """Shared pm/sm cereal hub for bluetoothd, plus the surviving half of the
+    NCP v4.1 protocol handler (publish_vehicle_data, blind-spot and
+    radar-pair-status builders — shared with the PLP path). See the module
+    docstring for why this class still exists despite NCP's own transports
+    and command dispatch being retired.
 
     Usage:
-        session = NCPSession(params, name='spp')
-        session.start()                        # start telemetry thread
-
-        # when transport connects:
-        session.on_connect(send_fn)            # send_fn: bytes → None, thread-safe
-
-        # incoming data from transport:
-        response = session.handle_frame(frame) # returns Frame or None
-        if response:
-            send_fn(response.encode())
-
-        # when transport disconnects:
-        session.on_disconnect()
-
-        session.stop()                         # clean shutdown
+        session = NCPSession(params, ble_central=..., plp_sink=...)
+        session.start()   # start telemetry thread (feeds PLP, SPP's ELM327
+                           # bridge shares session.pm/sm — see spp.py)
+        session.stop()     # clean shutdown
     """
 
     TELEMETRY_RATE = 10.0  # Hz
@@ -100,7 +92,6 @@ class NCPSession:
         self._transport_lock = threading.Lock()
 
         # Protocol state (shared across transports — one logical session)
-        self._is_paired: bool = False
         self._last_route_id: int | None = None
 
         # ONE pm/sm for the whole process — msgq rejects multiple publishers
@@ -134,8 +125,6 @@ class NCPSession:
         with self._transport_lock:
             self._transports.pop(name, None)
             count = len(self._transports)
-        if count == 0:
-            self._is_paired = False
         logger.info('NCP: transport "%s" disconnected (%d remaining)', name, count)
 
     def is_connected(self) -> bool:
@@ -166,143 +155,19 @@ class NCPSession:
         except Exception as e:
             logger.debug('NCP send_frame error: %s', e)
 
-    # ── Frame dispatch ────────────────────────────────────────────────────────
-
-    def handle_frame(self, frame: protocol.Frame) -> protocol.Frame | None:
-        """Dispatch incoming NCP frame → return response frame or None."""
-        t = frame.msg_type
-        if t == protocol.MessageType.CMD_NAVIGATE:
-            return self._handle_navigate(frame)
-        if t == protocol.MessageType.CMD_CANCEL_NAV:
-            return self._handle_cancel_nav(frame)
-        if t == protocol.MessageType.CMD_OBD_REQUEST:
-            return self._handle_obd(frame)
-        if t == protocol.MessageType.CMD_GET_VEHICLE_INFO:
-            return self._handle_get_vehicle_info(frame)
-        if t == protocol.MessageType.CMD_VEHICLE_DATA:
-            return self._handle_vehicle_data(frame)
-        if t == protocol.MessageType.CMD_VOICE_INTENT:
-            return self._handle_voice_intent(frame)
-        if t == protocol.MessageType.CMD_DRIVING_PROFILE:
-            return self._handle_driving_profile(frame)
-        if t == protocol.MessageType.CMD_MISSION_GUIDANCE:
-            return self._handle_mission_guidance(frame)
-        if t == protocol.MessageType.CMD_PAIR:
-            return self._handle_pair(frame)
-        if t == protocol.MessageType.CMD_UNPAIR:
-            return self._handle_unpair(frame)
-        if t == protocol.MessageType.CMD_CONVOY_LEAD:
-            return self._handle_convoy_lead(frame)
-        if t == protocol.MessageType.CMD_CONVOY_CANCEL:
-            return self._handle_convoy_cancel(frame)
-        if t == protocol.MessageType.RADAR_PAIR_CONTROL:
-            return self._handle_radar_pair_control(frame)
-        if t == protocol.MessageType.DEVICE_CAPABILITIES:
-            return protocol.Frame.from_json(
-                protocol.MessageType.RESPONSE_DEVICE_INFO,
-                protocol.get_device_info(requires_pairing=True, is_paired=self._is_paired),
-            )
-        if t == protocol.MessageType.SEARCH_REQUEST:
-            return self._handle_search_fallback(frame)
-        if t == protocol.MessageType.PING:
-            return protocol.Frame(protocol.MessageType.PONG, b'')
-        return None
-
     # ── Command handlers ──────────────────────────────────────────────────────
-
-    def _handle_navigate(self, frame: protocol.Frame) -> protocol.Frame:
-        try:
-            data = frame.to_json()
-            lat = data.get('lat') or data.get('latitude')
-            lon = data.get('lon') or data.get('longitude')
-            name = data.get('name', '')
-            if lat is None or lon is None:
-                return protocol.make_error('Missing lat/lon')
-            if self.params:
-                self.params.put('NavDestination', {
-                    'latitude': float(lat), 'longitude': float(lon), 'place_name': name,
-                })
-            logger.info('%s: navigate → %s (%.5f, %.5f)', self._name, name, lat, lon)
-            return protocol.make_ack(protocol.MessageType.CMD_NAVIGATE)
-        except Exception as e:
-            logger.exception('%s: navigate error', self._name)
-            return protocol.make_error(f'Navigate failed: {e}')
-
-    def _handle_cancel_nav(self, frame: protocol.Frame) -> protocol.Frame:
-        try:
-            if self.params:
-                self.params.remove('NavDestination')
-            return protocol.make_ack(protocol.MessageType.CMD_CANCEL_NAV)
-        except Exception as e:
-            return protocol.make_error(f'Cancel failed: {e}')
-
-    def _handle_convoy_lead(self, frame: protocol.Frame) -> protocol.Frame:
-        """Lead friend's live position → moving destination (dedicated convoy path).
-
-        Same effect as CMD_NAVIGATE (writes NavDestination, which navd re-routes to);
-        the dedicated type just lets NavPilot distinguish "following a friend" from a
-        one-off destination without touching the planner.
-        """
-        try:
-            data = frame.to_json()
-            lat = data.get('latitude')
-            lon = data.get('longitude')
-            friend_id = data.get('friendId', '')
-            if lat is None or lon is None:
-                return protocol.make_error('Missing lat/lon')
-            if self.params:
-                self.params.put('NavDestination', {
-                    'latitude': float(lat), 'longitude': float(lon),
-                    'place_name': f'Convoy: {friend_id}' if friend_id else 'Convoy',
-                })
-            logger.info('%s: convoy lead → %s (%.5f, %.5f)', self._name, friend_id, lat, lon)
-            return protocol.make_ack(protocol.MessageType.CMD_CONVOY_LEAD)
-        except Exception as e:
-            logger.exception('%s: convoy lead error', self._name)
-            return protocol.make_error(f'Convoy lead failed: {e}')
-
-    def _handle_convoy_cancel(self, frame: protocol.Frame) -> protocol.Frame:
-        try:
-            if self.params:
-                self.params.remove('NavDestination')
-            logger.info('%s: convoy cancelled', self._name)
-            return protocol.make_ack(protocol.MessageType.CMD_CONVOY_CANCEL)
-        except Exception as e:
-            return protocol.make_error(f'Convoy cancel failed: {e}')
-
-    def _handle_obd(self, frame: protocol.Frame) -> protocol.Frame:
-        if not self.pm or not messaging:
-            return protocol.make_error('OBD not available')
-        try:
-            cmd = frame.to_json().get('command', '')
-            if cmd:
-                msg = messaging.new_message('obdCommand')
-                msg.obdCommand.command = cmd
-                self.pm.send('obdCommand', msg)
-                return protocol.make_ack(protocol.MessageType.CMD_OBD_REQUEST)
-        except Exception:
-            logger.exception('%s: OBD error', self._name)
-        return protocol.make_error('Invalid OBD command')
-
-    def _handle_get_vehicle_info(self, frame: protocol.Frame) -> protocol.Frame:
-        if not self.sm:
-            return protocol.make_error('Vehicle info not available')
-        self.sm.update(0)
-        if not self.sm.updated['obdState']:
-            return protocol.make_error('Vehicle not detected yet')
-        try:
-            obd = self.sm['obdState']
-            return protocol.make_vehicle_info(vin=obd.vin, vehicle_type=obd.vehicleType, make=obd.make)
-        except Exception as e:
-            return protocol.make_error(f'Vehicle info error: {e}')
+    # handle_frame() and its NCP command dispatch (CMD_NAVIGATE, CMD_PAIR,
+    # RADAR_PAIR_CONTROL, etc.) were deleted here — unreachable in production
+    # since nothing registers an NCP transport anymore (see module docstring).
+    # publish_vehicle_data() below is the one handler still live, shared with
+    # the PLP v5 vehicle.data path.
 
     def publish_vehicle_data(self, data: dict) -> None:
         """Build and publish the `vehicleData` cereal message from an
-        interpreted-OBD JSON body — shared by the raw NCP frame path
-        (`_handle_vehicle_data` below) and the PLP v5 `vehicle.data` path
-        (`CompanionHandlers.on_vehicle_data`, wired in `bluetoothd.py`) so
-        `adaptd` sees the same message regardless of which transport the
-        phone used.
+        interpreted-OBD JSON body. Called from the PLP v5 `vehicle.data`
+        path (`CompanionHandlers.on_vehicle_data`, wired in `bluetoothd.py`)
+        — the only path left; the raw-NCP-frame path that used to share
+        this method was deleted along with handle_frame().
         """
         if not self.pm or not messaging:
             return
@@ -334,121 +199,6 @@ class NCPSession:
         vd.vehicleType       = data.get('vehicleType', '')
         vd.timestamp         = data.get('timestamp', int(time.time() * 1e9))  # noqa: TID251
         self.pm.send('vehicleData', msg)
-
-    def _handle_vehicle_data(self, frame: protocol.Frame) -> protocol.Frame:
-        if not self.pm or not messaging:
-            return protocol.make_error('Vehicle data not available')
-        try:
-            self.publish_vehicle_data(frame.to_json())
-            return protocol.make_ack(protocol.MessageType.CMD_VEHICLE_DATA)
-        except Exception:
-            logger.exception('%s: vehicle data error', self._name)
-            return protocol.make_error('Vehicle data failed')
-
-    def _handle_voice_intent(self, frame: protocol.Frame) -> protocol.Frame:
-        if not self.pm or not messaging:
-            return protocol.make_error('Voice not available')
-        try:
-            data = frame.to_json()
-            msg = messaging.new_message('voiceCommandRequest')
-            msg.voiceCommandRequest.command = json.dumps({
-                'type': 'voice_intent',
-                'action': data.get('action', ''),
-                'params': data.get('params', {}),
-                'commandId': data.get('commandId', ''),
-            })
-            self.pm.send('voiceCommandRequest', msg)
-            return protocol.make_ack(protocol.MessageType.CMD_VOICE_INTENT)
-        except Exception as e:
-            return protocol.make_error(f'Voice intent failed: {e}')
-
-    def _handle_driving_profile(self, frame: protocol.Frame) -> protocol.Frame:
-        try:
-            profile = frame.to_json().get('profile', 'standard')
-            _MAP = {
-                'aggressive': '0', 'standard': '1', 'relaxed': '2', 'traffic': '3',
-                'eco': '2', 'sport': '0', 'normal': '1', 'range_saver': '3',
-            }
-            if self.params:
-                self.params.put_nonblocking('LongitudinalPersonality', _MAP.get(profile, '1'))
-            logger.info('%s: driving profile → %s', self._name, profile)
-            return protocol.make_ack(protocol.MessageType.CMD_DRIVING_PROFILE)
-        except Exception as e:
-            return protocol.make_error(f'Driving profile failed: {e}')
-
-    def _handle_mission_guidance(self, frame: protocol.Frame) -> protocol.Frame:
-        try:
-            data = frame.to_json()
-            if self.pm and messaging:
-                msg = messaging.new_message('voiceCommandRequest')
-                msg.voiceCommandRequest.command = json.dumps({
-                    'type': 'mission_guidance',
-                    'guidanceType': data.get('guidanceType', ''),
-                    'message': data.get('message', ''),
-                    'targetSoc': data.get('targetSoc'),
-                    'suggestedSpeed': data.get('suggestedSpeed'),
-                })
-                self.pm.send('voiceCommandRequest', msg)
-            return protocol.make_ack(protocol.MessageType.CMD_MISSION_GUIDANCE)
-        except Exception as e:
-            return protocol.make_error(f'Mission guidance failed: {e}')
-
-    def _handle_pair(self, frame: protocol.Frame) -> protocol.Frame:
-        try:
-            code = frame.to_json().get('code', '')
-            stored = b''
-            if self.params:
-                stored = self.params.get('BluetoothPairingPin') or b''
-            stored_str = stored.decode() if isinstance(stored, bytes) else stored
-            if stored_str and code == stored_str:
-                self._is_paired = True
-                if self.params:
-                    self.params.put('NavPilotPaired', '1')
-                    self.params.put('BluetoothPairingActive', '0')
-                logger.info('%s: NCP pair accepted', self._name)
-                return protocol.Frame.from_json(protocol.MessageType.RESPONSE_PAIR, {'success': True})
-            logger.warning('%s: NCP pair rejected (code mismatch)', self._name)
-            return protocol.Frame.from_json(protocol.MessageType.RESPONSE_PAIR,
-                                            {'success': False, 'error': 'invalid_code'})
-        except Exception as e:
-            return protocol.make_error(f'Pair failed: {e}')
-
-    def _handle_unpair(self, frame: protocol.Frame) -> protocol.Frame:
-        self._is_paired = False
-        if self.params:
-            self.params.put('NavPilotPaired', '0')
-        logger.info('%s: unpaired', self._name)
-        return protocol.make_ack(protocol.MessageType.CMD_UNPAIR)
-
-    def _handle_search_fallback(self, frame: protocol.Frame) -> protocol.Frame:
-        try:
-            request_id = frame.to_json().get('requestId', 'unknown')
-            return protocol.Frame.from_json(protocol.MessageType.SEARCH_RESPONSE, {
-                'protocolVersion': protocol.PROTOCOL_VERSION,
-                'msgType': 'SearchResponse',
-                'requestId': request_id,
-                'success': False,
-                'error': {'code': 'SEARCH_UNAVAILABLE', 'message': 'Device-side search not supported'},
-                'fallback': True,
-                'results': [],
-            })
-        except Exception as e:
-            return protocol.make_error(f'Search error: {e}')
-
-    def _handle_radar_pair_control(self, frame: protocol.Frame) -> protocol.Frame:
-        """navpilot service tool: {"open": bool} → persisted BLERadarPairingOpen
-        param (ble_central re-reads it within its TTL). Mirrors the ACK/error
-        reply semantics of the other inbound commands."""
-        try:
-            open_window = bool(frame.to_json().get('open', False))
-            if self.params:
-                self.params.put('BLERadarPairingOpen', '1' if open_window else '0')
-            logger.info('%s: radar pairing window %s (service tool)',
-                        self._name, 'OPEN' if open_window else 'CLOSED')
-            return protocol.make_ack(protocol.MessageType.RADAR_PAIR_CONTROL)
-        except Exception as e:
-            logger.exception('%s: radar pair control error', self._name)
-            return protocol.make_error(f'Radar pair control failed: {e}')
 
     def _send_blind_spot(self) -> None:
         """Build and send one BlindSpot (0x0602 / PLP perception.blind_spot) frame from current cereal state."""
