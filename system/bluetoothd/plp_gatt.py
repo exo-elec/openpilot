@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """PLP v5 over BLE GATT (ExoPilot boards; a comma 3 has no BLE hardware).
 
-A second GATT application beside the Nordic UART one (ble_gatt.py, NCP v4.1), so an old NCP-only app never sees PLP and a new app picks the PLP service when it exists:
+The only BLE GATT application NavPilot ever sees (the legacy NCP v4.1 Nordic
+UART service, formerly ble_gatt.py, is retired now that NavPilot is PLP-only):
 
     Service:  0ac2bfc2-457f-4979-b921-4ff0946bd329   (proposed UUID, to be reserved)
     RX char:  0ac2bfc3-...                           (phone -> device, write without response)
@@ -21,8 +22,8 @@ from exopilot.system.plp.companion import CompanionHandlers
 from exopilot.system.plp.hello import Hello
 from exopilot.system.plp.locate import LocateSink
 from exopilot.system.plp.session import PlpSession
-from openpilot.system.bluetoothd.ble_gatt import (BLUEZ_SVC, DBUS_AVAILABLE, GATT_CHAR_IFACE, GATT_MGR_IFACE, GATT_SVC_IFACE, OBJMGR_IFACE, PROPS_IFACE, NotSupported,
-                                                  dbus, dbus_method, dbus_signal)
+from openpilot.system.bluetoothd.gatt_common import (BLUEZ_SVC, DBUS_AVAILABLE, GATT_CHAR_IFACE, GATT_MGR_IFACE, GATT_SVC_IFACE, OBJMGR_IFACE, PROPS_IFACE, NotSupported,
+                                                      dbus, dbus_method, dbus_signal)
 
 logger = logging.getLogger('bluetoothd.plp_gatt')
 

@@ -42,10 +42,7 @@ def test_hello_over_the_characteristics_and_disconnect_drops_the_session():
   assert p.session is None
 
 
-def test_uuids_differ_from_the_ncp_service_and_a_write_before_subscribe_is_ignored():
-  from openpilot.system.bluetoothd import ble_gatt
-  assert plp_gatt.PLP_SERVICE_UUID != ble_gatt.NUS_SERVICE_UUID
-  assert plp_gatt.PLP_APP_PATH != ble_gatt.GATT_APP_PATH
+def test_a_write_before_subscribe_is_ignored():
   p = plp_gatt.PlpGATT()
   p._on_write(b'junk', 185)           # no session yet: nothing happens
   assert p.session is None

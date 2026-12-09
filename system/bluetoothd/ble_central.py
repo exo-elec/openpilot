@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """BLE GATT central for ESP32-S3 corner radars — publishes cereal `radarCornerTracks`.
 
-This module is the BLE CENTRAL counterpart to ble_gatt.py (which is the
-PERIPHERAL for the NavPilot phone app). It connects to up to 4 ESP32-S3
+This module is the BLE CENTRAL counterpart to plp_gatt.py (which is the
+PERIPHERAL for NavPilot). It connects to up to 4 ESP32-S3
 corner radar nodes, each of which runs an on-node Kalman tracker with
 occlusion coasting and streams the resulting tracked-object list over GATT
 notifications, in a wire shape strictly matching the real NanoRadarCore
@@ -503,7 +503,7 @@ class CornerPairTable:
 class BLECentral:
     """BLE central for up to 4 ESP32-S3 corner radar peripherals.
 
-    Lifecycle mirrors GATTD: __init__ (reads params) → setup(bus) → start()
+    Lifecycle mirrors PlpGATT: __init__ (reads params) → setup(bus) → start()
     → stop(). No-ops entirely when the BluetoothRadarEnabled param is off.
     """
 

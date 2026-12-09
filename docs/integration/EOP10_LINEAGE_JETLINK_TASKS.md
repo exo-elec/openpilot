@@ -379,3 +379,94 @@ matching navpilot-side removal (`frame_protocol.dart`'s `Frame`/
 already-dead pair-with-code flow, `ncp_write_queue.dart`, and NCP-aware
 transport/UI files) — none of the navpilot client-side removal has started
 yet either.
+
+### NCP retirement, part 2: BLE GATT legacy service removed, SPP reduced to ELM327-only (2026-12-09)
+
+**Shipped this pass** (pending commit/push as part of this entry):
+- Deleted `system/bluetoothd/ble_gatt.py` — the legacy NCP v4.1 Nordic UART
+  BLE GATT service. NavPilot (now only ever running on the TBOX, no separate
+  phone — see part 1 above) can no longer open an NCP connection over BLE at
+  all; it only ever reaches `plp_gatt.py`'s PLP v5 GATT service.
+- New `system/bluetoothd/gatt_common.py`: `plp_gatt.py` imported shared
+  BlueZ/D-Bus plumbing (interface name constants, the D-Bus-exception
+  factory, the `dbus_method`/`dbus_signal` no-op fallbacks) from
+  `ble_gatt.py`, so that had to be extracted into its own module *before*
+  `ble_gatt.py` could be deleted. `plp_gatt.py`'s import now points here.
+- `system/bluetoothd/bluetoothd.py`: dropped the `ble_gatt`/`GATTD` import,
+  construction, `setup()/start()/stop()` calls; PLP-over-BLE is now the only
+  GATT service it starts.
+- `system/bluetoothd/spp.py`: this file used to mux TWO protocols on one
+  RFCOMM socket — NCP-framed JSON (for NavPilot itself, as a fallback
+  transport) and raw ELM327 ASCII (for third-party OBD-scanner apps,
+  unrelated to NavPilot). With NavPilot TBOX-only/BLE-only now, the
+  NCP-framed half is also dead, so `spp.py` is now a pure ELM327↔obd2d
+  bridge: removed `Client`'s NCP-frame sniffing/dispatch, `SPPD._handle_frame`,
+  and the `add_transport('spp', ...)`/`remove_transport('spp')` session
+  registration. `SPPD` still holds a shared `NCPSession` purely for its
+  `pm` (so `obdCommand` publishes through the one PubMaster this process
+  is allowed — msgq rejects duplicate publishers), not as a transport.
+- `system/bluetoothd/ncp_session.py`, `ble_central.py`: docstrings updated —
+  `NCPSession` is now explicitly documented as dormant-for-the-companion-link
+  (kept alive only because 3 existing test files call `handle_frame()` and
+  its helper methods directly, and because `publish_vehicle_data()` /
+  the radar-pair-status / blind-spot builders are still live, shared with
+  PLP). `ble_central.py` no longer cross-references the deleted module.
+- `system/bluetoothd/tests/test_plp_gatt.py`: removed the one test that
+  imported `ble_gatt` directly to assert its UUID/path didn't collide with
+  PLP's — moot once that module doesn't exist.
+
+**Explicitly NOT done in this pass** (deferred, not forgotten):
+- `NCPSession.handle_frame()`'s ~15 command-dispatch handler methods
+  (`_handle_navigate`, `_handle_driving_profile`, `_handle_pair`, etc.) are
+  now **unreachable in production** but were left in place, because 3
+  existing test files (`test_radar_pair.py`, `test_protocol.py`,
+  `test_blindspot.py`) call `handle_frame()` and these methods directly —
+  deleting them means rewriting those tests too, which wasn't attempted in
+  this session. The dead NCP half of `_send_telemetry()`'s `_send_frame()`
+  calls is the same story (guarded by `is_connected()`, which is now always
+  False since nothing registers a transport — harmless no-op, not deleted).
+- Navpilot (the Flutter app, separate repo) client-side NCP removal has
+  **not started at all**: `frame_protocol.dart`'s `Frame`/`MessageType`
+  framing classes, `client.dart`'s ~20 NCP-fallback command branches, the
+  already-dead pair-with-code flow, and the NCP-aware labels/logic in
+  `ncp_write_queue.dart`, `ble_transport_service.dart`,
+  `pilot_link_adapters.dart`, `pilot_link_manager.dart`,
+  `pilot_control_sheet.dart`, `ble_scan_sheet.dart`, `telemetry_screen.dart`
+  are all still exactly as they were. None of these have been read in
+  detail yet either.
+- `system/bluetoothd/protocol.py` itself (the actual NCP wire-format
+  module — `Frame`/`MessageType`/CRC16) has not been touched; it's still
+  imported by `ncp_session.py` and the 3 test files above and is fully
+  functional, just unreachable via any transport now.
+
+**Verification status**: `ruff check` and `python3 -m py_compile` pass
+clean on every file touched this pass. A full repo-wide grep confirms no
+remaining import of `ble_gatt`/`GATTD`/`self.gattd`/`Client(on_frame=...)`
+anywhere. **Could not run the actual pytest suite** for
+`system/bluetoothd/tests/` in this dev container — confirmed (by stashing
+today's changes and re-running) that `ValueError: Unknown platform: pc` in
+`exopilot/system/hardware/registry.py` already blocks collection of every
+file under `system/bluetoothd/tests/` *before* today's changes too; this is
+the same pre-existing environment gap noted earlier in this doc (missing
+`pycapnp`, broken `Params` Cython stub). **A real build/CI run should
+confirm `test_radar_pair.py`, `test_protocol.py`, `test_blindspot.py`,
+`test_plp_gatt.py`, `test_ble_central.py`, `test_device.py` all still pass**
+before this lands anywhere that matters.
+
+**Architecture decision recorded here for the first time in this doc** (see
+part 1 above for the PLP vehicle.data work it doesn't affect): **no more
+separate handheld phone** — NavPilot's only deployment target is the TBOX
+itself. Reason given: an uncontrolled phone environment can't guarantee
+it's foregrounded/connected/present; the TBOX is dedicated, always-on,
+wired into the car, and its screen *is* the car's display. This is what
+made SPP's NCP-framed half (a fallback transport for NavPilot itself, not
+just third-party scanners) safely removable in this pass, not just the
+BLE GATT service — a TBOX-fixed Android device reliably has BLE, so the
+classic-Bluetooth NavPilot fallback is no longer needed either.
+
+**Next step, in order**: (1) get this pass verified by a real build/CI run
+(pycapnp + full hardware stack), (2) decide whether to actually delete
+`NCPSession`'s dead handler methods + rewrite the 3 tests that exercise
+them directly, or leave them as documented dead code indefinitely, (3) only
+then start the navpilot (Flutter) client-side NCP removal — a completely
+separate repo and has not been touched for this at all yet.
