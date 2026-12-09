@@ -501,3 +501,65 @@ through this session — no on-device verification was possible for this or
 the previous entry's changes regardless of the above. Both entries' changes
 are lint/compile/schema verified only; still need a real build or bench run
 to confirm end to end.
+
+### NCP retirement, part 3: dead handler methods deleted, test suites updated (2026-12-10)
+
+**Shipped**: `NCPSession.handle_frame()` and its ~15 command-dispatch
+handlers (`_handle_navigate`, `_handle_pair`/`_handle_unpair`,
+`_handle_driving_profile`, `_handle_voice_intent`, `_handle_mission_guidance`,
+`_handle_obd`, `_handle_get_vehicle_info`, `_handle_convoy_lead`/`_cancel`,
+`_handle_radar_pair_control`, `_handle_search_fallback`, plus the inline
+`DEVICE_CAPABILITIES`/`PING` branches) — all deleted. Confirmed by grep
+these had zero callers left outside 2 test files, now that both NCP
+transports are gone (parts 1–2 above). `publish_vehicle_data()` is kept —
+it's the one handler still reachable, from the PLP v5 `vehicle.data` path.
+Also dropped `_is_paired` (write-only once its only reader,
+`DEVICE_CAPABILITIES`, was deleted) and the now-unused `json` import.
+
+Deleted `TestConvoy` (`test_protocol.py`) and `TestRadarPairControl`
+(`test_radar_pair.py`) — the only things left calling `handle_frame()`.
+**Radar-pair-control has a live PLP replacement already tested**
+(`test_plp_companion.py::test_perception_blind_spot_and_radar_pair_control_roundtrip`).
+**Convoy does not** — multi-car convoy was never rebuilt on PLP, so this is
+a real feature gap to track (not a regression introduced here: NCP convoy
+was already unreachable after parts 1–2, this commit just removed the
+tests that were the last thing exercising it).
+
+**Verification this pass — a real improvement over parts 1–2**: installed
+`pycapnp` and confirmed the cereal rename from part 1 actually round-trips
+(`custom.VehicleData.new_message()`, `log.Event.new_message()` +
+`.init('vehicleData')`, both read back correctly). Traced the remaining
+blocker for running `system/bluetoothd/tests/*` end-to-end to a missing
+`msgq` module (`cereal.messaging`'s compiled IPC layer, imported
+transitively by `openpilot.system.bluetoothd`'s package `__init__.py` —
+installing pyzmq and pycapnp got past the two blockers before it, this is
+the one still standing). **Did not attempt to install `msgq`** — it's a
+vendored/compiled package in this codebase, not a normal PyPI dependency,
+and that pip install was declined by the environment's own permission
+classifier when tried. `exopilot/tests/test_plp_companion.py` (pure Python,
+no msgq dependency) run and pass: 10/10.
+
+**Open decision for the repo owner**: whether/how to get `msgq` built in
+this dev container (it's presumably built via `scons` normally, the way
+the project is meant to be developed, rather than via pip at all) so
+`system/bluetoothd/tests/*` — including the 2 files just edited — can
+actually run here instead of only being lint/compile/grep-verified. Until
+then, **a real build or CI run should confirm `test_protocol.py`,
+`test_radar_pair.py`, `test_blindspot.py`, `test_ble_central.py`,
+`test_device.py`, `test_plp_gatt.py` all still pass** before any of
+parts 1–3 lands anywhere that matters. Hardware (the physical bench unit)
+remained unplugged for this entire pass too.
+
+**Status of the NCP retirement project as a whole**: host-side (openpilot)
+is now functionally done for its first phase — NCP's BLE and SPP
+transports are gone, the dead command-dispatch code is gone,
+`vehicle.data`/`VehicleData` is PLP's only live path. **Not started at
+all**: the navpilot (Flutter app, separate repo) client-side NCP removal —
+`frame_protocol.dart`'s `Frame`/`MessageType` framing, `client.dart`'s ~20
+NCP-fallback branches, the dead pair-with-code flow, and the NCP-aware
+labels/logic across `ncp_write_queue.dart`, `ble_transport_service.dart`,
+`pilot_link_adapters.dart`, `pilot_link_manager.dart`,
+`pilot_control_sheet.dart`, `ble_scan_sheet.dart`, `telemetry_screen.dart`.
+`system/bluetoothd/protocol.py` itself (the NCP wire-format module) is
+also untouched — still imported by `ncp_session.py` and the 3 remaining
+NCP-aware tests, fully functional, just unreachable via any transport now.
