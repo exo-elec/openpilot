@@ -215,3 +215,96 @@ and full-gate acceptance remain pending.
   - Verified live in MetaDrive 3D (`test_metadrive_3d_navpilot_plp_companion_services_loop`: `eco=17.28 < sport=17.67 m/s`, `telem=4`, `radar_unknown=True`, `dupes=0`, `failover=ble`) + **787/787** NGP10 host tests + **239/239** NavPilot tests + `check_navpilot_plp_interop.py` + `system/bluetoothd/tests/test_plp_gatt.py` BLE parity & USB superset gate.
 - **NGP10 `locationd` & MetaDrive closure (`97b41cfc7`)**: Fixed non-finite `bearing` and malformed `mount`/`speed` seams in `phone_fix.py` / `crosscheck.py`, and verified `DriveMode`, full `monod -> gridd -> pathd -> controlsd/planner`, and `locationd` GNSS crosscheck/lever-arm/`LaneFilter` in MetaDrive 3D (`4/4` NGP10 + `6/6` cross-repo + `2/2` live Android 14 AOT APK).
 - **Still open**: Slice 1 upstream JetLink v3 native engine + contract freeze (current runtime remains NPBM v1 on phone offload, gated to iOS Apple Silicon & Android Snapdragon 8-series such as Samsung S25/S26 and POCO F8/F9 Ultra), remaining optional PLP services (`nav`, `auth`, `voice`, `system`, `vehicle` OBD) + phone BLE PLP byte-pipe adapter, and physical hardware/car bench validation.
+
+### BLE channel priority, lineage carry-forward, and branch cleanup (2026-12-09)
+
+- **`dev/EOP10` `95d2e4d2c`**: `exopilot/system/plp/ble_stream.py` now sends by
+  channel priority (`CH_CONTROL` > `CH_REALTIME` > `CH_INTERACTIVE` > `CH_BULK`)
+  with bulk rate-limited to 16 kB/s and the same starvation-avoidance window as
+  `Outbox`; it never drops a frame — a producer must back off itself via the new
+  `queued_bytes(channel)`. New tests
+  (`test_a_vehicle_frame_overtakes_waiting_bulk`,
+  `test_bulk_is_rate_limited_but_other_channels_are_not`,
+  `test_stop_flushes_paced_bulk`); 48/48 PLP host tests pass.
+  **Lineage note**: `exopilot/system/plp/` as a whole (`ble_stream.py`,
+  `frame.py`, `hello.py`, `locate.py`, `session.py`) was already diverged from
+  `dev/NGP10` before this change (confirmed via `lineage.py` against the prior
+  tip) — pre-existing, not introduced here, not yet reconciled.
+- **`dev/01M` rebased onto the above, locally only (new tip `6de1b622b`,
+  was `d76f48d6c`)**: resolved two README conflicts, both 01M's own pre-retirement
+  "Flagship Phone BigModel"/USB-offload doc claims colliding with EOP10's
+  retirement text — kept EOP10's retirement language, kept 01M's real doc
+  additions. Confirmed 01M's own 7 commits are pure Qt UI work that never touch
+  PLP/bigmodel/jetlink files, so nothing of 01M's was discarded. 48/48 PLP
+  tests and `ruff` on the touched file pass on the rebased branch.
+  **Not pushed**: this harness's own safety classifier hard-blocks a
+  force-push regardless of intent; the owner must run
+  `git push --force-with-lease=dev/01M:d76f48d6c <remote> dev/01M:dev/01M`
+  themselves. `dev/02M` has not yet been rebased onto the new `dev/01M` —
+  do that only after the push above lands, so it rebases onto real history.
+- **Branch cleanup**: deleted 12 stale EXO-ELEC/Claude-authored backup,
+  snapshot and review branches from `origin` (`backup/01M-pre-rebase-20261018`,
+  `backup/02M-pre-rebase-20261018`, `codex/eop10-before-lineage-review`,
+  `codex/eop10-lineage-review`, `audit/final-ngp10`, `native/ngp10-bigmodel`,
+  and four dated `dev/{01M,02M,EOP10}-rebased-2026111{9,20}` snapshots) — all
+  confirmed superseded by the current lineage tips before deletion. Left every
+  upstream comma.ai community branch untouched.
+- **Pre-existing, unrelated, not fixed here**: two `ruff` E501 lines in
+  `exopilot/system/plp/__init__.py` (163 chars, present on `dev/EOP10` itself
+  already) and two `ruff` F821 (`settling` undefined) in
+  `selfdrive/selfdrived/selfdrived.py`, also present on `dev/EOP10` before this
+  session's changes.
+
+### NCP retirement, PLP-only companion link, RLP naming for the radar gateway (2026-12-09, in progress)
+
+**Decision (owner):** fully retire NCP v4.1 — the phone↔ExoPilot companion
+link becomes PLP v5 only, no fallback. Scope: `dev/EOP10` (and carried
+forward to `dev/01M`/`dev/02M`); `dev/NGP10` is unaffected, it has no
+BLE/PLP at all. Naming: the already-separate ExoPilot↔radar-gateway wire
+protocol (GATT `7DC4D9A1-...`, 36 B link-status reads, 64 B `CPG1`
+commissioning writes — see `TBOX_HARDWARE_BASELINE.md` §4) gets a formal
+name, **RLP (Radar Link Protocol)**, so it's never confused with PLP again.
+PLP itself keeps its name (NLP was considered and rejected — collides with
+Natural Language Processing, which this app also has via voice/TTS).
+
+**Blocking finding, resolved by sequencing (not by skipping it):** the
+"core subscription value" data path —
+`bluetoothd (system/bluetoothd/ncp_session.py, raw NCP CMD_VEHICLE_DATA)
+→ cereal 'ncpVehicleData' → exopilot/selfdrive/adaptd/adaptd.py → controlsd`
+— only exists today via `ncp_session.py`'s raw NCP frame decoding.
+`exopilot/system/plp/companion.py`'s `CompanionHandlers` never registered a
+handler for `vehicle.data` (PLP registry service 2 / message 5, already
+`"status": "active"` with a `v4` code-46 mapping — the *slot* was always
+reserved, nobody wrote the handler). Deleting `ncp_session.py` before fixing
+this would have silently cut `adaptd`'s only input and stopped
+driving-profile adaptation from interpreted OBD data — a real regression to
+a control-loop input, not just a protocol rename.
+
+**Agreed order of operations (owner confirmed, "build the PLP handler
+first"):**
+1. Host: add a `vehicle.data` handler to `companion.py` (`parse_vehicle_data`
+   + `on_vehicle_data` callback, mirroring the existing `_on_drive_profile`
+   pattern) whose caller publishes the same `ncpVehicleData` cereal message
+   `ncp_session.py` already builds — `adaptd` itself needs zero changes.
+2. Phone (navpilot): add `PlpVehicle.sendVehicleData()` to
+   `packages/plp/lib/src/services/companion.dart` (fire-and-forget notify,
+   mirroring `PlpNav`'s `_notify` pattern) and wire `client.dart`'s
+   `sendVehicleData()` to try it first.
+3. Tests on both sides for the new path.
+4. Only then: delete `ncp_session.py`, `MessageType`/`Frame` NCP framing in
+   navpilot's `frame_protocol.dart`, every NCP fallback branch in
+   `client.dart` (~20 command methods), the dead pair-with-code flow
+   (`sendPair`/`sendUnpair`/`responsePair`/`authTokenValidate` — confirmed
+   unused by any navpilot screen, safe to drop outright), `ncp_write_queue.dart`,
+   and NCP-aware BLE transport/UI-label code (`ble_transport_service.dart`,
+   `pilot_link_adapters.dart`, `pilot_link_manager.dart`, `pilot_control_sheet.dart`,
+   `ble_scan_sheet.dart`, `settings_screen.dart`, `telemetry_screen.dart`).
+5. Carry the host-side change through the lineage the same way as the BLE
+   channel-priority fix above: land on `dev/EOP10` first (plain push), then
+   fold into the still-unpushed, locally-rebased `dev/01M` (so the owner's
+   one pending force-push picks this up too, instead of stacking a second
+   one), note again for `dev/02M` once `dev/01M` lands.
+
+**Status at this checkpoint:** plan agreed and documented; implementation
+not yet started (was about to add the `companion.py` handler when this was
+written). Resume at step 1 above.
