@@ -91,7 +91,7 @@ Zones: **rail 88 px | main 1000 px | dock 512 px** only when the width is
 ## Links: radar and phone both end at openpilot
 
 ```
-corner radars --BLE--> openpilot <--PLP (USB cable, BLE)-- NavPilot (phone / TBOX) --internet--> cloud
+corner radars + OBD2 dongle --BLE--> openpilot <--PLP (USB cable, BLE)-- NavPilot (phone / TBOX) --internet--> cloud
 ```
 
 - openpilot is the hub. It is the BLE central for the corner radars
@@ -108,19 +108,28 @@ corner radars --BLE--> openpilot <--PLP (USB cable, BLE)-- NavPilot (phone / TBO
   at once has not been run on a board; check it before relying on both links
   together, and keep the USB cable as the phone link that does not compete.
 
-## OBD2 over BLE, through NavPilot (owner, 2026-12-13)
+## OBD2 over BLE, straight to openpilot (owner, 2026-12-13)
+
+Everything is centralised on openpilot: radars and the OBD2 dongle both connect
+to it, and NavPilot talks only to openpilot (never to a radar or dongle).
 
 ```
-OBD2 dongle --BLE--> NavPilot --PLP vehicle.data (interpreted)--> openpilot
+corner radars --BLE--+
+OBD2 dongle ---BLE---+--> openpilot (BLE central, owns state) <--PLP-- NavPilot
 ```
 
-openpilot stops owning OBD2: the on-device pairing panel (`OBD2Settings`,
-classic ELM327) goes, and the Display/Settings screen only shows read-only OBD
-status. Pairing, PID choice and polling live in NavPilot, which already sends
-interpreted OBD telemetry (`vehicle.data`, id 5) and receives `vehicle.obd_request`
-(id 4) in `exopilot/system/plp/registry.json`. To set up (new, to be added to the
-registry): `vehicle.obd_setup` (p2d: dongle name, state, PID set) and
-`vehicle.obd_status` (d2p: connected / searching / no data / blocked, last sample age).
+- openpilot is the BLE central for the dongle exactly as for the radars
+  (`system/bluetoothd/ble_central.py`), and publishes the readings to NavPilot
+  (d2p). The on-device OBD2 panel stays, restyled and grouped with the radars under
+  Settings > Devices; pairing happens there or from NavPilot (full access, rule 4).
+- The earlier idea of NavPilot owning the dongle is dropped: the phone's
+  `vehicle.obd_request` / `vehicle.data` (ids 4, 5) stay only for phone-sourced
+  data. New PLP messages are needed so NavPilot can operate the dongle too:
+  `vehicle.obd_setup` (p2d request: scan, pair, forget, PID set) and
+  `vehicle.obd_status` (d2p: connected / searching / no data / blocked, sample age).
+- Cost: the board's one BLE adapter now serves radars, dongle and phone. Check
+  that on a board (central x2 + peripheral) before relying on it; the USB cable
+  stays the phone link that does not compete for the adapter.
 
 **Can a cheap Chinese dongle work? Partly, and it must be tested on the car.**
 
@@ -136,7 +145,7 @@ registry): `vehicle.obd_setup` (p2d: dongle name, state, PID set) and
   Mini failed to parse responses ([ABRP Dolphin Mini](https://abrp.featurebase.app/p/byd-dolphin-mini-39-kwh)). These are single-user posts, not confirmed.
   Standard mode-01 PIDs are the safe floor; BYD battery PIDs are community-mapped only.
 - Safety: the dongle is read-only data for display and cruising hints; it must never
-  be a control path. No key in `vehicle.obd_setup` can write to the car.
+  be a control path. No field in `vehicle.obd_setup` can write to the car.
 - Not verified: no dongle, car or phone was tested for this document. Next step is a
   bench log: scan the GATT table of the dongle you intend to buy, then run
   `ATZ`, `ATE0`, `0100`, `010D` against the real car and record what answers.

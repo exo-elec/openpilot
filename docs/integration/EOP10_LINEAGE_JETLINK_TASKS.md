@@ -581,7 +581,7 @@ is BYD protocol testing only: do not touch it.
   changes. 02M rebased onto it.
 - Design: `docs/eop/ui_design/LAYOUT_01M_02M.md` covers the 88 px rail, Home,
   onroad controls, the 02M dock, driver side (left or right, 01M/02M only), radar and
-  phone links to openpilot, OBD2 over BLE through NavPilot, and full control
+  phone links to openpilot, OBD2 over BLE straight to openpilot (centralised, not via NavPilot), and full control
   access from either screen with the parked-only list.
 
 **Not done** (in this order)
@@ -589,13 +589,13 @@ is BYD protocol testing only: do not touch it.
 1. Build the layout: rail + Home, onroad controls, settings list, 02M dock, driver-side
    setting. One screen per commit; `ui_snapshot` at 1024x600 and 1600x600.
 2. About 140 raw-hex literals and the dark cards (OBD2, assistant, input dialogs,
-   networking overlay, onboarding) still use old colours; `obd2_settings.cc` is removed
-   by the OBD change, so skip it.
-3. Protocol: PLP `vehicle.obd_setup` / `vehicle.obd_status`, and a "setting set /
+   networking overlay, onboarding) still use old colours; `obd2_settings.cc` stays (OBD2
+   dongle pairs to openpilot) and moves under Settings > Devices.
+3. Protocol: PLP `vehicle.obd_setup` (NavPilot operates the board's dongle) / `vehicle.obd_status`, and a "setting set /
    setting changed" pair so NavPilot can operate every control (NavPilot cannot write
    VTSC/MTSC today).
 4. Bench: GATT scan of the chosen BLE OBD2 dongle, then `ATZ`, `ATE0`, `0100`, `010D`
-   on the BYD; check one BLE adapter as central (radars) and peripheral (phone) at once.
+   on the BYD; check one BLE adapter as central (radars + OBD2 dongle) and peripheral (phone) at once.
 5. Owner: confirm the parked-only list; 02M dock card order.
 
 **Verified:** branch ancestry, `compileall`, `qt5_ui_lint.py` 0 errors, `theme.cc`,
