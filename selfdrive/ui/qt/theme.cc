@@ -34,7 +34,7 @@ QString controlStyle(Control kind) {
   auto rgb = [](const QColor &c) { return c.name(QColor::HexRgb); };
   auto argb = [](const QColor &c) { return c.name(QColor::HexArgb); };
   const QString text_disabled = argb(QColor(CONTROL_TEXT.red(), CONTROL_TEXT.green(), CONTROL_TEXT.blue(), 0x77));
-  const QString outline = rgb(OUTLINE);
+  const QString outline = rgb(BORDER);
 
   if (kind == Control::VALUE) {
     return QString(R"(
@@ -54,9 +54,9 @@ QString controlStyle(Control kind) {
   QColor bg = CONTROL_BG, pressed = CONTROL_BG_PRESSED, fg = CONTROL_TEXT;
   QString border = QString("1px solid %1").arg(outline);
   if (kind == Control::PRIMARY) {
-    bg = PRIMARY; pressed = PRIMARY.lighter(125); fg = WHITE; border = "none";
+    bg = PRIMARY; pressed = PRIMARY.darker(115); fg = TEXT_ON_ACCENT; border = "none";
   } else if (kind == Control::DANGER) {
-    bg = DANGER; pressed = DANGER.lighter(120); fg = WHITE; border = "none";
+    bg = DANGER; pressed = DANGER_PRESSED; fg = TEXT_ON_ACCENT; border = "none";
   }
 
   QString qss = QString(R"(
@@ -75,20 +75,17 @@ QString controlStyle(Control kind) {
   if (kind == Control::SEGMENTED) {
     // The choices sit on their own line under the title (MultiButtonControl),
     // so they keep the full control size.
-    QColor checked_off = PRIMARY;
-    checked_off.setAlpha(0x99);
-    const QString checked_off_fg = argb(QColor(WHITE.red(), WHITE.green(), WHITE.blue(), 0xcc));
     qss += QString(R"(
       QPushButton { padding: 0 16px; }
       QPushButton:checked:enabled { color: %1; background-color: %2; border: 1px solid %2; }
-      QPushButton:checked:disabled { color: %4; background-color: %3; border: 1px solid %3; }
-    )").arg(rgb(WHITE), rgb(PRIMARY), argb(checked_off), checked_off_fg);
+      QPushButton:checked:disabled { color: %1; background-color: %3; border: 1px solid %3; }
+    )").arg(rgb(TEXT_ON_ACCENT), rgb(PRIMARY), rgb(PRIMARY_DISABLED));
   }
   return qss;
 }
 
 QString styleSheet(std::initializer_list<Component> components) {
-  QStringList parts = {readSheet("base"), readSheet("dark_automotive")};
+  QStringList parts = {readSheet("base"), readSheet("light")};
   for (Component c : components) {
     parts << readSheet(componentName(c));
   }

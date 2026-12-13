@@ -10,7 +10,7 @@ void Sidebar::drawButton(QPainter &p, const QRect &r, const QPixmap &icon, const
   // Interactive CTA card: SURFACE_RAISED fill, PRIMARY teal tab (distinct from
   // non-interactive hardware metric bars), and OUTLINE border.
   p.setPen(Qt::NoPen);
-  p.setBrush(pressed ? theme::OUTLINE : theme::SURFACE_RAISED);
+  p.setBrush(pressed ? theme::BORDER : theme::SURFACE_ELEVATED);
   p.drawRoundedRect(r, 12, 12);
 
   p.setBrush(theme::PRIMARY);
@@ -18,7 +18,7 @@ void Sidebar::drawButton(QPainter &p, const QRect &r, const QPixmap &icon, const
   p.drawRoundedRect(QRect(r.x() + 3, r.y() + 3, 70, r.height() - 6), 10, 10);
   p.setClipping(false);
 
-  QPen pen(theme::OUTLINE);
+  QPen pen(theme::BORDER);
   pen.setWidth(2);
   p.setPen(pen);
   p.setBrush(Qt::NoBrush);
@@ -30,7 +30,7 @@ void Sidebar::drawButton(QPainter &p, const QRect &r, const QPixmap &icon, const
   const QRect content = r.adjusted(20, 0, 0, 0);  // right of the tab
   int x = content.x() + (content.width() - icon.width() - gap - text_w) / 2;
   p.drawPixmap(x, r.y() + (r.height() - icon.height()) / 2, icon);
-  p.setPen(theme::TEXT);
+  p.setPen(theme::TEXT_PRIMARY);
   p.drawText(QRect(x + icon.width() + gap, r.y(), text_w + 2, r.height()), Qt::AlignLeft | Qt::AlignVCenter, text);
 }
 
@@ -38,7 +38,7 @@ void Sidebar::drawMetric(QPainter &p, const QPair<QString, QString> &label, QCol
   const QRect rect = {15, y, 230, 76};
 
   p.setPen(Qt::NoPen);
-  p.setBrush(theme::SURFACE_RAISED);
+  p.setBrush(theme::SURFACE_ELEVATED);
   p.drawRoundedRect(rect, 12, 12);
 
   p.setBrush(QBrush(c));
@@ -46,13 +46,13 @@ void Sidebar::drawMetric(QPainter &p, const QPair<QString, QString> &label, QCol
   p.drawRoundedRect(QRect(rect.x() + 3, rect.y() + 3, 70, rect.height() - 6), 10, 10);
   p.setClipping(false);
 
-  QPen pen(theme::OUTLINE);
+  QPen pen(theme::BORDER);
   pen.setWidth(2);
   p.setPen(pen);
   p.setBrush(Qt::NoBrush);
   p.drawRoundedRect(rect, 12, 12);
 
-  p.setPen(theme::TEXT);
+  p.setPen(theme::TEXT_PRIMARY);
   p.setFont(InterFont(21, QFont::DemiBold));
   p.drawText(rect.adjusted(20, 0, 0, 0), Qt::AlignCenter, label.first + "\n" + label.second);
 }
@@ -175,7 +175,7 @@ void Sidebar::updateState(const UIState &s) {
     } else if (eth_up) {
       wifiStatus = {{tr("ETH"), tr("OK")}, good_color};
     } else {
-      wifiStatus = {{tr("WIFI"), tr("OFF")}, theme::INACTIVE};
+      wifiStatus = {{tr("WIFI"), tr("OFF")}, theme::NEUTRAL};
     }
   }
   setProperty("wifiStatus", QVariant::fromValue(wifiStatus));
@@ -209,7 +209,7 @@ void Sidebar::updateState(const UIState &s) {
   } else if (cached_gatt_connected || cached_spp_connected) {
     bleStatus = {{tr("BLE"), tr("ON")}, good_color};
   } else {
-    bleStatus = {{tr("BLE"), tr("OFF")}, theme::INACTIVE};
+    bleStatus = {{tr("BLE"), tr("OFF")}, theme::NEUTRAL};
   }
   setProperty("bleStatus", QVariant::fromValue(bleStatus));
 
@@ -221,8 +221,8 @@ void Sidebar::paintEvent(QPaintEvent *event) {
   p.setPen(Qt::NoPen);
   p.setRenderHint(QPainter::Antialiasing);
 
-  p.fillRect(rect(), theme::SIDEBAR_BG);
-  p.setPen(QPen(theme::OUTLINE, 1));
+  p.fillRect(rect(), theme::BACKGROUND);
+  p.setPen(QPen(theme::BORDER, 1));
   p.drawLine(width() - 1, 0, width() - 1, height());
   p.setPen(Qt::NoPen);
 
@@ -244,9 +244,9 @@ void Sidebar::paintEvent(QPaintEvent *event) {
 
   // network
   int x = 35;
-  const QColor gray = theme::INACTIVE;
+  const QColor gray = theme::NEUTRAL;
   for (int i = 0; i < 5; ++i) {
-    p.setBrush(i < net_strength ? theme::TEXT : gray);
+    p.setBrush(i < net_strength ? theme::TEXT_PRIMARY : gray);
     p.drawEllipse(x, 110, 14, 14);
     x += 20;
   }

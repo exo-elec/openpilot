@@ -151,13 +151,16 @@ void OnroadAlerts::paintEvent(QPaintEvent *event) {
   p.drawRoundedRect(r, radius, radius);
 
   if (!is_full) {
-    p.setPen(QPen(is_normal ? theme::OUTLINE : QColor(255, 255, 255, 75), 2));
+    p.setPen(QPen(is_normal ? theme::BORDER : QColor(255, 255, 255, 75), 2));
     p.setBrush(Qt::NoBrush);
     p.drawRoundedRect(r, radius, radius);
   }
 
   // Typography sized cleanly for 600px panel height (and scales cleanly on taller screens)
-  p.setPen(theme::WHITE);
+  // light card for NORMAL, saturated card for warnings: text colour follows the card
+  const QColor fg = is_normal ? theme::TEXT_PRIMARY : theme::WHITE;
+  const QColor fg_soft = is_normal ? theme::TEXT_SECONDARY : QColor(255, 255, 255, 225);
+  p.setPen(fg);
   const QRect inner = r.adjusted(28, 16, -28, -16);
   if (alert.size == cereal::SelfdriveState::AlertSize::SMALL) {
     p.setFont(InterFont(38, QFont::DemiBold));
@@ -167,7 +170,7 @@ void OnroadAlerts::paintEvent(QPaintEvent *event) {
     p.setFont(InterFont(42, QFont::Bold));
     p.drawText(QRect(inner.x(), inner.y(), inner.width(), split_y - inner.y()),
                Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, alert.text1);
-    p.setPen(QColor(255, 255, 255, 225));
+    p.setPen(fg_soft);
     p.setFont(InterFont(28, QFont::Normal));
     p.drawText(QRect(inner.x(), split_y + 8, inner.width(), inner.bottom() - split_y - 8),
                Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, alert.text2);
@@ -178,7 +181,7 @@ void OnroadAlerts::paintEvent(QPaintEvent *event) {
     p.setFont(InterFont(long_title ? 62 : 76, QFont::Bold));
     p.drawText(QRect(full_inner.x(), full_inner.y(), full_inner.width(), split_y - full_inner.y() - 12),
                Qt::AlignHCenter | Qt::AlignBottom | Qt::TextWordWrap, alert.text1);
-    p.setPen(QColor(255, 255, 255, 230));
+    p.setPen(fg_soft);
     p.setFont(InterFont(36, QFont::Normal));
     p.drawText(QRect(full_inner.x(), split_y + 12, full_inner.width(), full_inner.bottom() - split_y - 12),
                Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, alert.text2);

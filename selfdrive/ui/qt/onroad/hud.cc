@@ -200,7 +200,7 @@ void HudRenderer::drawDriverStatus(QPainter &p, const QRect &surface_rect) {
     const QString clock_str = QDateTime::currentDateTime().toString("HH:mm");
     const int cw = fm.horizontalAdvance(clock_str) + pad_x * 2;
     QRect clock_pill(x - cw - 12, y, cw, pill_h);
-    p.setPen(QPen(theme::OUTLINE, 1));
+    p.setPen(QPen(theme::BORDER, 1));
     p.setBrush(QColor(theme::SURFACE.red(), theme::SURFACE.green(), theme::SURFACE.blue(), 0xc8));
     p.drawRoundedRect(clock_pill, pill_h / 2, pill_h / 2);
     p.setPen(theme::TEXT_SECONDARY);

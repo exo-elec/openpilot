@@ -8,7 +8,7 @@ widget by widget.
 Two changes from the original. It reads sheets on demand and caches by path
 rather than slurping every file at construction, since only one theme is ever
 active. And `@import` directives are resolved here: Qt's QSS parser does not
-support `@import` at all, so Nagasware's `dark_automotive.qss` opening with
+support `@import` at all, so Nagasware's theme sheet opening with
 `@import url("../common/base.qss")` silently did nothing -- the base layer was
 never actually applied. Composing explicitly is what the original intended.
 """
@@ -28,8 +28,7 @@ _IMPORT_RE = re.compile(r'^\s*@import\s+url\(["\']?([^"\')]+)["\']?\);?\s*$', re
 
 
 class Theme(Enum):
-  DARK = "dark_automotive"
-  LIGHT = "light_automotive"
+  LIGHT = "light"   # the only theme; night is backlight dimming
 
 
 class Component(Enum):
@@ -42,7 +41,7 @@ class StyleManager(QObject):
 
   theme_changed = Signal(str)
 
-  def __init__(self, theme: Theme = Theme.DARK, parent=None):
+  def __init__(self, theme: Theme = Theme.LIGHT, parent=None):
     super().__init__(parent)
     self._theme = theme
     self._cache: dict[Path, str] = {}

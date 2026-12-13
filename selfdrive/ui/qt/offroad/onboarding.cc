@@ -65,7 +65,7 @@ void TrainingGuide::paintEvent(QPaintEvent *event) {
   QPainter painter(this);
 
   QRect bg(0, 0, painter.device()->width(), painter.device()->height());
-  painter.fillRect(bg, theme::BG);
+  painter.fillRect(bg, theme::CANVAS);
 
   image = loadImage(currentIndex);
   QRect rect(image.rect());

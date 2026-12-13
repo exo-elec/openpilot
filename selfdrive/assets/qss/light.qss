@@ -1,0 +1,15 @@
+/* The one light theme, shared with NavPilot (CockpitColors.light): soft blue-purple
+   surfaces, rounded corners, no hard edges. Values mirror ui/qt/palette.h. Night is
+   handled by dimming the backlight, never by recolouring. */
+
+QWidget            { background-color: #F5F2FA; color: #231E3D; }
+QWidget#onroadRoot { background-color: #000000; }
+
+QLabel#topBar, QLabel#bottomBar { background-color: #FBF9FE; color: #4B4668; }
+
+QPushButton           { background-color: #F0ECFA; border: 1px solid #DCD5EE; color: #231E3D; }
+QPushButton:pressed   { background-color: #E2DCF3; }
+QPushButton:disabled  { background-color: #FBF9FE; color: #9A95B4; }
+
+QTabBar::tab          { background: #FBF9FE; color: #6B6688; }
+QTabBar::tab:selected { background: #FFFFFF; color: #231E3D; }

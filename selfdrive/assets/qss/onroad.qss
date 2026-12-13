@@ -2,14 +2,14 @@
    overlay and must stay legible against arbitrary video. */
 
 QLabel#speed      { font-size: 96px; font-weight: 700; color: #ffffff; }
-QLabel#speedUnit  { font-size: 22px; color: #b3c0c0; }
+QLabel#speedUnit  { font-size: 22px; color: #ffffff; }
 QLabel#alertText  { font-size: 34px; color: #ffffff; }
 
 /* Navigation */
-QWidget#navRoot          { background-color: #0d1113; }
-QWidget#maneuverCard     { background-color: #131a1c; border-radius: 12px; }
-QLabel#navDistance       { font-size: 34px; font-weight: 700; color: #ffffff; }
-QLabel#navInstruction    { font-size: 20px; color: #b3c0c0; }
-QLabel#navEta            { font-size: 18px; color: #e6ebea; }
-QWidget#routeStep        { background-color: #131a1c; border-radius: 8px; }
-QLabel#routeStepText     { font-size: 17px; color: #b3c0c0; }
+QWidget#navRoot          { background-color: #F5F2FA; }
+QWidget#maneuverCard     { background-color: #FFFFFF; border-radius: 12px; }
+QLabel#navDistance       { font-size: 34px; font-weight: 700; color: #231E3D; }
+QLabel#navInstruction    { font-size: 20px; color: #4B4668; }
+QLabel#navEta            { font-size: 18px; color: #231E3D; }
+QWidget#routeStep        { background-color: #FFFFFF; border-radius: 12px; }
+QLabel#routeStepText     { font-size: 17px; color: #4B4668; }

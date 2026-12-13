@@ -28,36 +28,34 @@ def app():
 
 class TestStyleManager:
   def test_composes_base_and_theme(self):
-    css = StyleManager(Theme.DARK).stylesheet()
+    css = StyleManager(Theme.LIGHT).stylesheet()
     assert "QPushButton" in css        # base layer
-    assert "#0d1113" in css            # dark theme layer
+    assert "#F5F2FA" in css            # light theme layer
 
   def test_component_layer_is_opt_in(self):
-    sm = StyleManager(Theme.DARK)
+    sm = StyleManager(Theme.LIGHT)
     assert "#speed" not in sm.stylesheet()
     assert "#speed" in sm.stylesheet(Component.ONROAD)
 
   def test_import_directives_are_stripped(self):
     # Qt's QSS parser ignores @import entirely, so leaving one in would be a
     # silently dead layer -- the bug this port inherited from Nagasware.
-    assert "@import" not in StyleManager(Theme.DARK).stylesheet(Component.ONROAD)
+    assert "@import" not in StyleManager(Theme.LIGHT).stylesheet(Component.ONROAD)
 
-  def test_missing_sheet_is_not_fatal(self):
-    sm = StyleManager(Theme.LIGHT)   # no light_automotive.qss shipped yet
-    assert "QPushButton" in sm.stylesheet()   # base still applies
+  def test_there_is_one_theme(self):
+    assert [t.value for t in Theme] == ["light"]
 
-  def test_theme_change_signals_once(self):
-    sm = StyleManager(Theme.DARK)
+  def test_same_theme_does_not_signal(self):
+    sm = StyleManager(Theme.LIGHT)
     seen = []
     sm.theme_changed.connect(seen.append)
     sm.set_theme(Theme.LIGHT)
-    sm.set_theme(Theme.LIGHT)          # no-op, must not re-emit
-    assert seen == ["light_automotive"]
+    assert seen == []
 
   def test_apply_sets_the_stylesheet(self, app):
     from openpilot.selfdrive.ui.qt import QWidget
     w = QWidget()
-    StyleManager(Theme.DARK).apply(w, Component.ONROAD)
+    StyleManager(Theme.LIGHT).apply(w, Component.ONROAD)
     assert "#speed" in w.styleSheet()
 
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// One place for the UI's look: geometry, painter colours and the QSS layers.
+// One place for the UI's look (light theme only, colours from palette.h): geometry, painter colours and the QSS layers.
 //
 // Mirrors the PyQt5 design (selfdrive/ui/components/theme.py and
 // selfdrive/assets/qss/*.qss) so the two can be compared line by line until
@@ -13,6 +13,8 @@
 #include <QColor>
 #include <QFont>
 #include <QString>
+
+#include "selfdrive/ui/qt/palette.h"
 
 namespace theme {
 
@@ -40,26 +42,11 @@ inline const QColor ALERT_NORMAL{0x15, 0x15, 0x15, 0xf1};
 inline const QColor ALERT_WARNING{0xda, 0x6f, 0x25, 0xf1};
 inline const QColor ALERT_CRITICAL{0xc9, 0x22, 0x31, 0xf1};
 
-// ---- shared palette --------------------------------------------------------
-inline const QColor GOOD{0x1b, 0x9f, 0xfa};
-inline const QColor WARNING{0xff, 0xc9, 0x00};
-inline const QColor DANGER{0xc9, 0x22, 0x31};
-inline const QColor INACTIVE{0x54, 0x54, 0x54};
-inline const QColor WHITE{0xff, 0xff, 0xff};
-inline const QColor BLACK{0x00, 0x00, 0x00};
-
-// Dark automotive chrome (assets/qss/dark_automotive.qss), for painted widgets
-// that must match the styled ones next to them.
-inline const QColor BG{0x0d, 0x11, 0x13};
-inline const QColor SURFACE{0x13, 0x1a, 0x1c};
-inline const QColor SURFACE_RAISED{0x1d, 0x26, 0x29};
-inline const QColor OUTLINE{0x2a, 0x36, 0x39};
-inline const QColor TEXT{0xe6, 0xeb, 0xea};
-inline const QColor TEXT_SECONDARY{0xb3, 0xc0, 0xc0};
-inline const QColor TEXT_MUTED{0x7c, 0x8b, 0x8d};
-inline const QColor TEXT_DISABLED{0x5c, 0x6b, 0x6d};
-inline const QColor PRIMARY{0x2f, 0x75, 0x66};
-inline const QColor SIDEBAR_BG = SURFACE;
+// ---- palette ----------------------------------------------------------------
+// The one light theme (palette.h, same values as NavPilot). Only the colours that
+// sit on camera video, not on a panel, are defined here.
+const QColor WHITE{0xff, 0xff, 0xff};
+const QColor BLACK{0x00, 0x00, 0x00};
 
 // Side/rear camera overlay border; replaced by the blind-spot colour when that
 // side is occupied.
@@ -81,17 +68,17 @@ inline QFont inter(int pixel_size, QFont::Weight weight = QFont::Normal) {
 // value stepper. Sizes follow the text (padding, no fixed width) so a longer
 // label or translation is never clipped.
 constexpr int CONTROL_H = 52;
-constexpr int CONTROL_RADIUS = 10;
+constexpr int CONTROL_RADIUS = 12;
 constexpr int CONTROL_FONT_PX = 24;
 
-inline const QColor CONTROL_BG = SURFACE_RAISED;
-inline const QColor CONTROL_BG_PRESSED = OUTLINE;
-inline const QColor CONTROL_TEXT = TEXT;
-inline const QColor TOGGLE_ON = PRIMARY;
-inline const QColor TOGGLE_ON_DISABLED{0x1f, 0x4d, 0x43};
-inline const QColor TOGGLE_OFF = OUTLINE;
-inline const QColor TOGGLE_KNOB = TEXT;
-inline const QColor TOGGLE_KNOB_DISABLED = TEXT_MUTED;
+const QColor CONTROL_BG = SURFACE_ELEVATED;
+const QColor CONTROL_BG_PRESSED = SURFACE_PRESSED;
+const QColor CONTROL_TEXT = TEXT_PRIMARY;
+const QColor TOGGLE_ON = PRIMARY;
+const QColor TOGGLE_ON_DISABLED = PRIMARY_DISABLED;
+const QColor TOGGLE_OFF = TEXT_MUTED;
+const QColor TOGGLE_KNOB = SURFACE;
+const QColor TOGGLE_KNOB_DISABLED = BORDER;
 
 enum class Control {
   PRIMARY,    // the one action a page is for (Connect, Install)

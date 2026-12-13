@@ -14,7 +14,7 @@ QLabel#topBar, QLabel#bottomBar {
 }
 
 QPushButton {
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 12px 20px;
   font-size: 20px;
   min-height: 56px;   /* touch target on a panel used while driving */

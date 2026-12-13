@@ -51,16 +51,16 @@ void PersonalityButton::paintEvent(QPaintEvent *event) {
   p.setRenderHint(QPainter::TextAntialiasing);
 
   const QColor bg_col = isDown()
-      ? QColor(theme::SURFACE_RAISED.red(), theme::SURFACE_RAISED.green(), theme::SURFACE_RAISED.blue(), 0xe8)
+      ? QColor(theme::SURFACE_ELEVATED.red(), theme::SURFACE_ELEVATED.green(), theme::SURFACE_ELEVATED.blue(), 0xe8)
       : QColor(theme::SURFACE.red(), theme::SURFACE.green(), theme::SURFACE.blue(), 0xd4);
-  const QColor border_col = engageable ? theme::PRIMARY : theme::OUTLINE;
+  const QColor border_col = engageable ? theme::PRIMARY : theme::BORDER;
   p.setPen(QPen(border_col, 2));
   p.setBrush(bg_col);
   p.drawEllipse(QPoint(btn_size / 2, btn_size / 2), btn_size / 2 - 2, btn_size / 2 - 2);
 
   // three distance bars: more bars = larger following gap
   const int bars = personality + 1;
-  const QColor active_bar = engageable ? theme::TEXT : theme::TEXT_SECONDARY;
+  const QColor active_bar = engageable ? theme::TEXT_PRIMARY : theme::TEXT_SECONDARY;
   p.setPen(Qt::NoPen);
   p.setBrush(active_bar);
   for (int i = 0; i < 3; i++) {
@@ -68,7 +68,7 @@ void PersonalityButton::paintEvent(QPaintEvent *event) {
     p.drawRoundedRect(QRect(28 + i * 20, 26, 14, 26), 4, 4);
   }
   p.setOpacity(1.0);
-  p.setPen(engageable ? theme::TEXT : theme::TEXT_SECONDARY);
+  p.setPen(engageable ? theme::TEXT_PRIMARY : theme::TEXT_SECONDARY);
   p.setFont(theme::inter(19, QFont::DemiBold));
   p.drawText(QRect(0, 60, btn_size, 28), Qt::AlignCenter, tr(labels[std::clamp(personality, 0, 2)]));
 }

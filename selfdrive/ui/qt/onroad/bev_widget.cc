@@ -179,13 +179,13 @@ void BEVWidget::paintEvent(QPaintEvent *event) {
 
   // Border (elevate to ALERT_CRITICAL on severity-2 blind spot)
   const bool bsd_critical = data_valid && (left_blind_spot == 2 || right_blind_spot == 2);
-  p.setPen(QPen(bsd_critical ? theme::ALERT_CRITICAL : theme::OUTLINE, bsd_critical ? 2.0 : 1.5));
+  p.setPen(QPen(bsd_critical ? theme::ALERT_CRITICAL : theme::BORDER, bsd_critical ? 2.0 : 1.5));
   p.setBrush(Qt::NoBrush);
   p.drawRoundedRect(card, 12.0, 12.0);
 }
 
 void BEVWidget::drawGrid(QPainter &p) {
-  p.setPen(QPen(QColor(theme::OUTLINE.red(), theme::OUTLINE.green(), theme::OUTLINE.blue(), 0xb0), 1));
+  p.setPen(QPen(QColor(theme::BORDER.red(), theme::BORDER.green(), theme::BORDER.blue(), 0xb0), 1));
 
   // Draw distance circles (every 10m)
   for (int dist_m = 10; dist_m <= 50; dist_m += 10) {
@@ -226,7 +226,7 @@ void BEVWidget::drawLaneLines(QPainter &p) {
       poly.append(pt);
     }
 
-    QColor color = (i == 1 || i == 2) ? theme::TEXT : theme::TEXT_SECONDARY;
+    QColor color = (i == 1 || i == 2) ? theme::TEXT_PRIMARY : theme::TEXT_SECONDARY;
     float alpha = std::clamp(lane_lines[i].prob, 0.3f, 0.9f);
     color.setAlpha(int(alpha * 255));
 
@@ -290,9 +290,9 @@ void BEVWidget::drawLeads(QPainter &p) {
       const int tw = p.fontMetrics().horizontalAdvance(speed_text) + 10;
       const QRectF badge(lead.pos.x() - tw / 2.0, lead_rect.top() - 20.0, tw, 17.0);
       p.setPen(Qt::NoPen);
-      p.setBrush(QColor(theme::BG.red(), theme::BG.green(), theme::BG.blue(), 0xd8));
+      p.setBrush(QColor(theme::CANVAS.red(), theme::CANVAS.green(), theme::CANVAS.blue(), 0xd8));
       p.drawRoundedRect(badge, 4, 4);
-      p.setPen(theme::TEXT);
+      p.setPen(theme::TEXT_PRIMARY);
       p.drawText(badge, Qt::AlignCenter, speed_text);
     }
   }
