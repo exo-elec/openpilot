@@ -620,6 +620,42 @@
    ],
    "status": "active",
    "note": "generic data response"
+  },
+  {
+   "service": "device",
+   "id": 3,
+   "name": "setting_set",
+   "dir": "both",
+   "v4": [],
+   "status": "planned",
+   "note": "phone asks the device to change one setting by control id; the device checks it (state, speed) and answers accepted or refused with a reason"
+  },
+  {
+   "service": "device",
+   "id": 4,
+   "name": "setting_changed",
+   "dir": "d2p",
+   "v4": [],
+   "status": "planned",
+   "note": "a setting changed on the device, from either screen; both screens draw only this value"
+  },
+  {
+   "service": "vehicle",
+   "id": 6,
+   "name": "obd_setup",
+   "dir": "both",
+   "v4": [],
+   "status": "planned",
+   "note": "phone asks the device to scan, pair or forget an OBD2 dongle and set its PID list; the response carries the result. The device owns the dongle (BLE central, like the radars)"
+  },
+  {
+   "service": "vehicle",
+   "id": 7,
+   "name": "obd_status",
+   "dir": "d2p",
+   "v4": [],
+   "status": "planned",
+   "note": "OBD2 dongle state on the device: connected, searching, no data or blocked, plus the age of the last sample"
   }
  ]
 }
