@@ -77,6 +77,26 @@ Zones: **rail 88 px | main 1000 px | dock 512 px** only when the width is
 - **Home:** two columns: left hero + profile, right link/trip/radar cards.
 - **Settings:** the existing top tab bar (5.2a) with a <= 1160 px content column.
 
+## Links: radar and phone both end at openpilot
+
+```
+corner radars --BLE--> openpilot <--PLP (USB cable, BLE)-- NavPilot (phone / TBOX) --internet--> cloud
+```
+
+- openpilot is the hub. It is the BLE central for the corner radars
+  (`ble_central.py` -> `radar4d`) and the peer NavPilot connects to (PLP over the
+  USB cable or a second BLE GATT service). Radars never talk to the phone, and
+  the phone is the only internet client.
+- The UI shows two links, never protocol names: **Radar** (n of 4 corners
+  reporting; a corner not reporting is amber "?", never green) and **Phone**
+  (connected / searching / not paired). Same two words and colours in NavPilot's
+  status island.
+- Pairing a radar happens on openpilot (Settings > Phone & radar); NavPilot may
+  start it but only shows the result it receives back.
+- Unverified: one BLE adapter acting as central (radars) and peripheral (phone)
+  at once has not been run on a board; check it before relying on both links
+  together, and keep the USB cable as the phone link that does not compete.
+
 ## Seamless with NavPilot
 
 1. Same palette file values and same status semantics (done: `palette.h`).
