@@ -1,108 +1,150 @@
 <div align="center" style="text-align: center;">
 
-<h1>openpilot</h1>
+<h1>EDP10 🐉</h1>
 
 <p>
-  <b>openpilot is an operating system for robotics.</b>
-  <br>
-  Currently, it upgrades the driver assistance system in 300+ supported cars.
+  <b>Stable DragonPilot 0.10.0 car-protocol verification baseline for comma 3 — untouched DragonPilot core with ONLY our <code>opendbc</code> car ports, DBCs, and Panda safety modes (BYD Atto 3 & Chery / Omoda / iCaur / JAECOO).</b>
 </p>
 
 <h3>
-  <a href="https://docs.comma.ai">Docs</a>
+  <a href="#why-edp10-exists">Purpose</a>
   <span> · </span>
-  <a href="https://docs.comma.ai/contributing/roadmap/">Roadmap</a>
+  <a href="#car-protocol-ports">Car Ports</a>
   <span> · </span>
-  <a href="https://github.com/commaai/openpilot/blob/master/docs/CONTRIBUTING.md">Contribute</a>
+  <a href="#-verification">Verification</a>
   <span> · </span>
-  <a href="https://discord.comma.ai">Community</a>
+  <a href="#-branches">Branches</a>
   <span> · </span>
-  <a href="https://comma.ai/shop">Try it on a comma 3X</a>
+  <a href="#-how-to-install">Install</a>
+  <span> · </span>
+  <a href="docs/SAFETY.md">Safety</a>
 </h3>
 
-Quick start: `bash <(curl -fsSL openpilot.comma.ai)`
-
-[![openpilot tests](https://github.com/commaai/openpilot/actions/workflows/selfdrive_tests.yaml/badge.svg)](https://github.com/commaai/openpilot/actions/workflows/selfdrive_tests.yaml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![X Follow](https://img.shields.io/twitter/follow/comma_ai)](https://x.com/comma_ai)
-[![Discord](https://img.shields.io/discord/469524606043160576)](https://discord.comma.ai)
+[![Branch](https://img.shields.io/badge/Branch-dev%2FEDP10-blue)](https://github.com/exo-elec/openpilot/tree/dev/EDP10)
+[![Scope](https://img.shields.io/badge/Scope-opendbc%20%2B%20Panda%20Car%20Protocol%20Only-0a7ea4)](docs/BRANCH_PURPOSES.md)
+[![Baseline](https://img.shields.io/badge/Baseline-DragonPilot%200.10.0%20%28Untouched%29-brightgreen)](docs/tasks/EDP10.md)
+[![Latest commit](https://img.shields.io/github/last-commit/exo-elec/openpilot/dev%2FEDP10?label=Latest%20commit)](https://github.com/exo-elec/openpilot/commits/dev/EDP10)
 
 </div>
 
-<table>
-  <tr>
-    <td><a href="https://youtu.be/NmBfgOanCyk" title="Video By Greer Viau"><img src="https://github.com/commaai/openpilot/assets/8762862/2f7112ae-f748-4f39-b617-fabd689c3772"></a></td>
-    <td><a href="https://youtu.be/VHKyqZ7t8Gw" title="Video By Logan LeGrand"><img src="https://github.com/commaai/openpilot/assets/8762862/92351544-2833-40d7-9e0b-7ef7ae37ec4c"></a></td>
-    <td><a href="https://youtu.be/SUIZYzxtMQs" title="A drive to Taco Bell"><img src="https://github.com/commaai/openpilot/assets/8762862/05ceefc5-2628-439c-a9b2-89ce77dc6f63"></a></td>
-  </tr>
-</table>
+---
 
+<a id="why-edp10-exists"></a>
 
-Using openpilot in a car
-------
+## Why EDP10 Exists
 
-To use openpilot in a car, you need four things:
-1. **Supported Device:** a comma 3/3X, available at [comma.ai/shop](https://comma.ai/shop/comma-3x).
-2. **Software:** The setup procedure for the comma 3/3X allows users to enter a URL for custom software. Use the URL `openpilot.comma.ai` to install the release version.
-3. **Supported Car:** Ensure that you have one of [the 275+ supported cars](docs/CARS.md).
-4. **Car Harness:** You will also need a [car harness](https://comma.ai/shop/car-harness) to connect your comma 3/3X to your car.
+**`dev/EDP10` is strictly a clean, stable baseline for verifying each car protocol we port into `opendbc` + Panda safety.**
 
-We have detailed instructions for [how to install the harness and device in a car](https://comma.ai/setup). Note that it's possible to run openpilot on [other hardware](https://blog.comma.ai/self-driving-car-for-free/), although it's not plug-and-play.
+- **Base:** untouched **DragonPilot 0.10.0** (`549577a29d`) on **original comma 3** (`2160×1080`).
+- **Code diff vs DragonPilot 0.10.0:** **ONLY `opendbc_repo/` + `panda/board/drivers/can_common.h`** (32 files, `+3,401/-1`).
+- **Zero changes** to `selfdrive/`, `system/`, `common/`, `cereal/`, `third_party/`, UI, or custom ADAS add-ons — so any behavior seen on a car isolates the **CAN protocol, DBC, and Panda safety** with zero extra moving parts.
+- All ExoPilot driving add-ons (`DLON`/`DLAT`/`ALCC`/`VTSC`/`MTSC`/`MSLC`/`BRSC`/`SAM`/`Chestnut`) live on **`dev/NGP10`**, all Rockchip RKNN/stereo/AEB/DPP/BLE PLP v5 features start on **`dev/EOP10`**, and all redesigned light UX/UI lives on **`dev/01M`** and **`dev/02M`**.
 
-### Branches
-| branch           | URL                                    | description                                                                         |
-|------------------|----------------------------------------|-------------------------------------------------------------------------------------|
-| `release3`         | openpilot.comma.ai                      | This is openpilot's release branch.                                                 |
-| `release3-staging` | openpilot-test.comma.ai                | This is the staging branch for releases. Use it to get new releases slightly early. |
-| `nightly`          | openpilot-nightly.comma.ai             | This is the bleeding edge development branch. Do not expect this to be stable.      |
-| `nightly-dev`      | installer.comma.ai/commaai/nightly-dev | Same as nightly, but includes experimental development features for some cars.      |
-| `secretgoodopenpilot` | installer.comma.ai/commaai/secretgoodopenpilot | This is a preview branch from the autonomy team where new driving models get merged earlier than master. |
+```mermaid
+flowchart LR
+  DP["DragonPilot 0.10.0 (untouched)"] --> EDP["EDP10 · comma 3 (opendbc + Panda car protocol verification ONLY)"]
+  OP["openpilot v0.10.0"] --> NGP["NGP10 · comma 3/3X (Chestnut eGPU + Comma-3 ADAS add-ons)"]
+  EDP -. "verified opendbc / Panda car ports" .-> NGP
+  NGP --> EOP["EOP10 · RK3588/RK3576 (RKNN/Stereo/AEB/DPP + BLE PLP v5)"]
+  EOP --> M1["01M · RK3588 1024×600 (Light Ambidextrous UX/UI only)"]
+  M1 --> M2["02M · RK3576 1600×600 (Wide Light Ambidextrous UX/UI only)"]
+```
 
-To start developing openpilot
-------
+---
 
-openpilot is developed by [comma](https://comma.ai/) and by users like you. We welcome both pull requests and issues on [GitHub](http://github.com/commaai/openpilot).
+## Using EDP10 for Car Protocol Testing
 
-* Join the [community Discord](https://discord.comma.ai)
-* Check out [the contributing docs](docs/CONTRIBUTING.md)
-* Check out the [openpilot tools](tools/)
-* Code documentation lives at https://docs.comma.ai
-* Information about running openpilot lives on the [community wiki](https://github.com/commaai/openpilot/wiki)
+1. **Device:** original **comma 3** (Snapdragon 845).
+2. **Software:** `dev/EDP10` (standalone history; never rebased into `NGP10 → EOP10 → 01M → 02M`).
+3. **Vehicle:** BYD Atto 3 or Chery / Omoda 5 / iCaur 03 / JAECOO J7 / Tiggo 8 Pro (or the next vehicle protocol being ported into `opendbc_repo/`).
+4. **Safety default:** Factory longitudinal & AEB remain active by default; openpilot lateral/Panda safety checks must pass host `libsafety` tests before any vehicle bench or road test. Read [docs/SAFETY.md](docs/SAFETY.md).
 
-Want to get paid to work on openpilot? [comma is hiring](https://comma.ai/jobs#open-positions) and offers lots of [bounties](https://comma.ai/bounties) for external contributors.
+---
 
-Safety and Testing
-----
+<a id="car-protocol-ports"></a>
 
-* openpilot observes [ISO26262](https://en.wikipedia.org/wiki/ISO_26262) guidelines, see [SAFETY.md](docs/SAFETY.md) for more details.
-* openpilot has software-in-the-loop [tests](.github/workflows/selfdrive_tests.yaml) that run on every commit.
-* The code enforcing the safety model lives in panda and is written in C, see [code rigor](https://github.com/commaai/panda#code-rigor) for more details.
-* panda has software-in-the-loop [safety tests](https://github.com/commaai/panda/tree/master/tests/safety).
-* Internally, we have a hardware-in-the-loop Jenkins test suite that builds and unit tests the various processes.
-* panda has additional hardware-in-the-loop [tests](https://github.com/commaai/panda/blob/master/Jenkinsfile).
-* We run the latest openpilot in a testing closet containing 10 comma devices continuously replaying routes.
+## Car Protocol Ports (`opendbc_repo/` + `panda/`)
 
-<details>
-<summary>MIT Licensed</summary>
+**Reviewed:** 2026-12-13 · **Branch rules:** [`docs/BRANCH_PURPOSES.md`](docs/BRANCH_PURPOSES.md) · **Tasks:** [`docs/tasks/EDP10.md`](docs/tasks/EDP10.md) · **Port audit:** [`docs/upstream-audit/BYD_CHERY_JAECOO_PORT.md`](docs/upstream-audit/BYD_CHERY_JAECOO_PORT.md)
 
-openpilot is released under the MIT license. Some parts of the software are released under other licenses as specified.
+| Platform / Family | DBC & `opendbc` Port | Panda Safety (`C`) | Verification Scope |
+|---|---|---|---|
+| **BYD Atto 3** | `opendbc/dbc/byd_atto3.dbc`, `opendbc/car/byd/{carstate,carcontroller,bydcan,interface,fingerprints,values}.py` | `opendbc/safety/modes/byd.h` (`SafetyModel.byd`): lateral-active, 8-pt speed-zone backstop LUT, `controls_allowed`-gated forwarding, disengaged angle tracking, `0x11F`+`0x242` ignition guard + `panda/board/drivers/can_common.h` | `opendbc/car/byd/tests/test_byd.py` + `opendbc/safety/tests/test_byd.py` (`libsafety.so`) |
+| **Chery / Omoda 5 / iCaur 03 / JAECOO J7 / Tiggo 8 Pro** | `opendbc/dbc/chery_general_pt.dbc`, `opendbc/car/chery/{carstate,carcontroller,cherycan,interface,fingerprints,values}.py` | `opendbc/safety/modes/chery.h`: CRC-8 & `PCM_BUTTONS` checksums, per-20 ms angle-rate limits, platform brake RX checks, `0.832` `wheelSpeedFactor`, iCaur standstill fix, `TorqueSpoof`, clamped inactive `LANE_KEEP` | `opendbc/car/chery/tests/test_chery.py` + `opendbc/safety/tests/test_chery.py` (`libsafety.so`) |
 
-Any user of this software shall indemnify and hold harmless Comma.ai, Inc. and its directors, officers, employees, agents, stockholders, affiliates, subcontractors and customers from and against all allegations, claims, actions, suits, demands, damages, liabilities, obligations, losses, settlements, judgments, costs and expenses (including without limitation attorneys’ fees and costs) which arise out of, relate to or result from any use of this software by user.
+### Strict Scope Boundary (`EDP10` vs `NGP10 → EOP10 → 01M → 02M`)
 
-**THIS IS ALPHA QUALITY SOFTWARE FOR RESEARCH PURPOSES ONLY. THIS IS NOT A PRODUCT.
-YOU ARE RESPONSIBLE FOR COMPLYING WITH LOCAL LAWS AND REGULATIONS.
-NO WARRANTY EXPRESSED OR IMPLIED.**
-</details>
+| Capability | DragonPilot 0.10.0 | **EDP10 (this branch)** | NGP10 | EOP10 | 01M / 02M |
+|---|---|---|---|---|---|
+| Core driving stack (`selfdrive/`) | Stock DP 0.10.0 | **Untouched DP 0.10.0** | Adaptive `DLON`/`DLAT`/`ALCC`/`SAM` + Comma-3 add-ons | Carried + RKNN/stereo/AEB/DPP | Carried byte-identical |
+| Custom `opendbc` + Panda car ports | Upstream | **✅ BYD Atto 3 & Chery/Omoda/iCaur/JAECOO (primary verification jig)** | Pinned OpenDBC | `socketd` + Tesla DBC + BrownPanda | Carried |
+| Speed/lateral ADAS add-ons (`VTSC`/`MTSC`/`MSLC`/`mapd`/`BRSC`/`TJA`/`CAT`/`BlinkerPause`) | ❌ | **❌ Deliberately absent (keep baseline clean)** | ✅ Proven on comma 3 | Carried + `TLSC`/`RCSC`/`SQSC`/`AEB`/`BSD`/`LHLC` | Carried byte-identical |
+| Chestnut eGPU | ❌ | ❌ | ✅ `USB+AMD:LLVM` | ❌ (RKNN NPU) | ❌ (RKNN NPU) |
+| BLE-only PLP v5 (`NavPilot` / `CornerPilot` / `OBD2`) | ❌ | ❌ | ❌ | ✅ `PlpSession` / `plp_gatt` | Carried byte-identical |
+| Redesigned Light Ambidextrous UX/UI | ❌ | ❌ (stock DP Qt) | Light `palette.h` only | Stock `1024×600` light | ✅ `1024×600` (`01M`) / `1600×600` (`02M`) |
 
-<details>
-<summary>User Data and comma Account</summary>
+---
 
-By default, openpilot uploads the driving data to our servers. You can also access your data through [comma connect](https://connect.comma.ai/). We use your data to train better models and improve openpilot for everyone.
+<a id="-verification"></a>
 
-openpilot is open source software: the user is free to disable data collection if they wish to do so.
+## 🧪 Verification (2026-12-13)
 
-openpilot logs the road-facing cameras, CAN, GPS, IMU, magnetometer, thermal sensors, crashes, and operating system logs.
-The driver-facing camera and microphone are only logged if you explicitly opt-in in settings.
+- **Code hygiene vs DragonPilot 0.10.0 (`549577a29d`)**: only `opendbc_repo/` + `panda/board/drivers/can_common.h` (`32` code files) plus branch/protocol docs (`0` changes to `selfdrive/`, `system/`, `third_party/`, UI; `0` `.github/workflows/`).
+- **C `libsafety.so` & BYD / Chery Protocol Suite**:
+  ```bash
+  cd opendbc_repo
+  PYTHONPATH=$(pwd) scons -j8
+  PYTHONPATH=$(pwd) pytest -q \
+    opendbc/car/byd/tests/test_byd.py \
+    opendbc/car/chery/tests/test_chery.py \
+    opendbc/safety/tests/test_byd.py \
+    opendbc/safety/tests/test_chery.py
+  ```
+  - **Result**: `libsafety.so` compiled cleanly with `-Wall -Wextra -Werror`; **`101 passed, 4 skipped, 0 failed`** (`1.96 s`).
 
-By using openpilot, you agree to [our Privacy Policy](https://comma.ai/privacy). You understand that use of this software or its related services will generate certain types of user data, which may be logged and stored at the sole discretion of comma. By accepting this agreement, you grant an irrevocable, perpetual, worldwide right to comma for the use of this data.
-</details>
+---
+
+## 🔧 Branches
+
+| Branch | Install | Description | Recommended For |
+|---|---|---|---|
+| `dev/EDP10` **(this branch)** | `git clone -b dev/EDP10` | Untouched DragonPilot 0.10.0 + `opendbc`/Panda car protocol ports ONLY (BYD Atto 3 & Chery/Omoda/iCaur/JAECOO) | Stable car-protocol & Panda safety verification on comma 3 |
+| `dev/NGP10` | `git clone -b dev/NGP10` | Comma 3 / 3X Chestnut eGPU + Comma-3 ADAS add-ons (`DLON`/`DLAT`/`ALCC`/`SAM`/`VTSC`/`MTSC`/`MSLC`/`BRSC`) | comma 3 / 3X ExoPilot users |
+| `dev/EOP10` | `git clone -b dev/EOP10` | Rockchip RK3588/RK3576 ADAS base (RKNN `monod`, stereo `AEB`/`gridd`/`pathd`/DPP, `TLSC`/`RCSC`/`SQSC`/`BSD`, BLE PLP v5, stock `1024×600` light UI) | ExoPilot platform & ADAS developers |
+| `dev/01M` | `git clone -b dev/01M` | **UX/UI-only** ambidextrous Android-style `1024×600` light Qt UI on RK3588 (100% EOP10 ADAS byte-identical) | ExoPilot 01M (`7"`) owners |
+| `dev/02M` | `git clone -b dev/02M` | **UX/UI-only** wide ambidextrous `1600×600` light Qt UI (`1080+520 px` dock) on RK3576 (100% EOP10 ADAS byte-identical) | ExoPilot 02M (`9.1"`) owners |
+
+---
+
+## 🧰 How to Install
+
+All vendor trees (`opendbc_repo/`, `panda/`, `msgq_repo/`, `rednose_repo/`, `tinygrad_repo/`) are vendored inline on this branch:
+
+```bash
+git clone -b dev/EDP10 https://github.com/exo-elec/openpilot.git
+```
+
+Protocol evidence & HIL checklists: [`BYD_CHERY_JAECOO_PORT.md`](docs/upstream-audit/BYD_CHERY_JAECOO_PORT.md) · [`BYD_ATTO3_COMMA3_PORT_PLAN.md`](exopilot/docs/BYD_ATTO3_COMMA3_PORT_PLAN.md) · [`BYD_ATTO3_HIL_CHECKLIST.md`](exopilot/docs/BYD_ATTO3_HIL_CHECKLIST.md) · [`MANUAL_CAPTURE_VALIDATION.md`](exopilot/docs/MANUAL_CAPTURE_VALIDATION.md)
+
+---
+
+## 🐞 Bug Reports / Feature Requests
+
+Open an issue on **[GitHub](https://github.com/exo-elec/openpilot/issues)** with branch, device, vehicle, CAN capture/log, and reproduction steps.
+
+---
+
+## 📋 Credits & Proven References
+
+- **[commaai/openpilot](https://github.com/commaai/openpilot)**: baseline openpilot v0.10.0 & `opendbc` / `panda` safety framework (MIT)
+- **[dragonpilot / Rick Lan](https://github.com/dragonpilot-community/dragonpilot)**: untouched DragonPilot 0.10.0 baseline (`549577a29d`)
+- **[FrogPilot](https://github.com/FrogAi/FrogPilot)**: README feature-table layout style
+- **[CarrotPilot](https://github.com/sunnyhaibin/carrotpilot)**: community BYD Atto 3 CAN/HUD protocol reference cross-checked against hardware captures
+
+---
+
+## ⚖️ Safety & Legal
+
+- **EDP10** is a car-protocol verification branch built on **DragonPilot 0.10.0 / openpilot v0.10.0** under the MIT license (see [LICENSE](LICENSE)). Not affiliated with or endorsed by comma.ai.
+- See [docs/SAFETY.md](docs/SAFETY.md). **ALPHA RESEARCH SOFTWARE — NOT ROAD-CERTIFIED. NO WARRANTY EXPRESSED OR IMPLIED.**
