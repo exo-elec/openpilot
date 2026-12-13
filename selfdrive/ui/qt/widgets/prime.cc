@@ -1,5 +1,5 @@
 #include "selfdrive/ui/qt/widgets/prime.h"
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 
 #include <QLabel>
 #include <QStackedWidget>

@@ -4,7 +4,7 @@
 #include <QNetworkInterface>
 
 #include "common/params.h"
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 #include "selfdrive/ui/qt/util.h"
 
 // The sidebar icons are white-only art; recolour them for the light surface.

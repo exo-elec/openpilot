@@ -1,5 +1,5 @@
 #include "selfdrive/ui/qt/widgets/drive_stats.h"
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 
 #include <QDateTime>
 #include <QGridLayout>

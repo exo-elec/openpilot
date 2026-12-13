@@ -1,5 +1,5 @@
 #include "selfdrive/ui/qt/offroad/exopilot_panel.h"
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 #include "selfdrive/ui/qt/offroad/mapd_areas.h"
 
 #include <cstdlib>

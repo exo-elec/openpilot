@@ -4,7 +4,7 @@
 #include <QPainter>
 
 #include "selfdrive/ui/qt/qt_window.h"
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 #include "system/hardware/hw.h"
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {

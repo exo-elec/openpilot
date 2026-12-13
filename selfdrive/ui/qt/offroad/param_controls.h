@@ -10,7 +10,7 @@
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 #include "selfdrive/ui/qt/widgets/controls.h"
 
 class ParamSpinBoxControl : public AbstractControl {
