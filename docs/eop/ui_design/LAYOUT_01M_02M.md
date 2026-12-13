@@ -108,6 +108,39 @@ corner radars --BLE--> openpilot <--PLP (USB cable, BLE)-- NavPilot (phone / TBO
   at once has not been run on a board; check it before relying on both links
   together, and keep the USB cable as the phone link that does not compete.
 
+## OBD2 over BLE, through NavPilot (owner, 2026-12-13)
+
+```
+OBD2 dongle --BLE--> NavPilot --PLP vehicle.data (interpreted)--> openpilot
+```
+
+openpilot stops owning OBD2: the on-device pairing panel (`OBD2Settings`,
+classic ELM327) goes, and the Display/Settings screen only shows read-only OBD
+status. Pairing, PID choice and polling live in NavPilot, which already sends
+interpreted OBD telemetry (`vehicle.data`, id 5) and receives `vehicle.obd_request`
+(id 4) in `exopilot/system/plp/registry.json`. To set up (new, to be added to the
+registry): `vehicle.obd_setup` (p2d: dongle name, state, PID set) and
+`vehicle.obd_status` (d2p: connected / searching / no data / blocked, last sample age).
+
+**Can a cheap Chinese dongle work? Partly, and it must be tested on the car.**
+
+- Transport: yes in principle. Many BLE ELM327 clones expose one UART-style GATT
+  service, commonly `FFF0` (notify `FFF1`, write `FFF2`), but others use `FFE0` or
+  `18F0`, sometimes with one shared characteristic ([OBDLink CX notes](https://support.obdlink.com/support/solutions/articles/43000746707-obdlink-cx-adapter-notes) show the FFF0 layout;
+  an [Arduino forum thread](https://forum.arduino.cc/t/esp32-with-elm327/1315461) lists all three). NavPilot must discover services at runtime and
+  pick characteristics by property, never by index, wait for each write response,
+  and tolerate clones that answer `AT` commands wrongly.
+- Car: not guaranteed. Owner reports for the BYD Atto 3 are mixed: a Veepeak BLE+
+  worked for some in Australia ([ABRP request thread](https://abrp.upvoty.com/b/obd-requests/add-obd-support-for-byd-atto3)), one report says software 1.3.0 restricts
+  third-party dongles under UN R155 ([ABRP report](https://abrp.featurebase.app/p/byd-atto-3-evo-obd2-live-data-restricted-un-r155)), and a Vgate iCar Pro on a Dolphin
+  Mini failed to parse responses ([ABRP Dolphin Mini](https://abrp.featurebase.app/p/byd-dolphin-mini-39-kwh)). These are single-user posts, not confirmed.
+  Standard mode-01 PIDs are the safe floor; BYD battery PIDs are community-mapped only.
+- Safety: the dongle is read-only data for display and cruising hints; it must never
+  be a control path. No key in `vehicle.obd_setup` can write to the car.
+- Not verified: no dongle, car or phone was tested for this document. Next step is a
+  bench log: scan the GATT table of the dongle you intend to buy, then run
+  `ATZ`, `ATE0`, `0100`, `010D` against the real car and record what answers.
+
 ## Control and operation from either screen
 
 Owner decision (2026-12-13): every control and operation can be done on
