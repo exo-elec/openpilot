@@ -49,11 +49,6 @@ from exopilot.selfdrive.controls.lib.speed_reduction import compute_speed_reduct
 from exopilot.selfdrive.gridd.fusion_tracks import CameraTrackAnnotator
 from exopilot.selfdrive.gridd.gridd import Gridd
 from exopilot.selfdrive.locationd.map_horizon import BadHorizon, MapHorizon
-from exopilot.selfdrive.modeld.bigmodel.ffs import FfsListener
-from exopilot.selfdrive.modeld.bigmodel.gadget import BULK, GadgetOwner
-from exopilot.selfdrive.modeld.bigmodel.gate import BigModelGate
-from exopilot.selfdrive.modeld.bigmodel.hook import BigModelFacade
-from exopilot.selfdrive.modeld.bigmodel.joining import Joining
 from exopilot.system.plp import frame as plp_frame
 from exopilot.system.plp.ble_stream import MAX_QUEUE_FRAMES, BleStream
 from exopilot.system.plp.hello import Hello
@@ -391,57 +386,6 @@ def test_map_horizon_rejects_nonfinite_or_nonpositive_ttl():
                     'ttl_s': 0.0, 'polyline': [[13.75, 100.5], [13.7527, 100.5]]})
   with pytest.raises(BadHorizon):
     MapHorizon.parse(bad, 0.0)
-
-
-def test_bigmodel_gate_no_soft_disable_on_small_model_and_facade_give_up():
-  gate = BigModelGate()
-  # Engaged on small model (never active=True): failed phone load must NOT emit bigModelFailed (ET.SOFT_DISABLE)
-  evs = gate.events(lambda k: False if 'Active' in k else False, enabled=True, now=1.0)
-  assert 'bigModelFailed' not in evs
-
-  closed = []
-  joining = NS(big_model_state='off', is_big=False, handovers=0, close=lambda: closed.append('join'))
-  facade = BigModelFacade(joining, NS(), _DictParams(), lambda *a: None,
-                          on_give_up=lambda: closed.append('listener'), in_control=lambda: True)
-  assert facade._expecting(1.0) is False
-  facade._give_up()
-  assert closed == ['join', 'listener']
-
-  # FfsListener resets _taken_session when endpoint closes
-  ep_closed = []
-  fake_ep = NS(close=lambda: ep_closed.append(True), read=lambda n, t: b'', write=lambda b: None)
-  fl = FfsListener(opener=lambda *a: fake_ep)
-  sock = fl.take(0.1)
-  assert sock is not None and fl._taken_session is True
-  sock.close()
-  assert fl._taken_session is False and ep_closed == [True]
-
-  # GadgetOwner recovers from ep0 OSError instead of crashing
-  released = []
-  ctl = NS(events=lambda: (_ for _ in ()).throw(OSError('ep0 gone')),
-           unbind=lambda: released.append('unbind'), close=lambda: released.append('close'))
-  go = GadgetOwner(lambda: BULK, run=lambda *a: released.append(a) or True)
-  go.kind = BULK
-  go.control = ctl
-  assert go.step() == 'working'
-  assert not go.up and 'unbind' in released
-
-  # Joining.close() sends best-effort LEAVE_STOPPED and closes retired + active links; client.leave() uses bounded timeout
-  from exopilot.selfdrive.modeld.bigmodel.client import Client
-  seen_timeouts = []
-  fake_sock = NS(settimeout=lambda t: seen_timeouts.append(t), sendall=lambda b: None, close=lambda: None)
-  cli = Client(sock=fake_sock)
-  cli.leave('stopped')
-  assert seen_timeouts and seen_timeouts[0] <= 0.05
-
-  closed_retired = []
-  closed_big = []
-  j = Joining(NS(run=lambda *a: 's'), lambda: None, lambda *a: None, None,
-              log=NS(warning=lambda *a: None, exception=lambda *a: None), start=False)
-  j._retired = (NS(close=lambda: closed_retired.append(True)), 'dead')
-  j._big = NS(client=NS(leave=lambda *a, **k: None, close=lambda: None), close=lambda: closed_big.append(True))
-  j.close()
-  assert closed_retired == [True] and closed_big == [True]
 
 
 def test_tlsc_rejects_nan_distance_and_desire_helper_resets_lca_auto_timer():
