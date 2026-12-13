@@ -1,7 +1,7 @@
 # 01M / 02M layout: modern, interactive, one product with NavPilot
 
 Status: design, 2026-12-13. Nothing here is built or rendered on a board yet.
-Owner decisions this follows: light-only theme (night = backlight dimming);
+Owner decisions this follows (01M is the same hardware as EOP10, 1024x600; only the UI/UX changes, completely): light-only theme (night = backlight dimming);
 EOP10 keeps the stock openpilot layout (colour only); 01M is the 7" 1024x600
 layout migration; 02M is the 9.1" 1600x600 bar; NavPilot (phone / TBOX) is the
 same product, so tokens, words and modes match.
@@ -115,17 +115,19 @@ openpilot (the board) or on NavPilot (the phone). Rules that make that safe:
    request that is not allowed at the current speed whichever screen sent it;
    the sender shows "Only when parked". Quick items allowed while moving:
    driving profile, camera view, brightness, volume.
-4. **Actuator-affecting actions need an explicit confirm on the screen that
-   sent them** (and engage / set-speed changes stay on the car's own controls
-   unless the owner decides otherwise: open question below). Disengage is
-   never refused.
+4. **NavPilot has full access** (owner, 2026-12-13): every control, including
+   engage, set speed and the safety settings. Full access means the same
+   requests, not fewer checks: openpilot still refuses anything the car state
+   does not allow (not engageable, wrong gear, safety fault), actions that affect
+   the car need an explicit confirm on the screen that sent them, and disengage
+   is never refused. The link is the phone's own authenticated PLP session
+   (pairing), so a stranger's phone gets nothing.
 5. **Two screens, two writers.** Last accepted request wins; the loser's screen
    updates from the published value and shows a one-line "Changed on <other>".
 6. **Link down.** The board keeps working alone; NavPilot shows controls as
    unavailable, queues nothing, and never applies a stale request later.
 
-Open for the owner: may NavPilot engage or change set speed, or only the
-board / car controls? Which controls are parked-only?
+Open for the owner: which controls are parked-only (the rest follow rule 3).
 
 ## Seamless with NavPilot
 
@@ -147,6 +149,5 @@ board / car controls? Which controls are parked-only?
 
 ## Open questions for the owner
 
-- 01M hardware is changing again; any new bezel, notch or button changes the rail.
 - Right-hand-drive: which side holds the dock and floating controls on 02M.
 - Is a physical rotary / buttons on either board? That changes focus handling.
