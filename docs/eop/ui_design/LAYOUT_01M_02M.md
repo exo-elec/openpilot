@@ -40,6 +40,17 @@ windshield we use 64 px (NavPilot's 64 dp) for driving controls and say so.
 | Radar corners | Four corners, amber "?" when a corner is not reporting | Mirrors `BlindSpotRadarCard` |
 | Night | Backlight dimming only | Same slider semantics as NavPilot's brightness bar |
 
+## Driver side: left or right, like Android
+
+01M and 02M (not EOP10, which keeps the stock openpilot layout) have a
+**Driver side** setting, Left or Right, in Settings > Display, shown on first
+boot. It mirrors everything that is placed for reach, as Android Auto does:
+the rail, the 02M dock, the 3 floating controls and the alert actions go to
+the driver's side; the camera view and path stay centred. Default Right
+(Thailand is right-hand drive), stored on the board and sent to NavPilot so
+the phone mirrors the same way. Text and icons are never flipped, only
+positions. Needs a render check of both sides at 1024x600 and 1600x600.
+
 ## 01M, 1024x600 (7")
 
 Zones: **rail 88 px | content 936 px**. The stock 260 px metrics sidebar goes;
@@ -127,7 +138,15 @@ openpilot (the board) or on NavPilot (the phone). Rules that make that safe:
 6. **Link down.** The board keeps working alone; NavPilot shows controls as
    unavailable, queues nothing, and never applies a stale request later.
 
-Open for the owner: which controls are parked-only (the rest follow rule 3).
+Suggested parked-only list (owner to confirm or edit):
+
+| Parked only | Allowed while moving |
+|---|---|
+| Pair / forget radar or phone, calibration and reset | Driving profile (Eco / Normal / Sport / Adaptive) |
+| Software update, reboot, power off, uninstall | Camera view, BEV on/off |
+| Wi-Fi / network, OBD setup, model selection | Brightness, volume, mute |
+| Safety thresholds (blind-spot, AEB, speed-limit offset) | Disengage (always); engage and set speed with confirm |
+| Advanced / developer, terms and onboarding | Read-only status, alerts, trip stats |
 
 ## Seamless with NavPilot
 
