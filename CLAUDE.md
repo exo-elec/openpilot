@@ -25,6 +25,16 @@ Guidance for Claude Code when working on this openpilot fork.
   - `.claude/skills/qt5-cpp-review/SKILL.md` — Deterministic Qt5 C++ & QSS linter (`python3 .claude/skills/qt5-cpp-review/references/lint-scripts/qt5_ui_lint.py`) + manual review checklist.
   - `.claude/skills/scrutinize/SKILL.md` — Outsider end-to-end verification before commits.
 
+## Branch purpose
+
+This branch is `dev/EOP10`: **where our hardware starts (Rockchip RK3588, 1024x600) and
+where BLE starts**, with the **stock openpilot layout** and light colours only. BLE
+devices (corner radar, OBD2 dongle) and protocol work belong here or on `dev/NGP10`
+(transport-neutral), never on `dev/01M` / `dev/02M`, which are UX/UI only. openpilot is
+the product; NavPilot, radars and the OBD2 dongle are accessories, all connected to
+openpilot. Read `docs/BRANCH_PURPOSES.md` for every branch's purpose and limits, and
+work on the lineage branches directly.
+
 ## Prerequisites (on real hardware)
 
 ExoPilot BSP must be installed first before openpilot:
