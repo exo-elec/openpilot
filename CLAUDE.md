@@ -298,7 +298,7 @@ board's independent adapter. See SHARED_PIPELINE.md for tests and limitations.
   header + header CRC-32C + payload + payload CRC only where the link needs it), four priority channels with fragmentation, hello/negotiation, `PlpSession`,
   `cable.py` (iPhone USB network, TCP 5601, started as `plpd`), `ble_stream.py` (chunking/pacing), `locate.py` (GNSS fix and map horizon handlers). Spec:
   `exopilot/docs/PLP_V5_SPEC.md`. Design follows Jetlink: header-only CRC on USB/TCP, padding rule on bulk, the NCM iPhone gadget.
-- NGP10 (comma 3, no BLE hardware) is PLP over USB only. EOP10+ run PLP on USB and on a second BLE GATT service (`system/bluetoothd/plp_gatt.py`) beside the Nordic
+- **Superseded 2026-12-13: the phone link is BLE only; the USB cable link is gone and NGP10 (comma 3, Chestnut eGPU jig) has no PLP.** Older text: NGP10 (comma 3, no BLE hardware) is PLP over USB only. EOP10+ run PLP on USB and on a second BLE GATT service (`system/bluetoothd/plp_gatt.py`) beside the Nordic
   UART NCP v4.1 service, which stays for older apps.
 - NCP v4.1 (`ncp_session.py`, `ncp_cable.py`, `ble_gatt.py`, `spp.py`) is unchanged and still carries navigation, telemetry, OBD, pairing and radar until each
   handler moves to PLP; nothing is renamed before then. Not run on a board or phone; Android's second bulk interface is not built.
