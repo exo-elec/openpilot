@@ -620,24 +620,6 @@
    ],
    "status": "active",
    "note": "generic data response"
-  },
-  {
-   "service": "device",
-   "id": 3,
-   "name": "setting_set",
-   "dir": "both",
-   "v4": [],
-   "status": "planned",
-   "note": "phone asks the device to change one setting by control id; the device checks it (state, speed) and answers accepted or refused with a reason"
-  },
-  {
-   "service": "device",
-   "id": 4,
-   "name": "setting_changed",
-   "dir": "d2p",
-   "v4": [],
-   "status": "planned",
-   "note": "a setting changed on the device, from either screen; both screens draw only this value"
   }
  ]
 }

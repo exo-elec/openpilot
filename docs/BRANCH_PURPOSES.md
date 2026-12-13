@@ -9,7 +9,7 @@ lineage branches themselves; there is no working branch. Push rewritten branches
 | Branch | Hardware / display | Purpose | Allowed | Not allowed |
 |---|---|---|---|---|
 | `dev/EDP10` | comma 3, 2160x1080 | **BYD protocol testing only** | Protocol and safety test fixes | UI, theme, layout, anything not BYD protocol testing |
-| `dev/NGP10` | comma 3, 2160x1080 | **Test firmware jig, no BLE.** New firmware: longitudinal and lateral control, panda, theme | Shared transport-neutral code (host-tested; the jig has no phone link), firmware, colour-only theme | BLE or Rockchip code; layout changes; anything the comma 3's CPU and memory cannot carry |
+| `dev/NGP10` | comma 3, 2160x1080 | **Test firmware jig on the comma 3: no BLE and no PLP; supports the Chestnut eGPU (USB-C) driving-model accelerator.** New firmware: longitudinal and lateral control, panda, theme | Firmware, Chestnut eGPU support, colour-only theme | BLE, PLP/NavPilot link or Rockchip code; layout changes; anything the comma 3's CPU and memory cannot carry |
 | `dev/EOP10` | Rockchip RK3588, 1024x600 | **Where our hardware starts, and where BLE starts.** Stock openpilot layout | BLE devices (corner radar, OBD2 dongle), HAL, protocol, light colours | Layout changes (01M/02M own those) |
 | `dev/01M` | Same hardware as EOP10, 7 in 1024x600 | **UX/UI only**, redesigned completely | Layout, theme, interaction, driver side left/right | Protocol, BLE, firmware, daemons |
 | `dev/02M` | RK3576, 9.1 in 1600x600 bar | **UX/UI only**, wide layout | Wide layout, dock, driver side | Protocol, BLE, firmware, daemons |

@@ -1,19 +1,21 @@
 # dev/NGP10 tasks
 
-Purpose: test firmware jig on the comma 3 (2160x1080), **no BLE**; new firmware
-(longitudinal and lateral control, panda, colour-only theme). Hardware limits: keep
-additions inert or cheap. Rules and limits for every branch: `docs/BRANCH_PURPOSES.md`.
-Work on this branch directly, then rebase EOP10 -> 01M -> 02M onto it.
-
-Status key: done / next / later. "Tested" means host-tested here; "board" means run on a comma 3.
+Purpose: test firmware jig on the comma 3 (2160x1080). **No BLE and no PLP/NavPilot link here.**
+The accelerator for big driving models is the **Chestnut eGPU over USB-C** (NavPilot docs:
+"direct Chestnut eGPU acceleration only"). New firmware: longitudinal and lateral control,
+panda, colour-only theme. comma 3 hardware limits apply: keep additions inert or cheap.
+Rules for every branch: `docs/BRANCH_PURPOSES.md`. Work here directly, then rebase
+EOP10 -> 01M -> 02M onto it.
 
 | # | Task | Status | Notes |
 |---|---|---|---|
 | 1 | Light colour-only theme (`selfdrive/ui/qt/palette.h`) | done, pushed | Stock sizes kept; not rendered on a comma 3 |
-| 2 | Reserve `device.setting_set` / `device.setting_changed` in the PLP registry | done, pushed | Planned only; registry loads standalone. Transport-neutral (BLE is the only phone link) |
-| 3 | Shared control list (`exopilot/system/plp/controls.json` + loader): id, label, kind, range, parked-only, confirm | next | Data only; parked-only list is a suggestion until the owner confirms |
-| 4 | Device-side check: one function that accepts or refuses a `setting_set` from the control list and the vehicle state (speed, gear, engageable) | later | Pure function, no daemon, no Params; host test |
-| 5 | Handle `setting_set` / publish `setting_changed` in the PLP session | later | The jig has no BLE and the cable link is gone, so it has no phone link: host tests only. Needs the Params binding, so it belongs on EOP10 |
-| 6 | Longitudinal / lateral / panda firmware work | owner-driven | Not started in this effort |
+| 2 | Support the Chestnut eGPU (USB-C) for the driving model on NGP10 | owner-driven, not started | The current NGP10 tree has no Chestnut code (grep finds none). Needs: what Chestnut is on the wire, the old removed path, how the model runs on it. EOP10 docs say the old Chestnut path was removed on purpose; NGP10 is the only branch that gets it back |
+| 3 | Decide what happens to the PLP code still in this tree (`exopilot/system/plp/`, `cable.py`, `plpd.py`) | owner decision | NavPilot's PROJECT_STATUS says BLE/PLP was removed from NGP10, but the tree still has it. Not deleted by this effort |
+| 4 | Longitudinal / lateral / panda firmware work | owner-driven | Not started in this effort |
 
-Not here: BLE, Rockchip, layout, OBD2 dongle (EOP10), UX/UI (01M, 02M).
+Moved off this branch (2026-12-13): the planned `device.setting_set` / `device.setting_changed`
+messages and the shared control list (`controls.json`). They are PLP/BLE concerns, so they now
+live on EOP10 (`docs/tasks/EOP10.md`).
+
+Not here: BLE, PLP link to NavPilot, Rockchip, layout, OBD2 dongle (EOP10), UX/UI (01M, 02M).
