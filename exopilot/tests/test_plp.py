@@ -180,6 +180,15 @@ def test_setting_messages_are_planned_and_have_no_v4_type():
     assert R.v5_to_v4(d.service, d.message, R.KIND_REQUEST) is None
 
 
+def test_control_list_loads_and_disengage_is_never_parked_only():
+  from exopilot.system.plp import controls as K
+  c = K.CONTROLS
+  assert len(c) == len({x.id for x in c.values()}) >= 20
+  assert not c['disengage'].parked_only and not c['disengage'].confirm
+  assert c['engage'].confirm and c['set_speed'].confirm and not c['engage'].parked_only
+  assert all(c[i].parked_only for i in ('pair_radar', 'pair_phone', 'obd_setup', 'software_update', 'reboot', 'power_off'))
+
+
 def test_tts_is_device_to_phone():
   assert R.BY_NAME['voice.tts'].direction == 'd2p'      # v4 listed it with the phone-to-device commands
 
