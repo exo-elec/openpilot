@@ -9,7 +9,7 @@ lineage branches themselves; there is no working branch. Push rewritten branches
 | Branch | Hardware / display | Purpose | Allowed | Not allowed |
 |---|---|---|---|---|
 | `dev/EDP10` | comma 3, 2160x1080 | **BYD protocol testing only** | Protocol and safety test fixes | UI, theme, layout, anything not BYD protocol testing |
-| `dev/NGP10` | comma 3, 2160x1080 | **Test firmware jig, no BLE.** New firmware: longitudinal and lateral control, panda, theme | Shared transport-neutral code (PLP over USB), firmware, colour-only theme | BLE or Rockchip code; layout changes; anything the comma 3's CPU and memory cannot carry |
+| `dev/NGP10` | comma 3, 2160x1080 | **Test firmware jig, no BLE.** New firmware: longitudinal and lateral control, panda, theme | Shared transport-neutral code (host-tested; the jig has no phone link), firmware, colour-only theme | BLE or Rockchip code; layout changes; anything the comma 3's CPU and memory cannot carry |
 | `dev/EOP10` | Rockchip RK3588, 1024x600 | **Where our hardware starts, and where BLE starts.** Stock openpilot layout | BLE devices (corner radar, OBD2 dongle), HAL, protocol, light colours | Layout changes (01M/02M own those) |
 | `dev/01M` | Same hardware as EOP10, 7 in 1024x600 | **UX/UI only**, redesigned completely | Layout, theme, interaction, driver side left/right | Protocol, BLE, firmware, daemons |
 | `dev/02M` | RK3576, 9.1 in 1600x600 bar | **UX/UI only**, wide layout | Wide layout, dock, driver side | Protocol, BLE, firmware, daemons |
@@ -19,6 +19,7 @@ lineage branches themselves; there is no working branch. Push rewritten branches
 - **comma 3 limits (NGP10).** No BLE hardware, limited CPU and memory. Anything added
   must be inert or cheap there: data files, planned (unsent) protocol messages, colour
   values. Check cost before adding a daemon, a thread or a per-frame allocation.
+- **One BLE adapter carries every link** (radars, OBD2 dongle, phone) and there is no cable fallback, so that load is the main hardware risk: bench it before relying on it.
 - **Functional work goes upstream.** Protocol, BLE and settings logic start on NGP10 (if
   transport-neutral) or EOP10 (if BLE), never on 01M/02M. UX branches only draw it.
 - **One light theme**, shared with NavPilot (`selfdrive/ui/qt/palette.h`, same values as
@@ -26,7 +27,7 @@ lineage branches themselves; there is no working branch. Push rewritten branches
 - **openpilot is the product; NavPilot, corner radars and the OBD2 dongle are
   accessories.** NavPilot is not sold alone. The device works fully with none of them.
 - **Centralised on openpilot:** radars and the OBD2 dongle connect to openpilot over BLE;
-  NavPilot connects to openpilot only (PLP over the USB cable or BLE). The device is the
+  NavPilot connects to openpilot only, over BLE: **the link is BLE only, there is no USB cable link any more** (owner, 2026-12-13), so `cable.py` / `plpd.py` are not used. The device is the
   authority for state; NavPilot has full access to every control, subject to the same
   checks, and may operate them from the phone.
 - **No product prefixes in code** (`test_boundaries.py`) and `exopilot/tools/lineage.py`
