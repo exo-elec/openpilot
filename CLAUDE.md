@@ -29,13 +29,12 @@ Guidance for Claude Code when working on this openpilot fork.
 
 ## Branch purpose
 
-This branch is `dev/01M`: **UX/UI only**, redesigned completely, on the **same hardware
-as EOP10** (RK3588, 7 in 1024x600). One light theme (`selfdrive/ui/qt/palette.h`, shared
-with NavPilot), driver side left or right, layout in `docs/eop/ui_design/LAYOUT_01M_02M.md`.
-**No protocol, BLE, firmware or daemon work here**: that starts on `dev/NGP10` or
-`dev/EOP10` and this branch only draws it. openpilot is the product; NavPilot, radars and
-the OBD2 dongle are accessories. Read `docs/BRANCH_PURPOSES.md`; work on the lineage
-branches directly.
+This branch is `dev/02M`: **UX/UI only**, wide layout for the 9.1 in 1600x600 bar (RK3576),
+on top of everything `dev/01M` has. One light theme, driver side left or right, the right
+dock card is chosen by the driver (`docs/eop/ui_design/LAYOUT_01M_02M.md`). **No protocol,
+BLE, firmware or daemon work here**: that starts on `dev/NGP10` or `dev/EOP10`. openpilot
+is the product; NavPilot, radars and the OBD2 dongle are accessories. Read
+`docs/BRANCH_PURPOSES.md`; work on the lineage branches directly.
 
 ## Sibling repos (development checkouts)
 
