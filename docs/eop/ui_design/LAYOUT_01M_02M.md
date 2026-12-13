@@ -97,6 +97,36 @@ corner radars --BLE--> openpilot <--PLP (USB cable, BLE)-- NavPilot (phone / TBO
   at once has not been run on a board; check it before relying on both links
   together, and keep the USB cable as the phone link that does not compete.
 
+## Control and operation from either screen
+
+Owner decision (2026-12-13): every control and operation can be done on
+openpilot (the board) or on NavPilot (the phone). Rules that make that safe:
+
+1. **One authority.** openpilot owns the state (its Params). NavPilot sends a
+   request, openpilot validates and applies it, then publishes the new value.
+   Both screens draw only the published value, so they cannot disagree and a
+   tap never shows a change that did not happen. Needs a PLP "setting set +
+   setting changed" pair; today NavPilot cannot write VTSC/MTSC, so this
+   message is the first thing to build.
+2. **Same control, same place, same words.** One shared list of controls
+   (id, label, kind, allowed range, allowed while moving), used to build both
+   settings screens, so a control added once appears on both.
+3. **Moving lockout is the device's, not the screen's.** openpilot refuses a
+   request that is not allowed at the current speed whichever screen sent it;
+   the sender shows "Only when parked". Quick items allowed while moving:
+   driving profile, camera view, brightness, volume.
+4. **Actuator-affecting actions need an explicit confirm on the screen that
+   sent them** (and engage / set-speed changes stay on the car's own controls
+   unless the owner decides otherwise: open question below). Disengage is
+   never refused.
+5. **Two screens, two writers.** Last accepted request wins; the loser's screen
+   updates from the published value and shows a one-line "Changed on <other>".
+6. **Link down.** The board keeps working alone; NavPilot shows controls as
+   unavailable, queues nothing, and never applies a stale request later.
+
+Open for the owner: may NavPilot engage or change set speed, or only the
+board / car controls? Which controls are parked-only?
+
 ## Seamless with NavPilot
 
 1. Same palette file values and same status semantics (done: `palette.h`).
