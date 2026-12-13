@@ -563,3 +563,48 @@ labels/logic across `ncp_write_queue.dart`, `ble_transport_service.dart`,
 `system/bluetoothd/protocol.py` itself (the NCP wire-format module) is
 also untouched — still imported by `ncp_session.py` and the 3 remaining
 NCP-aware tests, fully functional, just unreachable via any transport now.
+
+## UI light theme, 01M/02M redesign: handoff, 2026-12-13
+
+Work happens directly on the lineage branches (`dev/NGP10` -> `dev/EOP10` -> `dev/01M`
+-> `dev/02M`); there is no working branch. Change a branch, rebase the next one onto
+it, push with `--force-with-lease=<ref>:<old sha>`. Never plain `--force`. `dev/EDP10`
+is BYD protocol testing only: do not touch it.
+
+**Done and pushed**
+
+- NGP10: colour-only light theme, shared `selfdrive/ui/qt/palette.h` (same values as
+  NavPilot `CockpitColors.light`; geometry-free, identical on every branch).
+- EOP10: rebased onto NGP10; stock openpilot layout, light colours only.
+- 01M: single theme named `light` (`assets/qss/light.qss`, `Theme.LIGHT` only,
+  `theme.h` aliases to `palette.h`, radii 12). Same hardware as EOP10; only the UI/UX
+  changes. 02M rebased onto it.
+- Design: `docs/eop/ui_design/LAYOUT_01M_02M.md` covers the 88 px rail, Home,
+  onroad controls, the 02M dock, driver side (left or right, 01M/02M only), radar and
+  phone links to openpilot, OBD2 over BLE through NavPilot, and full control
+  access from either screen with the parked-only list.
+
+**Not done** (in this order)
+
+1. Build the layout: rail + Home, onroad controls, settings list, 02M dock, driver-side
+   setting. One screen per commit; `ui_snapshot` at 1024x600 and 1600x600.
+2. About 140 raw-hex literals and the dark cards (OBD2, assistant, input dialogs,
+   networking overlay, onboarding) still use old colours; `obd2_settings.cc` is removed
+   by the OBD change, so skip it.
+3. Protocol: PLP `vehicle.obd_setup` / `vehicle.obd_status`, and a "setting set /
+   setting changed" pair so NavPilot can operate every control (NavPilot cannot write
+   VTSC/MTSC today).
+4. Bench: GATT scan of the chosen BLE OBD2 dongle, then `ATZ`, `ATE0`, `0100`, `010D`
+   on the BYD; check one BLE adapter as central (radars) and peripheral (phone) at once.
+5. Owner: confirm the parked-only list; 02M dock card order.
+
+**Verified:** branch ancestry, `compileall`, `qt5_ui_lint.py` 0 errors, `theme.cc`,
+`toggle.cc`, `controls.cc` and `onboarding.cc` compile syntax-only (Qt 5.15.13, capnp
+and Eigen installed in the session container). **Not verified:** scons build,
+`ui_snapshot` renders, contrast on renders, PyQt5 tests, `test_boundaries.py`, anything
+on a board or phone. Most UI units cannot be compile-checked without the empty `msgq`
+submodule.
+
+**Known issues:** `selfdrive/ui/qt/widgets/drive_stats.cc:17` redefines `MILE_TO_KM`
+(also in `common/util.h:33`), present since the EOP10 rebase, not fixed. `lineage.py`
+reports 34 intentional EOP10 differences (jetlink retired, BLE-only).
