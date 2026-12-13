@@ -6,6 +6,21 @@ EOP10 keeps the stock openpilot layout (colour only); 01M is the 7" 1024x600
 layout migration; 02M is the 9.1" 1600x600 bar; NavPilot (phone / TBOX) is the
 same product, so tokens, words and modes match.
 
+## Product model (owner, 2026-12-13)
+
+openpilot (the ExoPilot device) is the product. The OBD2 dongle, the corner
+radars and NavPilot are accessories sold with or for it; **NavPilot is not sold
+on its own.** Consequences for the design:
+
+- The device must be complete without any accessory: Home, onroad and Settings
+  work with no phone, no radar and no dongle, and say so plainly ("Radar not
+  installed", "Phone not paired") instead of showing errors or empty cards.
+- NavPilot without a paired ExoPilot is a pairing screen, not an app: it shows
+  how to pair, and nothing else is offered. Its cloud features (account, friends,
+  sharing) are entitled by a paired device serial.
+- Accessories join through the device (it is the hub), never the other way round,
+  so pairing screens live on the device first and NavPilot mirrors them.
+
 ## What the research supports
 
 | Source | Used for |

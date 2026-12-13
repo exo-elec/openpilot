@@ -571,6 +571,8 @@ Work happens directly on the lineage branches (`dev/NGP10` -> `dev/EOP10` -> `de
 it, push with `--force-with-lease=<ref>:<old sha>`. Never plain `--force`. `dev/EDP10`
 is BYD protocol testing only: do not touch it.
 
+**Product model:** openpilot is the product; OBD2 dongle, radars and NavPilot are accessories and NavPilot is not sold alone (owner, 2026-12-13). The device works fully with none of them; NavPilot without a paired device is only a pairing screen.
+
 **Done and pushed**
 
 - NGP10: colour-only light theme, shared `selfdrive/ui/qt/palette.h` (same values as
