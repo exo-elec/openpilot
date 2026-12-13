@@ -1,4 +1,5 @@
 #include "selfdrive/ui/qt/widgets/prime.h"
+#include "selfdrive/ui/qt/theme.h"
 
 #include <QLabel>
 #include <QStackedWidget>
@@ -41,7 +42,7 @@ PrimeAdWidget::PrimeAdWidget(QWidget* parent) : QFrame(parent) {
   main_layout->addWidget(title, 0, Qt::AlignTop);
 
   QLabel *desc = new QLabel(tr("EOP is ready to use. No cloud account or subscription required."));
-  desc->setStyleSheet("font-size: 30px; font-weight: light; color: white;");
+  desc->setStyleSheet(QString("font-size: 30px; font-weight: light; color: %1;").arg(theme::css(theme::TEXT_SECONDARY)));
   desc->setWordWrap(true);
   main_layout->addWidget(desc, 0, Qt::AlignTop);
 

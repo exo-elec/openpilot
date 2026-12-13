@@ -4,7 +4,16 @@
 #include <QNetworkInterface>
 
 #include "common/params.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
+
+// The sidebar icons are white-only art; recolour them for the light surface.
+static QPixmap tinted(QPixmap pm, const QColor &c) {
+  QPainter p(&pm);
+  p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+  p.fillRect(pm.rect(), c);
+  return pm;
+}
 
 void Sidebar::drawMetric(QPainter &p, const QPair<QString, QString> &label, QColor c, int y) {
   const QRect rect = {15, y, 230, 85};
@@ -15,23 +24,23 @@ void Sidebar::drawMetric(QPainter &p, const QPair<QString, QString> &label, QCol
   p.drawRoundedRect(QRect(rect.x() + 3, rect.y() + 3, 70, 80), 12, 12);
   p.setClipping(false);
 
-  QPen pen = QPen(QColor(0xff, 0xff, 0xff, 0x55));
+  QPen pen = QPen(theme::BORDER);
   pen.setWidth(2);
   p.setPen(pen);
   p.setBrush(Qt::NoBrush);
   p.drawRoundedRect(rect, 14, 14);
 
-  p.setPen(QColor(0xff, 0xff, 0xff));
+  p.setPen(theme::TEXT_PRIMARY);
   p.setFont(InterFont(22, QFont::DemiBold));
   p.drawText(rect.adjusted(22, 0, 0, 0), Qt::AlignCenter, label.first + "\n" + label.second);
 }
 
 Sidebar::Sidebar(QWidget *parent) : QFrame(parent), onroad(false), flag_pressed(false), settings_pressed(false), mic_indicator_pressed(false) {
-  home_img = loadPixmap("../assets/images/button_home.png", home_btn.size());
-  flag_img = loadPixmap("../assets/images/button_flag.png", home_btn.size());
-  settings_img = loadPixmap("../assets/images/button_settings.png", settings_btn.size(), Qt::IgnoreAspectRatio);
+  home_img = tinted(loadPixmap("../assets/images/button_home.png", home_btn.size()), theme::TEXT_PRIMARY);
+  flag_img = tinted(loadPixmap("../assets/images/button_flag.png", home_btn.size()), theme::TEXT_PRIMARY);
+  settings_img = tinted(loadPixmap("../assets/images/button_settings.png", settings_btn.size(), Qt::IgnoreAspectRatio), theme::TEXT_PRIMARY);
   mic_img = loadPixmap("../assets/icons/microphone.png", QSize(22, 22));
-  link_img = loadPixmap("../assets/icons/link.png", QSize(36, 36));
+  link_img = tinted(loadPixmap("../assets/icons/link.png", QSize(36, 36)), theme::TEXT_SECONDARY);
 
   connect(this, &Sidebar::valueChanged, [=] { update(); });
 
@@ -141,7 +150,7 @@ void Sidebar::updateState(const UIState &s) {
     } else if (eth_up) {
       wifiStatus = {{tr("ETH"), tr("OK")}, good_color};
     } else {
-      wifiStatus = {{tr("WIFI"), tr("OFF")}, QColor(0x54, 0x54, 0x54)};
+      wifiStatus = {{tr("WIFI"), tr("OFF")}, theme::NEUTRAL};
     }
   }
   setProperty("wifiStatus", QVariant::fromValue(wifiStatus));
@@ -175,7 +184,7 @@ void Sidebar::updateState(const UIState &s) {
   } else if (cached_gatt_connected || cached_spp_connected) {
     bleStatus = {{tr("BLE"), tr("ON")}, good_color};
   } else {
-    bleStatus = {{tr("BLE"), tr("OFF")}, QColor(0x54, 0x54, 0x54)};
+    bleStatus = {{tr("BLE"), tr("OFF")}, theme::NEUTRAL};
   }
   setProperty("bleStatus", QVariant::fromValue(bleStatus));
 
@@ -187,7 +196,7 @@ void Sidebar::paintEvent(QPaintEvent *event) {
   p.setPen(Qt::NoPen);
   p.setRenderHint(QPainter::Antialiasing);
 
-  p.fillRect(rect(), QColor(57, 57, 57));
+  p.fillRect(rect(), theme::BACKGROUND);
 
   // buttons
   p.setOpacity(settings_pressed ? 0.65 : 1.0);
@@ -206,15 +215,15 @@ void Sidebar::paintEvent(QPaintEvent *event) {
 
   // network
   int x = 35;
-  const QColor gray(0x54, 0x54, 0x54);
+  const QColor gray = theme::BORDER;
   for (int i = 0; i < 5; ++i) {
-    p.setBrush(i < net_strength ? Qt::white : gray);
+    p.setBrush(i < net_strength ? theme::PRIMARY : gray);
     p.drawEllipse(x, 115, 16, 16);
     x += 22;
   }
 
   p.setFont(InterFont(20));
-  p.setPen(QColor(0xff, 0xff, 0xff));
+  p.setPen(theme::TEXT_SECONDARY);
   const QRect r = QRect(35, 150, width() - 60, 30);
 
   if (net_type == "Hotspot") {

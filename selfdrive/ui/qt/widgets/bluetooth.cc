@@ -1,4 +1,5 @@
 #include "selfdrive/ui/qt/widgets/bluetooth.h"
+#include "selfdrive/ui/qt/theme.h"
 
 #include <QHBoxLayout>
 #include <QPainter>
@@ -216,7 +217,7 @@ void BluetoothUI::showDeviceCategories() {
 void BluetoothUI::addDeviceCategory(const QString &title, const QList<BluetoothDevice> &devices) {
   // Category title
   QLabel *category_label = new QLabel(title, this);
-  category_label->setStyleSheet("font-size: 42px; font-weight: bold; padding: 20px 10px 10px 10px; color: #fff;");
+  category_label->setStyleSheet("font-size: 42px; font-weight: bold; padding: 20px 10px 10px 10px; color: " + theme::css(theme::TEXT_PRIMARY) + ";");
   main_layout->addWidget(category_label);
 
   // Add devices in this category

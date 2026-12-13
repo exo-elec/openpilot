@@ -10,6 +10,7 @@
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/widgets/controls.h"
 
 class ParamSpinBoxControl : public AbstractControl {
@@ -25,15 +26,7 @@ public:
     spin->setSuffix(suffix);
     spin->setSpecialValueText(placeholder);
     spin->setAlignment(Qt::AlignRight);
-    spin->setStyleSheet(R"(
-      QSpinBox {
-        background-color: #393939;
-        border-radius: 10px;
-        padding: 5px 15px;
-        font-size: 32px;
-        color: #E4E4E4;
-      }
-    )");
+    spin->setStyleSheet(theme::spinBoxStyle("QSpinBox", 12, 32));
     hlayout->addWidget(spin);
 
     default_val = default_value;
@@ -77,15 +70,7 @@ public:
     spin->setDecimals(1);
     spin->setSpecialValueText(placeholder);
     spin->setAlignment(Qt::AlignRight);
-    spin->setStyleSheet(R"(
-      QDoubleSpinBox {
-        background-color: #393939;
-        border-radius: 10px;
-        padding: 5px 15px;
-        font-size: 32px;
-        color: #E4E4E4;
-      }
-    )");
+    spin->setStyleSheet(theme::spinBoxStyle("QDoubleSpinBox", 12, 32));
     hlayout->addWidget(spin);
 
     default_val = default_value;

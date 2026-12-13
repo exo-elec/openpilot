@@ -1,4 +1,12 @@
-# ExoPilot Qt5 Dark Automotive Design Tokens
+# ExoPilot Qt5 Design Tokens
+
+> **Update 2026-12-13 (owner): light-only, shared with NavPilot.** There is no dark
+> theme on either app. The values in `selfdrive/ui/qt/theme.h` (copied from
+> NavPilot `CockpitColors.light`) supersede every Dark Automotive hex below for
+> offroad chrome and shared controls; night is the backlight, not a recolour.
+> The layout, touch-size, glanceability and three-cue alarm rules in this skill
+> are unchanged. Onroad HUD scrims over camera video are not themed by this file.
+> The tables below are the superseded dark values, kept until each screen moves.
 
 Single source of truth for painter values (`selfdrive/ui/qt/theme.h`) and QSS
 sheets (`selfdrive/assets/qss/*.qss`). All `01M`/`02M` screens MUST reference

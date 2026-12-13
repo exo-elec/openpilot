@@ -4,6 +4,7 @@
 #include <QPainter>
 
 #include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "system/hardware/hw.h"
 
 MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
@@ -65,7 +66,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
 
 void MainWindow::paintEvent(QPaintEvent *event) {
   QPainter p(this);
-  p.fillRect(rect(), Qt::black);
+  p.fillRect(rect(), theme::CANVAS);
 }
 
 void MainWindow::openSettings(int index, const QString &param) {

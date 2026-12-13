@@ -11,6 +11,7 @@
 #include <QPushButton>
 
 #include "common/params.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/widgets/input.h"
 #include "selfdrive/ui/qt/widgets/toggle.h"
 
@@ -188,29 +189,7 @@ class MultiButtonControl : public AbstractControl {
 public:
   MultiButtonControl(const QString &title, const QString &desc, const QString &icon,
                      const std::vector<QString> &button_texts, const int minimum_button_width = 100) : AbstractControl(title, desc, icon) {
-    const QString style = R"(
-      QPushButton {
-        border-radius: 10px;
-        font-size: 18px;
-        font-weight: 500;
-        height: 44px;
-        padding: 0 10px;
-        color: #E4E4E4;
-        background-color: #393939;
-      }
-      QPushButton:pressed {
-        background-color: #4a4a4a;
-      }
-      QPushButton:checked:enabled {
-        background-color: #33Ab4C;
-      }
-      QPushButton:checked:disabled {
-        background-color: #9933Ab4C;
-      }
-      QPushButton:disabled {
-        color: #33E4E4E4;
-      }
-    )";
+    const QString style = theme::segmentStyle(12, 20, 44);
 
     button_group = new QButtonGroup(this);
     button_group->setExclusive(true);

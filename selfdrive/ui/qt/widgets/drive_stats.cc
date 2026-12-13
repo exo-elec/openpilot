@@ -1,4 +1,5 @@
 #include "selfdrive/ui/qt/widgets/drive_stats.h"
+#include "selfdrive/ui/qt/theme.h"
 
 #include <QDateTime>
 #include <QGridLayout>
@@ -465,7 +466,7 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
 
   // Version/build info
   QLabel *version_info = new QLabel(tr("Advanced Driving Assistance"));
-  version_info->setStyleSheet("font-size: 22px; font-weight: 400; color: #FFFFFF;");
+  version_info->setStyleSheet(QString("font-size: 22px; font-weight: 400; color: %1;").arg(theme::css(theme::TEXT_PRIMARY)));
   version_info->setWordWrap(true);
   content_layout->addWidget(version_info);
 
@@ -484,7 +485,7 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
 
   for (const QString &feature : features) {
     QLabel *feature_label = new QLabel(feature);
-    feature_label->setStyleSheet("font-size: 17px; color: #FFFFFF; margin: 2px 0px;");
+    feature_label->setStyleSheet(QString("font-size: 17px; color: %1; margin: 2px 0px;").arg(theme::css(theme::TEXT_PRIMARY)));
     feature_label->setWordWrap(true);
     content_layout->addWidget(feature_label);
   }

@@ -11,6 +11,7 @@
 #include "selfdrive/ui/qt/network/networking.h"
 #include "selfdrive/ui/qt/offroad/settings.h"
 #include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/widgets/scrollview.h"
 #include "selfdrive/ui/qt/offroad/developer_panel.h"
 #include "selfdrive/ui/qt/offroad/exopilot_panel.h"
@@ -255,12 +256,14 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
     connect(uiState(), &UIState::offroadTransition, poweroff_btn, &QPushButton::setVisible);
   }
 
-  setStyleSheet(R"(
-    #reboot_btn { height: 60px; border-radius: 12px; background-color: #393939; }
-    #reboot_btn:pressed { background-color: #4a4a4a; }
-    #poweroff_btn { height: 60px; border-radius: 12px; background-color: #E22C2C; }
-    #poweroff_btn:pressed { background-color: #FF2424; }
-  )");
+  setStyleSheet(QString(R"(
+    #reboot_btn { height: 60px; border-radius: %1px; color: %2; background-color: %3; border: 1px solid %4; }
+    #reboot_btn:pressed { background-color: %5; }
+    #poweroff_btn { height: 60px; border-radius: %1px; color: %6; background-color: %7; }
+    #poweroff_btn:pressed { background-color: %8; }
+  )").arg(12).arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::BORDER),
+          theme::css(theme::SURFACE_PRESSED), theme::css(theme::TEXT_ON_ACCENT), theme::css(theme::DANGER),
+          theme::css(theme::DANGER_PRESSED)));
   addItem(power_layout);
 }
 
@@ -400,18 +403,19 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
 
   // close button
   QPushButton *close_btn = new QPushButton(tr("×"));
-  close_btn->setStyleSheet(R"(
+  close_btn->setStyleSheet(QString(R"(
     QPushButton {
       font-size: 32px;
       padding-bottom: 4px;
       border-radius: 35px;
-      background-color: #292929;
+      color: %1;
+      background-color: %2;
       font-weight: 400;
     }
     QPushButton:pressed {
-      background-color: #3B3B3B;
+      background-color: %3;
     }
-  )");
+  )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::SURFACE_PRESSED)));
   close_btn->setFixedSize(70, 70);
   sidebar_layout->addSpacing(25);
   sidebar_layout->addWidget(close_btn, 0, Qt::AlignCenter);
@@ -445,21 +449,22 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
     QPushButton *btn = new QPushButton(name);
     btn->setCheckable(true);
     btn->setChecked(nav_btns->buttons().size() == 0);
-    btn->setStyleSheet(R"(
+    btn->setStyleSheet(QString(R"(
       QPushButton {
-        color: grey;
+        color: %1;
         border: none;
         background: none;
         font-size: 22px;
         font-weight: 500;
       }
       QPushButton:checked {
-        color: white;
+        color: %2;
+        font-weight: 700;
       }
       QPushButton:pressed {
-        color: #ADADAD;
+        color: %3;
       }
-    )");
+    )").arg(theme::css(theme::TEXT_MUTED), theme::css(theme::PRIMARY), theme::css(theme::TEXT_SECONDARY)));
     btn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     nav_btns->addButton(btn);
     sidebar_layout->addWidget(btn, 0, Qt::AlignRight);
@@ -484,17 +489,17 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   main_layout->addWidget(sidebar_widget);
   main_layout->addWidget(panel_widget);
 
-  setStyleSheet(R"(
+  setStyleSheet(QString(R"(
     * {
-      color: white;
+      color: %1;
       font-size: 24px;
     }
     SettingsWindow {
-      background-color: black;
+      background-color: %2;
     }
     QStackedWidget, ScrollView {
-      background-color: #292929;
+      background-color: %3;
       border-radius: 18px;
     }
-  )");
+  )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::CANVAS), theme::css(theme::SURFACE)));
 }

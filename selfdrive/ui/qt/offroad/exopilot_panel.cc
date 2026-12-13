@@ -1,4 +1,5 @@
 #include "selfdrive/ui/qt/offroad/exopilot_panel.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/offroad/mapd_areas.h"
 
 #include <cstdlib>
@@ -33,12 +34,12 @@ static QWidget *makeDivider(const QString &title) {
     auto *l = new QFrame();
     l->setFrameShape(QFrame::HLine);
     l->setFixedHeight(1);
-    l->setStyleSheet("background-color: #3a3a3a;");
+    l->setStyleSheet(QString("background-color: %1;").arg(theme::css(theme::BORDER)));
     return l;
   };
 
   auto *lbl = new QLabel(title.toUpper());
-  lbl->setStyleSheet("font-size: 15px; font-weight: bold; color: #E4E4E4; letter-spacing: 3px;");
+  lbl->setStyleSheet(QString("font-size: 16px; font-weight: bold; color: %1; letter-spacing: 3px;").arg(theme::css(theme::TEXT_SECONDARY)));
   lbl->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
 
   layout->addWidget(makeLine(), 1);

@@ -1,4 +1,5 @@
 #include "selfdrive/ui/qt/offroad/safety_panel.h"
+#include "selfdrive/ui/qt/theme.h"
 
 #include <QHBoxLayout>
 
@@ -15,7 +16,7 @@ SafetyPanel::SafetyPanel(QWidget* parent) : QFrame(parent) {
   
   // Title
   QLabel* title = new QLabel(tr("SAFETY CHECKS"));
-  title->setStyleSheet("font-size: 24px; font-weight: bold; color: white;");
+  title->setStyleSheet(QString("font-size: 24px; font-weight: bold; color: %1;").arg(theme::css(theme::TEXT_PRIMARY)));
   layout->addWidget(title);
   
   layout->addSpacing(20);
@@ -63,7 +64,7 @@ SafetyPanel::SafetyPanel(QWidget* parent) : QFrame(parent) {
   
   // Extended safety checks label
   QLabel* extended_title = new QLabel(tr("SYSTEM CHECKS"));
-  extended_title->setStyleSheet("font-size: 18px; font-weight: bold; color: #aaaaaa;");
+  extended_title->setStyleSheet(QString("font-size: 18px; font-weight: bold; color: %1;").arg(theme::css(theme::TEXT_MUTED)));
   layout->addWidget(extended_title);
   layout->addSpacing(10);
   
