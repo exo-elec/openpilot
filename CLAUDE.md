@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+## Branch purpose
+
+This branch is `dev/NGP10`: **test firmware jig on the comma 3, no BLE** (new firmware:
+longitudinal and lateral control, panda, colour-only theme). comma 3 hardware limits
+apply, so keep additions inert or cheap. Read `docs/BRANCH_PURPOSES.md` for every
+branch's purpose and limits before editing; work on the lineage branches directly.
+
 ## Review
 
 These add to any review or model-routing rules above (for example a local inference stack or a deep-review tier); follow those first.

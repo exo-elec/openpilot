@@ -1,3 +1,7 @@
+> Superseded in part (owner, 2026-12-13): one **light** theme on every branch, no Dark
+> Automotive; 01M and 02M are UX/UI-only branches; 01M has the same hardware as EOP10.
+> The authority is `docs/BRANCH_PURPOSES.md`; the dark-theme steps below are historical.
+
 # Gradual UX/UI Migration Lineage (`openpilot -> Nagasware C++ Qt5`)
 
 This project migrates from stock openpilot v0.10.0 UX/UI toward Nagasware's
