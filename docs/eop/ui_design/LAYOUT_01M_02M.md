@@ -106,12 +106,12 @@ Zones: **rail 88 px | main 1000 px | dock 512 px** only when the width is
 ## Links: radar and phone both end at openpilot
 
 ```
-corner radars + OBD2 dongle --BLE--> openpilot <--PLP (USB cable, BLE)-- NavPilot (phone / TBOX) --internet--> cloud
+corner radars + OBD2 dongle --BLE--> openpilot <--PLP over BLE-- NavPilot (phone / TBOX) --internet--> cloud
 ```
 
 - openpilot is the hub. It is the BLE central for the corner radars
-  (`ble_central.py` -> `radar4d`) and the peer NavPilot connects to (PLP over the
-  USB cable or a second BLE GATT service). Radars never talk to the phone, and
+  (`ble_central.py` -> `radar4d`) and the peer NavPilot connects to (PLP over a
+  BLE GATT service; there is no USB cable link any more). Radars never talk to the phone, and
   the phone is the only internet client.
 - The UI shows two links, never protocol names: **Radar** (n of 4 corners
   reporting; a corner not reporting is amber "?", never green) and **Phone**
@@ -121,7 +121,7 @@ corner radars + OBD2 dongle --BLE--> openpilot <--PLP (USB cable, BLE)-- NavPilo
   start it but only shows the result it receives back.
 - Unverified: one BLE adapter acting as central (radars) and peripheral (phone)
   at once has not been run on a board; check it before relying on both links
-  together, and keep the USB cable as the phone link that does not compete.
+  together. There is no cable fallback, so this is the main hardware risk.
 
 ## OBD2 over BLE, straight to openpilot (owner, 2026-12-13)
 
@@ -143,8 +143,8 @@ OBD2 dongle ---BLE---+--> openpilot (BLE central, owns state) <--PLP-- NavPilot
   `vehicle.obd_setup` (p2d request: scan, pair, forget, PID set) and
   `vehicle.obd_status` (d2p: connected / searching / no data / blocked, sample age).
 - Cost: the board's one BLE adapter now serves radars, dongle and phone. Check
-  that on a board (central x2 + peripheral) before relying on it; the USB cable
-  stays the phone link that does not compete for the adapter.
+  that on a board (central x2 + peripheral) before relying on it; there is
+  no cable fallback, so if it fails the options are a second BLE radio or fewer simultaneous links.
 
 **Can a cheap Chinese dongle work? Partly, and it must be tested on the car.**
 

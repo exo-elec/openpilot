@@ -596,7 +596,7 @@ is BYD protocol testing only: do not touch it.
 3. Protocol: PLP `vehicle.obd_setup` (NavPilot operates the board's dongle) / `vehicle.obd_status`, and a "setting set /
    setting changed" pair so NavPilot can operate every control (NavPilot cannot write
    VTSC/MTSC today).
-4. Bench: GATT scan of the chosen BLE OBD2 dongle, then `ATZ`, `ATE0`, `0100`, `010D`
+4. Bench (BLE is the only phone link; NGP10 is the Chestnut eGPU jig with no PLP): GATT scan of the chosen BLE OBD2 dongle, then `ATZ`, `ATE0`, `0100`, `010D`
    on the BYD; check one BLE adapter as central (radars + OBD2 dongle) and peripheral (phone) at once.
 5. Owner: confirm the parked-only list; 02M dock card order.
 
@@ -610,3 +610,8 @@ submodule.
 **Known issues:** `selfdrive/ui/qt/widgets/drive_stats.cc:17` redefines `MILE_TO_KM`
 (also in `common/util.h:33`), present since the EOP10 rebase, not fixed. `lineage.py`
 reports 34 intentional EOP10 differences (jetlink retired, BLE-only).
+
+**Update 2026-12-13 (later):** the phone link is BLE only; the USB cable link is gone. NGP10 has no
+BLE and no PLP and is the Chestnut eGPU (USB-C) jig, so the planned `device.setting_*` messages and
+`controls.json` moved from NGP10 to EOP10. Chestnut support on NGP10 is not started (the tree has
+no Chestnut code). Per-branch task files: `docs/tasks/<BRANCH>.md`.
