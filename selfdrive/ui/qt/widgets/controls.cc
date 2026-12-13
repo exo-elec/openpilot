@@ -2,7 +2,7 @@
 
 #include <QPainter>
 #include <QStyleOption>
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 
 AbstractControl::AbstractControl(const QString &title, const QString &desc, const QString &icon, QWidget *parent) : QFrame(parent) {
   QVBoxLayout *main_layout = new QVBoxLayout(this);

@@ -13,7 +13,8 @@
 // (Device::updateBrightness), never by recolouring. Onroad HUD overlays that sit on
 // camera video keep their own scrims and are outside this file.
 //
-// Never write raw hex in a panel; add a token here.
+// Never write raw hex in a panel; add a token here. Branches with a richer
+// theme.h (01M, 02M) include this file and alias their own names to these tokens.
 
 #include <QColor>
 #include <QString>

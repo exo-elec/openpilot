@@ -2,7 +2,7 @@
 
 #include <QScrollBar>
 #include <QScroller>
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 
 // TODO: disable horizontal scrolling and resize
 

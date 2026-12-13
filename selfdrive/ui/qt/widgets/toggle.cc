@@ -1,7 +1,7 @@
 #include "selfdrive/ui/qt/widgets/toggle.h"
 
 #include <QPainter>
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 
 Toggle::Toggle(QWidget *parent) : QAbstractButton(parent),
 _height(80),

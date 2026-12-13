@@ -12,7 +12,7 @@
 
 #include "common/params.h"
 #include "selfdrive/ui/qt/widgets/input.h"
-#include "selfdrive/ui/qt/theme.h"
+#include "selfdrive/ui/qt/palette.h"
 #include "selfdrive/ui/qt/widgets/toggle.h"
 
 class ElidedLabel : public QLabel {
