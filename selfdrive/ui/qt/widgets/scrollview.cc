@@ -2,6 +2,7 @@
 
 #include <QScrollBar>
 #include <QScroller>
+#include "selfdrive/ui/qt/theme.h"
 
 // TODO: disable horizontal scrolling and resize
 
@@ -12,25 +13,7 @@ ScrollView::ScrollView(QWidget *w, QWidget *parent) : QScrollArea(parent) {
   setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   setStyleSheet("background-color: transparent; border:none");
 
-  QString style = R"(
-    QScrollBar:vertical {
-      border: none;
-      background: transparent;
-      width: 10px;
-      margin: 0;
-    }
-    QScrollBar::handle:vertical {
-      min-height: 0px;
-      border-radius: 5px;
-      background-color: white;
-    }
-    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-      height: 0px;
-    }
-    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-      background: none;
-    }
-  )";
+  QString style = theme::scrollBarStyle();
   verticalScrollBar()->setStyleSheet(style);
   horizontalScrollBar()->setStyleSheet(style);
 

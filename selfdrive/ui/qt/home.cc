@@ -7,6 +7,7 @@
 
 #include "selfdrive/ui/qt/offroad/experimental_mode.h"
 #include "selfdrive/ui/qt/util.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/widgets/prime.h"
 
 // HomeWindow: the container for the offroad and onroad UIs
@@ -96,13 +97,13 @@ OffroadHome::OffroadHome(QWidget* parent) : QFrame(parent) {
 
   update_notif = new QPushButton(tr("UPDATE"));
   update_notif->setVisible(false);
-  update_notif->setStyleSheet("background-color: #364DEF;");
+  update_notif->setStyleSheet(QString("background-color: %1; color: %2;").arg(theme::css(theme::PRIMARY), theme::css(theme::TEXT_ON_ACCENT)));
   QObject::connect(update_notif, &QPushButton::clicked, [=]() { center_layout->setCurrentIndex(1); });
   header_layout->addWidget(update_notif, 0, Qt::AlignHCenter | Qt::AlignLeft);
 
   alert_notif = new QPushButton();
   alert_notif->setVisible(false);
-  alert_notif->setStyleSheet("background-color: #E22C2C;");
+  alert_notif->setStyleSheet(QString("background-color: %1; color: %2;").arg(theme::css(theme::DANGER), theme::css(theme::TEXT_ON_ACCENT)));
   QObject::connect(alert_notif, &QPushButton::clicked, [=] { center_layout->setCurrentIndex(2); });
   header_layout->addWidget(alert_notif, 0, Qt::AlignHCenter | Qt::AlignLeft);
 
@@ -126,10 +127,7 @@ OffroadHome::OffroadHome(QWidget* parent) : QFrame(parent) {
     QVBoxLayout *left_prime_layout = new QVBoxLayout();
     left_prime_layout->setContentsMargins(0, 0, 0, 0);
     QWidget *prime_user = new PrimeUserWidget();
-    prime_user->setStyleSheet(R"(
-    border-radius: 10px;
-    background-color: #333333;
-    )");
+    prime_user->setStyleSheet(QString("border-radius: 10px; background-color: %1;").arg(theme::css(theme::SURFACE)));
     left_prime_layout->addWidget(prime_user);
     left_prime_layout->addStretch();
     left_widget->addWidget(new LayoutWidget(left_prime_layout));
@@ -175,12 +173,12 @@ OffroadHome::OffroadHome(QWidget* parent) : QFrame(parent) {
   timer = new QTimer(this);
   timer->callOnTimeout(this, &OffroadHome::refresh);
 
-  setStyleSheet(R"(
+  setStyleSheet(QString(R"(
     * {
-      color: white;
+      color: %1;
     }
     OffroadHome {
-      background-color: black;
+      background-color: %2;
     }
     OffroadHome > QPushButton {
       padding: 15px 30px;
@@ -191,7 +189,7 @@ OffroadHome::OffroadHome(QWidget* parent) : QFrame(parent) {
     OffroadHome > QLabel {
       font-size: 55px;
     }
-  )");
+  )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::CANVAS)));
 }
 
 void OffroadHome::showEvent(QShowEvent *event) {

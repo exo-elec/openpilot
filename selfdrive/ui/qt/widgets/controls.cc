@@ -2,6 +2,7 @@
 
 #include <QPainter>
 #include <QStyleOption>
+#include "selfdrive/ui/qt/theme.h"
 
 AbstractControl::AbstractControl(const QString &title, const QString &desc, const QString &icon, QWidget *parent) : QFrame(parent) {
   QVBoxLayout *main_layout = new QVBoxLayout(this);
@@ -30,7 +31,7 @@ AbstractControl::AbstractControl(const QString &title, const QString &desc, cons
   // value next to control button
   value = new ElidedLabel();
   value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-  value->setStyleSheet("color: #aaaaaa");
+  value->setStyleSheet(QString("color: %1").arg(theme::css(theme::TEXT_MUTED)));
   hlayout->addWidget(value);
 
   main_layout->addLayout(hlayout);
@@ -38,7 +39,7 @@ AbstractControl::AbstractControl(const QString &title, const QString &desc, cons
   // description
   description = new QLabel(desc);
   description->setContentsMargins(40, 20, 40, 20);
-  description->setStyleSheet("font-size: 40px; color: grey");
+  description->setStyleSheet(QString("font-size: 40px; color: %1").arg(theme::css(theme::TEXT_SECONDARY)));
   description->setWordWrap(true);
   description->setVisible(false);
   main_layout->addWidget(description);
@@ -66,22 +67,7 @@ void AbstractControl::hideEvent(QHideEvent *e) {
 
 ButtonControl::ButtonControl(const QString &title, const QString &text, const QString &desc, QWidget *parent) : AbstractControl(title, desc, "", parent) {
   btn.setText(text);
-  btn.setStyleSheet(R"(
-    QPushButton {
-      padding: 0;
-      border-radius: 50px;
-      font-size: 35px;
-      font-weight: 500;
-      color: #E4E4E4;
-      background-color: #393939;
-    }
-    QPushButton:pressed {
-      background-color: #4a4a4a;
-    }
-    QPushButton:disabled {
-      color: #33E4E4E4;
-    }
-  )");
+  btn.setStyleSheet(theme::buttonStyle(50, 35, 0));
   btn.setFixedSize(250, 100);
   QObject::connect(&btn, &QPushButton::clicked, this, &ButtonControl::clicked);
   hlayout->addWidget(&btn);
