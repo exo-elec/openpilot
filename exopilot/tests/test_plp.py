@@ -172,6 +172,14 @@ def test_v4_mapping_both_ways():
   assert R.v4_to_v5(0x7FFF) is None and R.v4_to_v5(0x30) is None
 
 
+def test_setting_messages_are_planned_and_have_no_v4_type():
+  # the device owns every setting; the transport (USB cable on the comma 3 jig, BLE elsewhere) is irrelevant
+  for name, direction in (('device.setting_set', 'both'), ('device.setting_changed', 'd2p')):
+    d = R.BY_NAME[name]
+    assert d.status == 'planned' and d.direction == direction and d.v4 == ()
+    assert R.v5_to_v4(d.service, d.message, R.KIND_REQUEST) is None
+
+
 def test_tts_is_device_to_phone():
   assert R.BY_NAME['voice.tts'].direction == 'd2p'      # v4 listed it with the phone-to-device commands
 
