@@ -20,8 +20,10 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "selfdrive/ui/qt/home.h"
 #include "selfdrive/ui/qt/offroad/settings.h"
 #include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 
 // The screen to render: a board build passes its own (UI_SNAPSHOT_WIDTH/HEIGHT from its display profile),
 // otherwise the comma device's.
@@ -48,7 +50,11 @@ int main(int argc, char *argv[]) {
   QApplication app(argc, argv);
   QCommandLineParser parser;
   parser.addHelpOption();
-  parser.addOption({"panel", "settings panel to open (its sidebar name)", "name", "Device"});
+  parser.addOption({"panel", "settings panel to open (its Android Settings category name)", "name", "Device"});
+  parser.addOption({"settings-root", "render the Android-style Settings category root list"});
+  parser.addOption({"home", "render full-width ambidextrous HomeWindow instead of SettingsWindow"});
+  parser.addOption({"home-page", "HomeWindow horizontal swipe page index (0=Home, 1=Sensors)", "idx", "0"});
+  parser.addOption({"shade", "render HomeWindow with the pull-down Quick Controls shade open"});
   parser.addOption({"out", "PNG to write", "path", "ui_snapshot.png"});
   parser.addOption({"full", "the whole panel, as tall as its content"});
   parser.addOption({"find", "scroll to the row with this title", "text"});
@@ -64,14 +70,47 @@ int main(int argc, char *argv[]) {
   }
 
   QWidget root;
-  root.setStyleSheet("* { font-family: Inter; outline: none; } QWidget#root { background-color: black; }");
+  root.setStyleSheet(QString("* { font-family: Inter; outline: none; } QWidget#root { background-color: %1; }")
+                         .arg(theme::CANVAS.name()));
   root.setObjectName("root");
   QVBoxLayout *layout = new QVBoxLayout(&root);
   layout->setContentsMargins(0, 0, 0, 0);
+
+  if (parser.isSet("home") || parser.isSet("shade")) {
+    HomeWindow *home = new HomeWindow(&root);
+    layout->addWidget(home);
+    root.setFixedSize(SCREEN);
+    root.show();
+    app.processEvents();
+    home->setHomePage(parser.value("home-page").toInt());
+    if (parser.isSet("shade")) {
+      home->openQuickShade(false);
+    }
+    app.processEvents();
+    if (!root.grab().save(out)) {
+      qCritical() << "could not write" << out;
+      return 1;
+    }
+    qInfo().noquote() << out;
+    return 0;
+  }
+
   SettingsWindow *settings = new SettingsWindow(&root);
   layout->addWidget(settings);
   root.setFixedSize(SCREEN);
   root.show();
+  app.processEvents();
+
+  if (parser.isSet("settings-root")) {
+    settings->showRootList();
+    app.processEvents();
+    if (!root.grab().save(out)) {
+      qCritical() << "could not write" << out;
+      return 1;
+    }
+    qInfo().noquote() << out;
+    return 0;
+  }
 
   QAbstractButton *nav = findButton(settings, parser.value("panel"));
   if (!nav) {
@@ -81,7 +120,8 @@ int main(int argc, char *argv[]) {
   nav->click();
   app.processEvents();
 
-  auto *stack = settings->findChild<QStackedWidget *>();
+  auto *stack = settings->findChild<QStackedWidget *>("SettingsPanelStack");
+  if (!stack) stack = settings->findChild<QStackedWidget *>();
   auto *scroll = qobject_cast<QScrollArea *>(stack->currentWidget());
 
   if (parser.isSet("full") && scroll) {

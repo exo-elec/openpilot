@@ -10,6 +10,7 @@
 #include <QJsonObject>
 
 #include "common/util.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "system/hardware/hw.h"
 #include "selfdrive/ui/qt/widgets/scrollview.h"
 
@@ -44,31 +45,27 @@ AbstractAlert::AbstractAlert(bool hasRebootBtn, QWidget *parent) : QFrame(parent
     }
   });
   QObject::connect(action_btn, &QPushButton::clicked, this, &AbstractAlert::dismiss);
-  action_btn->setStyleSheet("color: white; background-color: #4F4F4F; padding-left: 60px; padding-right: 60px;");
+  action_btn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
 
   if (hasRebootBtn) {
     QPushButton *rebootBtn = new QPushButton(tr("Reboot and Update"));
-    rebootBtn->setFixedSize(195, 45);
+    rebootBtn->setMinimumHeight(52);
+    rebootBtn->setStyleSheet(theme::controlStyle(theme::Control::PRIMARY));
     footer_layout->addWidget(rebootBtn, 0, Qt::AlignBottom | Qt::AlignRight);
     QObject::connect(rebootBtn, &QPushButton::clicked, [=]() { system("reboot"); });
   }
 
-  setStyleSheet(R"(
+  setStyleSheet(QString(R"(
     * {
-      font-size: 48px;
-      color: white;
+      font-size: 30px;
+      color: %1;
     }
     QFrame {
-      border-radius: 30px;
-      background-color: #393939;
+      border-radius: 12px;
+      background-color: %2;
+      border: 1px solid %3;
     }
-    QPushButton {
-      color: black;
-      font-weight: 500;
-      border-radius: 30px;
-      background-color: white;
-    }
-  )");
+  )").arg(theme::TEXT_PRIMARY.name(), theme::SURFACE.name(), theme::BORDER.name()));
 }
 
 int OffroadAlert::refresh() {
@@ -89,7 +86,9 @@ int OffroadAlert::refresh() {
       alerts[key] = l;
       l->setMargin(60);
       l->setWordWrap(true);
-      l->setStyleSheet(QString("background-color: %1").arg(severity ? "#E22C2C" : "#292929"));
+      l->setStyleSheet(severity
+          ? QString("background-color: %1; color: %2; border-radius: 12px;").arg(theme::DANGER.name(), theme::TEXT_ON_ACCENT.name())
+          : QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 12px;").arg(theme::SURFACE_ELEVATED.name(), theme::TEXT_PRIMARY.name(), theme::BORDER.name()));
       scrollable_layout->addWidget(l);
     }
     scrollable_layout->addStretch(1);

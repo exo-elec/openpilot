@@ -1,7 +1,8 @@
 #include "selfdrive/ui/qt/widgets/toggle.h"
 
 #include <QPainter>
-#include "selfdrive/ui/qt/palette.h"
+
+#include "selfdrive/ui/qt/theme.h"
 
 Toggle::Toggle(QWidget *parent) : QAbstractButton(parent),
 _height(55),
@@ -13,8 +14,8 @@ _anim(new QPropertyAnimation(this, "offset_circle", this))
   _x_circle = _radius;
   _y_circle = _radius;
   _y_rect = (_height - _height_rect)/2;
-  circleColor = theme::SURFACE;
-  green = theme::PRIMARY;
+  circleColor = theme::TOGGLE_KNOB;
+  green = theme::TOGGLE_ON;
   setEnabled(true);
 }
 
@@ -24,17 +25,18 @@ void Toggle::paintEvent(QPaintEvent *e) {
   p.setPen(Qt::NoPen);
   p.setRenderHint(QPainter::Antialiasing, true);
 
-  // Draw toggle background left
+  // Draw toggle background left (active accent)
   p.setBrush(green);
   p.drawRoundedRect(QRect(0, _y_rect, _x_circle + _radius, _height_rect), _height_rect/2, _height_rect/2);
 
-  // Draw toggle background right
-  p.setBrush(theme::TEXT_MUTED);  // off track: >= 3:1 against SURFACE
+  // Draw toggle background right (inactive track)
+  p.setBrush(theme::TOGGLE_OFF);
   p.drawRoundedRect(QRect(_x_circle - _radius, _y_rect, width() - (_x_circle - _radius), _height_rect), _height_rect/2, _height_rect/2);
 
-  // Draw toggle circle
+  // Draw toggle circle with a crisp border so the white knob reads clearly on light #FFFFFF cards
   p.setBrush(circleColor);
-  p.drawEllipse(QRectF(_x_circle - _radius, _y_circle - _radius, 2 * _radius, 2 * _radius));
+  p.setPen(QPen(on ? theme::PRIMARY : theme::BORDER, 2.0));
+  p.drawEllipse(QRectF(_x_circle - _radius + 2.0, _y_circle - _radius + 2.0, 2 * _radius - 4.0, 2 * _radius - 4.0));
 }
 
 void Toggle::mouseReleaseEvent(QMouseEvent *e) {
@@ -75,10 +77,10 @@ bool Toggle::getEnabled() {
 void Toggle::setEnabled(bool value) {
   enabled = value;
   if (value) {
-    circleColor = theme::SURFACE;
-    green = theme::PRIMARY;
+    circleColor = theme::TOGGLE_KNOB;
+    green = theme::TOGGLE_ON;
   } else {
-    circleColor = theme::SURFACE_ELEVATED;
-    green = theme::PRIMARY_DISABLED;
+    circleColor = theme::TOGGLE_KNOB_DISABLED;
+    green = theme::TOGGLE_ON_DISABLED;
   }
 }

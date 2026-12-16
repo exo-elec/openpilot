@@ -7,6 +7,7 @@
 
 #include "common/swaglog.h"
 #include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 
 // Window that shows camera view and variety of info drawn on top
@@ -18,7 +19,7 @@ AnnotatedCameraWidget::AnnotatedCameraWidget(VisionStreamType type, QWidget *par
   main_layout->setMargin(UI_BORDER_SIZE);
   main_layout->setSpacing(0);
 
-  experimental_btn = new ExperimentalButton(this);
+  experimental_btn = new PersonalityButton(this);
   main_layout->addWidget(experimental_btn, 0, Qt::AlignTop | Qt::AlignRight);
   
   // BEV Widget (Bird's Eye View) -- a small corner overlay floating over the
@@ -28,23 +29,16 @@ AnnotatedCameraWidget::AnnotatedCameraWidget(VisionStreamType type, QWidget *par
   // This corner-overlay placement is this call site's own choice -- size,
   // position, and click-through are specific to floating over the camera
   // view, not something BEVWidget assumes.
-  bev_widget->setFixedSize(130, 180);
+  const bool wide = theme::isWide(deviceScreenSize().width());
+  bev_widget->setFixedSize(wide ? 156 : 130, wide ? 204 : 180);
   bev_widget->setAttribute(Qt::WA_TransparentForMouseEvents);
-  // Position is set in resizeEvent(), not here: this widget has not been
-  // laid out yet at construction time, so width()/height() are still Qt's
-  // defaults rather than the real 1024x600 panel, and the overlay would be
-  // placed against those instead. It is not in main_layout (it floats over
-  // the camera rather than taking space in it), so nothing else would move
-  // it either.
   positionBevWidget();
 }
 
 void AnnotatedCameraWidget::positionBevWidget() {
   if (!bev_widget) return;
-  // Bottom-right, inset by the border main_layout reserves (UI_BORDER_SIZE)
-  // so the overlay sits inside the alert border ring rather than under it.
-  bev_widget->move(width() - bev_widget->width() - UI_BORDER_SIZE,
-                   height() - bev_widget->height() - UI_BORDER_SIZE);
+  // Centered bottom-right inset clear of the HUD while keeping road & path centered.
+  bev_widget->move(width() - bev_widget->width() - UI_BORDER_SIZE, height() - bev_widget->height() - UI_BORDER_SIZE);
 }
 
 void AnnotatedCameraWidget::resizeEvent(QResizeEvent *event) {

@@ -1,5 +1,4 @@
 #include "selfdrive/ui/qt/widgets/drive_stats.h"
-#include "selfdrive/ui/qt/palette.h"
 
 #include <QDateTime>
 #include <QGridLayout>
@@ -13,6 +12,8 @@
 
 #include "common/params.h"
 #include "common/util.h"
+#include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 
 static float safe_stof(const std::string &s, float def = 0.0f) {
   if (s.empty()) return def;
@@ -55,23 +56,35 @@ DriveStats::DriveStats(QWidget* parent) : QFrame(parent) {
   // Load daily history for rolling week stats
   loadDailyStats();
 
-  // Adjusted layout for EOP offroad home area with extra left margin to avoid border
-  QVBoxLayout* main_layout = new QVBoxLayout(this);
-  main_layout->setContentsMargins(30, 15, 20, 15);
+  const bool wide = theme::isWide(deviceScreenSize().width());
 
-  // Extra compact layout for three-row display in EOP offroad home area
+  // Adjusted layout for offroad home area
+  QVBoxLayout* main_layout = new QVBoxLayout(this);
+  main_layout->setContentsMargins(wide ? 26 : 20, wide ? 18 : 12, wide ? 24 : 18, wide ? 18 : 12);
+  main_layout->setSpacing(wide ? 10 : 4);
+
+  // Compact three-row display for offroad home area
   auto add_stats_layouts = [=](const QString &title, StatsLabels& labels, QLabel** title_label_ref = nullptr) {
     QGridLayout* grid_layout = new QGridLayout;
-    grid_layout->setVerticalSpacing(5);
-    grid_layout->setContentsMargins(0, 3, 0, 3);
+    grid_layout->setHorizontalSpacing(wide ? 24 : 12);
+    grid_layout->setVerticalSpacing(wide ? 4 : 2);
+    grid_layout->setContentsMargins(0, wide ? 4 : 2, 0, wide ? 4 : 2);
+    for (int col = 0; col < 4; ++col) {
+      grid_layout->setColumnStretch(col, 1);
+    }
 
     int row = 0;
     // Only add title and spacer if title is not empty
     if (!title.isEmpty()) {
       QLabel* title_label = newLabel(title, "title");
-      grid_layout->addWidget(title_label, row++, 0, 1, 3);
-      grid_layout->addItem(new QSpacerItem(0, 12), row++, 0, 1, 1);
-      
+      QFont tf = title_label->font();
+      tf.setPixelSize(14);
+      tf.setWeight(QFont::DemiBold);
+      tf.setLetterSpacing(QFont::AbsoluteSpacing, 2.0);
+      title_label->setFont(tf);
+      grid_layout->addWidget(title_label, row++, 0, 1, 4);
+      grid_layout->addItem(new QSpacerItem(0, wide ? 6 : 2), row++, 0, 1, 1);
+
       // Store reference if requested
       if (title_label_ref) {
         *title_label_ref = title_label;
@@ -116,17 +129,20 @@ DriveStats::DriveStats(QWidget* parent) : QFrame(parent) {
   long_press_timer_->setSingleShot(true);
   QObject::connect(long_press_timer_, &QTimer::timeout, this, &DriveStats::onLongPressTimeout);
 
-  // Adjusted styling for EOP offroad home area (more compact than sunnypilot's dedicated panel)
-  setStyleSheet(R"(
+  // Light card styling (palette.h / theme.h tokens, shared with NavPilot CockpitColors.light)
+  setStyleSheet(QString(R"(
     DriveStats {
-      background-color: #333333;
-      border-radius: 10px;
+      background-color: %2;
+      border: 1px solid %3;
+      border-radius: 12px;
     }
 
-    QLabel[type="title"] { font-size: 22px; font-weight: 500; color: #86FF4E; }
-    QLabel[type="number"] { font-size: 34px; font-weight: 500; }
-    QLabel[type="unit"] { font-size: 16px; font-weight: 300; color: #465BEA; }
-  )");
+    QLabel[type="title"] { font-size: 14px; font-weight: 600; color: %4; background: transparent; }
+    QLabel[type="number"] { font-size: %1px; font-weight: 700; color: %5; background: transparent; }
+    QLabel[type="unit"] { font-size: 15px; font-weight: 500; color: %6; background: transparent; }
+  )").arg(wide ? 34 : 24)
+     .arg(theme::SURFACE.name(), theme::BORDER.name(),
+          theme::TEXT_MUTED.name(), theme::TEXT_PRIMARY.name(), theme::TEXT_SECONDARY.name()));
 }
 
 void DriveStats::updateStats() {
@@ -455,78 +471,69 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
 
   QWidget *content = new QWidget;
   QVBoxLayout *content_layout = new QVBoxLayout(content);
-  content_layout->setContentsMargins(30, 25, 30, 25);
-  content_layout->setSpacing(20);
+  content_layout->setContentsMargins(20, 14, 20, 14);
+  content_layout->setSpacing(8);
 
-  // Information panel header
-  QLabel *info_title = new QLabel(tr("EnhancedOpenPilot"));
-  info_title->setStyleSheet("font-size: 26px; font-weight: 600; color: #86FF4E;");
+  // Companion / NavPilot card header
+  QLabel *info_title = new QLabel(tr("NavPilot Companion"));
+  info_title->setStyleSheet(QString("font-size: 22px; font-weight: 700; color: %1; background: transparent;")
+                                .arg(theme::TEXT_PRIMARY.name()));
   content_layout->addWidget(info_title);
 
-  // Version/build info
-  QLabel *version_info = new QLabel(tr("Advanced Driving Assistance"));
-  version_info->setStyleSheet(QString("font-size: 22px; font-weight: 400; color: %1;").arg(theme::css(theme::TEXT_PRIMARY)));
+  QLabel *version_info = new QLabel(tr("Operate settings, modes, and routes from NavPilot without reaching the windshield."));
+  version_info->setStyleSheet(QString("font-size: 16px; font-weight: 400; color: %1; background: transparent;")
+                                  .arg(theme::TEXT_SECONDARY.name()));
   version_info->setWordWrap(true);
   content_layout->addWidget(version_info);
 
-  content_layout->addSpacing(15);
+  content_layout->addSpacing(2);
 
-  // Feature highlights
-  QLabel *features_title = new QLabel(tr("NEXT SUPPORTS:"));
-  features_title->setStyleSheet("font-size: 20px; font-weight: 500; color: #A0A0A0;");
+  QLabel *features_title = new QLabel(tr("QUICK ACTIONS"));
+  QFont ftf = features_title->font();
+  ftf.setPixelSize(13);
+  ftf.setWeight(QFont::DemiBold);
+  ftf.setLetterSpacing(QFont::AbsoluteSpacing, 2.0);
+  features_title->setFont(ftf);
+  features_title->setStyleSheet(QString("color: %1; background: transparent;").arg(theme::TEXT_MUTED.name()));
   content_layout->addWidget(features_title);
 
   QStringList features = {
-    tr("• B-SUV / C-SUV / D-SUV"),
-    tr("• B-Sedan / C-Sedan / D-Sedan"),
-    tr("• MPV")
+    tr("• Pair NavPilot, CornerPilot & OBD2 in Settings"),
+    tr("• Control Drive Mode & Settings from NavPilot")
   };
 
   for (const QString &feature : features) {
     QLabel *feature_label = new QLabel(feature);
-    feature_label->setStyleSheet(QString("font-size: 17px; color: %1; margin: 2px 0px;").arg(theme::css(theme::TEXT_PRIMARY)));
+    feature_label->setStyleSheet(QString("font-size: 15px; color: %1; margin: 1px 0px; background: transparent;")
+                                     .arg(theme::TEXT_SECONDARY.name()));
     feature_label->setWordWrap(true);
     content_layout->addWidget(feature_label);
   }
 
   content_layout->addStretch();
 
-  // Read Me button
-  QPushButton* readMeBtn = new QPushButton(tr("Dashboard"));
-  readMeBtn->setFixedHeight(44);
-  readMeBtn->setStyleSheet(R"(
-    QPushButton {
-      font-size: 22px;
-      font-weight: 500;
-      border-radius: 10px;
-      background-color: #465BEA;
-      padding: 0px 20px;
-      color: white;
-      text-align: center;
-    }
-    QPushButton:pressed {
-      background-color: #3A4BC7;
-    }
-  )");
+  // Secondary action button (opens Settings -> Bluetooth/Devices without clipping on 320 px card)
+  QPushButton* readMeBtn = new QPushButton(tr("Open NavPilot"));
+  readMeBtn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
   content_layout->addWidget(readMeBtn);
 
-  content_layout->addSpacing(15);
+  content_layout->addSpacing(4);
 
-  // Connect button to custom dialog with QR code
   QObject::connect(readMeBtn, &QPushButton::clicked, [this]() {
-    showInfoDialog();
+    emit openSettings(0, "BluetoothPanel");
   });
 
   QVBoxLayout *content_layout_final = new QVBoxLayout(main_layout);
   content_layout_final->setContentsMargins(0, 0, 0, 0);
   content_layout_final->addWidget(content);
 
-  setStyleSheet(R"(
+  setStyleSheet(QString(R"(
     SetupWidget {
-      border-radius: 10px;
-      background-color: #333333;
+      border-radius: 12px;
+      border: 1px solid %1;
+      background-color: %2;
     }
-  )");
+  )").arg(theme::BORDER.name(), theme::SURFACE.name()));
 
   // Retain size while hidden
   QSizePolicy sp_retain = sizePolicy();
@@ -537,68 +544,4 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
 void SetupWidget::mousePressEvent(QMouseEvent *event) {
   // Button handles the click now, no need for panel-wide clicking
   QFrame::mousePressEvent(event);
-}
-
-void SetupWidget::enterEvent(QEvent *event) {
-  hovered = true;
-  QFrame::enterEvent(event);
-}
-
-void SetupWidget::leaveEvent(QEvent *event) {
-  hovered = false;
-  QFrame::leaveEvent(event);
-}
-
-void SetupWidget::showInfoDialog() {
-  DriveInfoDialog *dialog = new DriveInfoDialog(this);
-  dialog->exec();
-  dialog->deleteLater();
-}
-
-// DriveInfoDialog implementation - full-width dark dialog, tap to close
-DriveInfoDialog::DriveInfoDialog(QWidget *parent) : DialogBase(parent) {
-  QVBoxLayout *vlayout = new QVBoxLayout(this);
-  vlayout->setContentsMargins(48, 40, 48, 40);
-  vlayout->setSpacing(20);
-
-  setStyleSheet("DriveInfoDialog { background-color: #2a2a2a; }");
-
-  QLabel *title = new QLabel(tr("ExoPilot — Advanced ADAS"), this);
-  title->setStyleSheet("font-size: 28px; color: #86FF4E; font-weight: bold;");
-  title->setWordWrap(true);
-  vlayout->addWidget(title);
-
-  QLabel *subtitle = new QLabel(tr("RK3588 · ExoPilot 01M / 01L"), this);
-  subtitle->setStyleSheet("font-size: 18px; color: #888888;");
-  vlayout->addWidget(subtitle);
-
-  vlayout->addSpacing(8);
-
-  QLabel *body = new QLabel(
-    tr("• Adaptive Lane Centering (ALC) — laneful and laneless\n"
-       "• Adaptive Cruise Control with speed sign recognition\n"
-       "• Blind Spot Detection (BSD) with proximity chime\n"
-       "• Steering Activity Monitoring (SAM)\n"
-       "• NavPilot — OSM turn-by-turn routing\n"
-       "• Bird's Eye View (BEV) object overlay\n"
-       "• Bluetooth NavPilot app pairing (iOS + Android)\n"
-       "• Trip statistics and drive logging"), this);
-  body->setStyleSheet("font-size: 19px; color: #e0e0e0;");
-  body->setWordWrap(true);
-  vlayout->addWidget(body);
-
-  vlayout->addStretch();
-
-  QLabel *hint = new QLabel(tr("Tap anywhere to close"), this);
-  hint->setStyleSheet("font-size: 16px; color: #555555;");
-  hint->setAlignment(Qt::AlignCenter);
-  vlayout->addWidget(hint);
-}
-
-// Override mouse press event to close dialog when anywhere is clicked
-void DriveInfoDialog::mousePressEvent(QMouseEvent *event) {
-  if (event->button() == Qt::LeftButton) {
-    reject();  // Close dialog on any click
-  }
-  DialogBase::mousePressEvent(event);
 }

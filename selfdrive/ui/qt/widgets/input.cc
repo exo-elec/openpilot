@@ -4,6 +4,7 @@
 #include <QButtonGroup>
 
 #include "system/hardware/hw.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/qt/qt_window.h"
 #include "selfdrive/ui/qt/widgets/scrollview.h"
@@ -13,27 +14,31 @@ DialogBase::DialogBase(QWidget *parent) : QDialog(parent) {
   Q_ASSERT(parent != nullptr);
   parent->installEventFilter(this);
 
-  setStyleSheet(R"(
+  setStyleSheet(QString(R"(
     * {
       outline: none;
-      color: white;
+      color: %1;
       font-family: Inter;
     }
     DialogBase {
-      background-color: black;
+      background-color: %2;
     }
     QPushButton {
-      height: 160;
-      font-size: 32px;
-      font-weight: 400;
-      border-radius: 10px;
-      color: white;
-      background-color: #333333;
+      min-height: 58px;
+      max-height: 68px;
+      font-size: 22px;
+      font-weight: 600;
+      border-radius: 12px;
+      border: 1px solid %3;
+      color: %1;
+      background-color: %4;
+      padding: 0 22px;
     }
     QPushButton:pressed {
-      background-color: #444444;
+      background-color: %5;
     }
-  )");
+  )").arg(theme::TEXT_PRIMARY.name(), theme::CANVAS.name(), theme::BORDER.name(),
+          theme::SURFACE_ELEVATED.name(), theme::SURFACE_PRESSED.name()));
 }
 
 bool DialogBase::eventFilter(QObject *o, QEvent *e) {
@@ -64,23 +69,13 @@ InputDialog::InputDialog(const QString &title, QWidget *parent, const QString &s
 
   if (!subtitle.isEmpty()) {
     sublabel = new QLabel(subtitle, this);
-    sublabel->setStyleSheet("font-size: 22px; font-weight: light; color: #BDBDBD;");
+    sublabel->setStyleSheet(QString("font-size: 22px; font-weight: 400; color: %1;").arg(theme::TEXT_SECONDARY.name()));
     vlayout->addWidget(sublabel, 1, Qt::AlignTop | Qt::AlignLeft);
   }
 
   QPushButton* cancel_btn = new QPushButton(tr("Cancel"));
-  cancel_btn->setFixedSize(190, 44);
-  cancel_btn->setStyleSheet(R"(
-    QPushButton {
-      font-size: 28px;
-      border-radius: 10px;
-      color: #E4E4E4;
-      background-color: #333333;
-    }
-    QPushButton:pressed {
-      background-color: #444444;
-    }
-  )");
+  cancel_btn->setFixedSize(190, 52);
+  cancel_btn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
   header_layout->addWidget(cancel_btn, 0, Qt::AlignRight);
   QObject::connect(cancel_btn, &QPushButton::clicked, this, &InputDialog::reject);
   QObject::connect(cancel_btn, &QPushButton::clicked, this, &InputDialog::cancel);
@@ -117,15 +112,17 @@ InputDialog::InputDialog(const QString &title, QWidget *parent, const QString &s
   if (secret) {
     eye_btn = new QPushButton();
     eye_btn->setCheckable(true);
-    eye_btn->setFixedSize(55, 42);
+    // sized for 1024x600 (comma's 81x54 icons overflowed a 55x42 button)
+    eye_btn->setFixedSize(64, 44);
+    eye_btn->setStyleSheet("QPushButton { border: none; background: transparent; padding: 0; }");
     QObject::connect(eye_btn, &QPushButton::toggled, [=](bool checked) {
       if (checked) {
         eye_btn->setIcon(QIcon(ASSET_PATH + "icons/eye_closed.svg"));
-        eye_btn->setIconSize(QSize(81, 54));
+        eye_btn->setIconSize(QSize(54, 36));
         line->setEchoMode(QLineEdit::Password);
       } else {
         eye_btn->setIcon(QIcon(ASSET_PATH + "icons/eye_open.svg"));
-        eye_btn->setIconSize(QSize(81, 44));
+        eye_btn->setIconSize(QSize(54, 30));
         line->setEchoMode(QLineEdit::Normal);
       }
     });
@@ -191,23 +188,25 @@ void InputDialog::setMinLength(int length) {
 ConfirmationDialog::ConfirmationDialog(const QString &prompt_text, const QString &confirm_text, const QString &cancel_text,
                                        const bool rich, QWidget *parent) : DialogBase(parent) {
   QFrame *container = new QFrame(this);
-  container->setStyleSheet(R"(
-    QFrame { background-color: #1B1B1B; color: #C9C9C9; }
-    #confirm_btn { background-color: #465BEA; }
-    #confirm_btn:pressed { background-color: #3049F4; }
-  )");
+  container->setStyleSheet(QString(R"(
+    QFrame { background-color: %1; color: %2; border: 1px solid %3; border-radius: 12px; }
+    #confirm_btn { background-color: %4; color: %5; border: none; }
+    #confirm_btn:pressed { background-color: %6; }
+  )").arg(theme::SURFACE.name(), theme::TEXT_PRIMARY.name(), theme::BORDER.name(),
+          theme::PRIMARY.name(), theme::TEXT_ON_ACCENT.name(), theme::PRIMARY.darker(115).name()));
+  const bool wide = theme::isWide(deviceScreenSize().width());
   QVBoxLayout *main_layout = new QVBoxLayout(container);
-  main_layout->setContentsMargins(32, rich ? 32 : 120, 32, 32);
+  main_layout->setContentsMargins(32, rich ? 24 : 40, 32, 28);
 
   QLabel *prompt = new QLabel(prompt_text, this);
   prompt->setWordWrap(true);
   prompt->setAlignment(rich ? Qt::AlignLeft : Qt::AlignHCenter);
-  prompt->setStyleSheet((rich ? "font-size: 26px; font-weight: light;" : "font-size: 40px; font-weight: bold;") + QString(" margin: 25px;"));
+  prompt->setStyleSheet((rich ? "font-size: 22px; font-weight: 400;" : "font-size: 30px; font-weight: 700;") + QString(" margin: 16px; background: transparent;"));
   main_layout->addWidget(rich ? (QWidget*)new ScrollView(prompt, this) : (QWidget*)prompt, 1, Qt::AlignTop);
 
   // cancel + confirm buttons
   QHBoxLayout *btn_layout = new QHBoxLayout();
-  btn_layout->setSpacing(30);
+  btn_layout->setSpacing(20);
   main_layout->addLayout(btn_layout);
 
   if (cancel_text.length()) {
@@ -224,8 +223,9 @@ ConfirmationDialog::ConfirmationDialog(const QString &prompt_text, const QString
   }
 
   QVBoxLayout *outer_layout = new QVBoxLayout(this);
-  int margin = rich ? 100 : 200;
-  outer_layout->setContentsMargins(margin, margin, margin, margin);
+  const int v_margin = rich ? 32 : 76;
+  const int h_margin = wide ? (rich ? 180 : 320) : (rich ? 48 : 84);
+  outer_layout->setContentsMargins(h_margin, v_margin, h_margin, v_margin);
   outer_layout->addWidget(container);
 }
 
@@ -248,36 +248,47 @@ bool ConfirmationDialog::rich(const QString &prompt_text, QWidget *parent) {
 
 MultiOptionDialog::MultiOptionDialog(const QString &prompt_text, const QStringList &l, const QString &current, QWidget *parent) : DialogBase(parent) {
   QFrame *container = new QFrame(this);
-  container->setStyleSheet(R"(
-    QFrame { background-color: #1B1B1B; }
-    #confirm_btn[enabled="false"] { background-color: #2B2B2B; }
-    #confirm_btn:enabled { background-color: #465BEA; }
-    #confirm_btn:enabled:pressed { background-color: #3049F4; }
-  )");
+  container->setStyleSheet(QString(R"(
+    QFrame { background-color: %1; border: 1px solid %2; border-radius: 12px; }
+    #confirm_btn[enabled="false"] { background-color: %3; color: %4; }
+    #confirm_btn:enabled { background-color: %5; color: %6; border: none; }
+    #confirm_btn:enabled:pressed { background-color: %7; }
+  )").arg(theme::SURFACE.name(), theme::BORDER.name(), theme::SURFACE_ELEVATED.name(),
+          theme::TEXT_MUTED.name(), theme::PRIMARY.name(), theme::TEXT_ON_ACCENT.name(),
+          theme::PRIMARY.darker(115).name()));
 
+  const bool wide = theme::isWide(deviceScreenSize().width());
   QVBoxLayout *main_layout = new QVBoxLayout(container);
-  main_layout->setContentsMargins(25, 25, 25, 25);
+  main_layout->setContentsMargins(28, 22, 28, 22);
 
   QLabel *title = new QLabel(prompt_text, this);
-  title->setStyleSheet("font-size: 40px; font-weight: 500;");
+  title->setStyleSheet("font-size: 28px; font-weight: 700; background: transparent;");
   main_layout->addWidget(title, 0, Qt::AlignLeft | Qt::AlignTop);
-  main_layout->addSpacing(25);
+  main_layout->addSpacing(14);
 
   QWidget *listWidget = new QWidget(this);
   QVBoxLayout *listLayout = new QVBoxLayout(listWidget);
-  listLayout->setSpacing(20);
-  listWidget->setStyleSheet(R"(
+  listLayout->setSpacing(12);
+  listWidget->setStyleSheet(QString(R"(
     QPushButton {
-      height: 135;
-      padding: 0px 50px;
+      min-height: 60px;
+      max-height: 68px;
+      padding: 0px 28px;
       text-align: left;
-      font-size: 32px;
-      font-weight: 300;
-      border-radius: 10px;
-      background-color: #4F4F4F;
+      font-size: 22px;
+      font-weight: 500;
+      border-radius: 12px;
+      border: 1px solid %1;
+      color: %2;
+      background-color: %3;
     }
-    QPushButton:checked { background-color: #465BEA; }
-  )");
+    QPushButton:checked {
+      background-color: %4;
+      color: %5;
+      border: 1px solid %4;
+    }
+  )").arg(theme::BORDER.name(), theme::TEXT_PRIMARY.name(), theme::SURFACE_ELEVATED.name(),
+          theme::PRIMARY.name(), theme::TEXT_ON_ACCENT.name()));
 
   QButtonGroup *group = new QButtonGroup(listWidget);
   group->setExclusive(true);
@@ -323,7 +334,7 @@ MultiOptionDialog::MultiOptionDialog(const QString &prompt_text, const QStringLi
   blayout->addWidget(confirm_btn);
 
   QVBoxLayout *outer_layout = new QVBoxLayout(this);
-  outer_layout->setContentsMargins(25, 25, 25, 25);
+  outer_layout->setContentsMargins(wide ? 260 : 32, 24, wide ? 260 : 32, 24);
   outer_layout->addWidget(container);
 }
 

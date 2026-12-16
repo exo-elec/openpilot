@@ -4,9 +4,12 @@
 
 #include <QHBoxLayout>
 #include <QScrollBar>
+
+#include "selfdrive/ui/qt/theme.h"
 #include <QStyle>
 
 #include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/qt/widgets/controls.h"
 #include "selfdrive/ui/qt/widgets/scrollview.h"
@@ -28,11 +31,10 @@ Networking::Networking(QWidget* parent, bool show_advanced) : QFrame(parent) {
   if (show_advanced) {
     QPushButton* advancedSettings = new QPushButton(tr("Advanced"));
     advancedSettings->setObjectName("advanced_btn");
-    advancedSettings->setStyleSheet("margin-right: 30px;");
-    advancedSettings->setFixedSize(140, 40);
+    advancedSettings->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
     connect(advancedSettings, &QPushButton::clicked, [=]() { main_layout->setCurrentWidget(an); });
     vlayout->addSpacing(10);
-    vlayout->addWidget(advancedSettings, 0, Qt::AlignRight);
+    vlayout->addWidget(advancedSettings, 0, Qt::AlignRight);  // sized by its text: 140x40 cut "Advanced"
     vlayout->addSpacing(10);
   }
 
@@ -55,24 +57,25 @@ Networking::Networking(QWidget* parent, bool show_advanced) : QFrame(parent) {
   setPrimeType(PrimeState::Type::PRIME_TYPE_UNKNOWN);
 
   QPalette pal = palette();
-  pal.setColor(QPalette::Window, QColor(0x29, 0x29, 0x29));
+  pal.setColor(QPalette::Window, theme::SURFACE);
   setAutoFillBackground(true);
   setPalette(pal);
 
-  setStyleSheet(R"(
-    #wifiWidget > QPushButton, #back_btn, #advanced_btn {
-      font-size: 30px;
+  setStyleSheet(QString(R"(
+    #wifiWidget > QPushButton {
+      font-size: 24px;
       margin: 0px;
-      padding: 15px;
-      border-width: 0;
-      border-radius: 30px;
-      color: #dddddd;
-      background-color: #393939;
+      padding: 14px 18px;
+      border: 1px solid %1;
+      border-radius: 12px;
+      color: %2;
+      background-color: %3;
     }
-    #back_btn:pressed, #advanced_btn:pressed {
-      background-color:  #4a4a4a;
+    #wifiWidget > QPushButton:pressed {
+      background-color: %4;
     }
-  )");
+  )").arg(theme::BORDER.name(), theme::TEXT_PRIMARY.name(),
+          theme::SURFACE_ELEVATED.name(), theme::SURFACE_PRESSED.name()));
   main_layout->setCurrentWidget(wifiScreen);
 }
 
@@ -130,7 +133,7 @@ AdvancedNetworking::AdvancedNetworking(QWidget* parent, WifiManager* wifi): QWid
   // Back button
   QPushButton* back = new QPushButton(tr("Back"));
   back->setObjectName("back_btn");
-  back->setFixedSize(140, 40);
+  back->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
   connect(back, &QPushButton::clicked, [=]() { emit backPress(); });
   main_layout->addWidget(back, 0, Qt::AlignLeft);
 
@@ -296,20 +299,6 @@ WifiUI::WifiUI(QWidget *parent, WifiManager* wifi) : QWidget(parent), wifi(wifi)
       border-radius: 4px;
       background-color: #8A8A8A;
     }
-    #forgetBtn {
-      font-size: 32px;
-      font-weight: 600;
-      color: #292929;
-      background-color: #BDBDBD;
-      border-width: 1px solid #828282;
-      border-radius: 5px;
-      padding: 40px;
-      padding-bottom: 16px;
-      padding-top: 16px;
-    }
-    #forgetBtn:pressed {
-      background-color: #828282;
-    }
     #connecting {
       font-size: 32px;
       font-weight: 600;
@@ -393,6 +382,7 @@ WifiItem::WifiItem(const QString &connecting_text, const QString &forget_text, Q
   connecting->setObjectName("connecting");
   hlayout->addWidget(forgetBtn = new QPushButton(forget_text), 0, Qt::AlignRight);
   forgetBtn->setObjectName("forgetBtn");
+  forgetBtn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
   hlayout->addWidget(iconLabel = new QLabel(), 0, Qt::AlignRight);
   hlayout->addWidget(strengthLabel = new QLabel(), 0, Qt::AlignRight);
 

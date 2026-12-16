@@ -88,24 +88,8 @@ signals:
 
 protected:
   void mousePressEvent(QMouseEvent *event) override;
-  void enterEvent(QEvent *event) override;
-  void leaveEvent(QEvent *event) override;
-
-private slots:
-  void showInfoDialog();
 
 private:
   QWidget *main_layout;
-  bool hovered = false;
-};
-
-// EnhancedOpenPilot Information Dialog
-class DriveInfoDialog : public DialogBase {
-  Q_OBJECT
-public:
-  explicit DriveInfoDialog(QWidget* parent = nullptr);
-
-protected:
-  void mousePressEvent(QMouseEvent *event) override;
 };
 

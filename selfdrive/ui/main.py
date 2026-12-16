@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None, *, onroad_factory=None) -> int:
   load_translation(app, store)
   # Matches window.cc: no focus rectangle, and Inter everywhere QSS reaches.
   from openpilot.selfdrive.ui.styles.style_manager import StyleManager, Theme, Component
-  StyleManager(Theme.DARK).apply(app, Component.ONROAD, Component.OFFROAD)
+  StyleManager(Theme.LIGHT).apply(app, Component.ONROAD, Component.OFFROAD)
 
   window_options = {"onroad_factory": onroad_factory} if onroad_factory is not None else {}
   window = MainWindow(store, live_camera=not args.demo, **window_options)

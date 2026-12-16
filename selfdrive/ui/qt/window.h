@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QPropertyAnimation>
 #include <QStackedLayout>
 #include <QWidget>
 
@@ -18,7 +19,7 @@ private:
   void openSettings(int index = 0, const QString &param = "");
   void closeSettings();
   // MainWindow has WA_NoSystemBackground set, so nothing else erases its
-  // rect -- fill it black rather than leaving undefined content anywhere a
+  // rect -- fill it with theme::CANVAS rather than leaving undefined content anywhere a
   // child doesn't paint.
   void paintEvent(QPaintEvent *event) override;
 
@@ -26,4 +27,5 @@ private:
   HomeWindow *homeWindow;
   SettingsWindow *settingsWindow;
   OnboardingWindow *onboardingWindow;
+  QPropertyAnimation *sheet_anim = nullptr;
 };

@@ -14,7 +14,6 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
   homeWindow = new HomeWindow(this);
   stack_layout->addWidget(homeWindow);
   QObject::connect(homeWindow, &HomeWindow::openSettings, this, &MainWindow::openSettings);
-  QObject::connect(homeWindow, &HomeWindow::closeSettings, this, &MainWindow::closeSettings);
 
   settingsWindow = new SettingsWindow(this);
   stack_layout->addWidget(settingsWindow);
@@ -61,6 +60,10 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
       outline: none;
     }
   )");
+  sheet_anim = new QPropertyAnimation(settingsWindow, "pos", this);
+  sheet_anim->setDuration(200);
+  sheet_anim->setEasingCurve(QEasingCurve::OutCubic);
+
   setAttribute(Qt::WA_NoSystemBackground);
 }
 
@@ -72,13 +75,24 @@ void MainWindow::paintEvent(QPaintEvent *event) {
 void MainWindow::openSettings(int index, const QString &param) {
   stack_layout->setCurrentWidget(settingsWindow);
   settingsWindow->setCurrentPanel(index, param);
+  if (isVisible() && height() > 0 && sheet_anim) {
+    sheet_anim->stop();
+    settingsWindow->move(0, height() / 3);
+    sheet_anim->setStartValue(QPoint(0, height() / 3));
+    sheet_anim->setEndValue(QPoint(0, 0));
+    sheet_anim->start();
+  }
 }
 
 void MainWindow::closeSettings() {
+  if (sheet_anim) {
+    sheet_anim->stop();
+    settingsWindow->move(0, 0);
+  }
   stack_layout->setCurrentWidget(homeWindow);
 
   if (uiState()->scene.started) {
-    homeWindow->showSidebar(false);
+    homeWindow->closeQuickShade(false);
   }
 }
 

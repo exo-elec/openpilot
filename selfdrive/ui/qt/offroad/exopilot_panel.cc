@@ -1,5 +1,4 @@
 #include "selfdrive/ui/qt/offroad/exopilot_panel.h"
-#include "selfdrive/ui/qt/palette.h"
 #include "selfdrive/ui/qt/offroad/mapd_areas.h"
 
 #include <cstdlib>
@@ -23,23 +22,29 @@
 #include "selfdrive/ui/qt/widgets/scrollview.h"
 #include "system/hardware/hw.h"
 
-static QWidget *makeDivider(const QString &title) {
+QWidget *settingsSection(const QString &title) {
   auto *w = new QWidget();
-  w->setFixedHeight(52);
+  w->setObjectName("settingsSection");  // ListWidget skips its dividers here
+  w->setFixedHeight(56);
   auto *layout = new QHBoxLayout(w);
-  layout->setContentsMargins(40, 16, 40, 0);
+  layout->setContentsMargins(0, 20, 0, 0);
   layout->setSpacing(16);
 
   auto makeLine = [&]() {
     auto *l = new QFrame();
     l->setFrameShape(QFrame::HLine);
     l->setFixedHeight(1);
-    l->setStyleSheet(QString("background-color: %1;").arg(theme::css(theme::BORDER)));
+    l->setStyleSheet(QString("background-color: %1;").arg(theme::BORDER.name()));
     return l;
   };
 
   auto *lbl = new QLabel(title.toUpper());
-  lbl->setStyleSheet(QString("font-size: 16px; font-weight: bold; color: %1; letter-spacing: 3px;").arg(theme::css(theme::TEXT_SECONDARY)));
+  QFont lf = lbl->font();
+  lf.setPixelSize(15);
+  lf.setWeight(QFont::DemiBold);
+  lf.setLetterSpacing(QFont::AbsoluteSpacing, 2.5);
+  lbl->setFont(lf);
+  lbl->setStyleSheet(QString("color: %1; background: transparent;").arg(theme::TEXT_MUTED.name()));
   lbl->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
 
   layout->addWidget(makeLine(), 1);
@@ -48,104 +53,57 @@ static QWidget *makeDivider(const QString &title) {
   return w;
 }
 
+void ExoPilotPanel::add_param_toggle(const char *param, const QString &title, const QString &desc) {
+  auto toggle = new ParamControl(param, title, desc, "", this);
+  toggle->setEnabled(!params.getBool(std::string(param) + "Lock"));
+  addItem(toggle);
+  toggles[param] = toggle;
+}
+
 void ExoPilotPanel::add_lateral_toggles() {
-  std::vector<std::tuple<QString, QString, QString>> toggle_defs{
-      {
-          "",
-          tr("Lateral Control"),
-          "",
-      },
-      {
-          "LatALCC",
-          tr("Always-on Lane Centering Control (ALCC)"),
-          tr("Keeps lane centering while cruise main is on. You can always steer over it, and it needs"
-             " the Panda's live authorization."),
-      },
-      {
-          "LatRoadEdgeDetection",
-          tr("Road Edge Detection (RED)"),
-          tr("Block lane change when road edge is detected."),
-      },
-      {
-          "DLPCurvesEnabled",
-          tr("Curve Assist (DLP)"),
-          tr("Switch to laneless mode pre-emptively for tight curves."),
-      },
-      {
-          "LCAControllerEnabled",
-          tr("Lane Change Assistant (LCA)"),
-          tr("Multi-camera blind spot detection for safer lane changes."),
-      },
-  };
-  auto lca_speed_toggle = new ParamSpinBoxControl(
-      "LatLCASpeed", tr("Lane Change Assist (LCA) Speed:"),
-      tr("Off = Disable Lane Change Assist"), "", 0, 160, 5, tr(" km/h"),
-      tr("Off"));
-  auto alcc_brake_mode = new ButtonParamControl(
-      "ALCCBrakeMode", tr("ALCC Brake Behaviour"),
+  addItem(settingsSection(tr("Steering & Lane Change")));
+  add_param_toggle("LatALCC", tr("Always-on Lane Centering (ALCC)"),
+      tr("Keeps lane centering while cruise main is on. You can always steer over it, and it needs"
+         " the Panda's live authorization."));
+  addItem(new ButtonParamControl(
+      "ALCCBrakeMode", tr("ALCC on Brake"),
       tr("What ALCC does when the brake pedal is pressed."
          "\nMaintain: keep steering."
          "\nPause: steer again when the brake is released."
          "\nDisengage: release ALCC until you press LKAS, SET or RESUME, or switch cruise off and on."),
-      "", {tr("Maintain"), tr("Pause"), tr("Disengage")});
-  // DLAT (Dynamic Lateral Profile) is a default, always-on automatic
-  // Laneful/Laneless arbitration -- no user-selectable mode, matching
-  // dev/NGP10's design. No panel control by design.
+      "", {tr("Maintain"), tr("Pause"), tr("Disengage")}));
+  add_param_toggle("DLPCurvesEnabled", tr("Curve Assist"),
+      tr("Switch to laneless steering early for tight curves."));
+  add_param_toggle("LatRoadEdgeDetection", tr("Road Edge Detection"),
+      tr("Block a lane change towards a detected road edge."));
+  // DLAT (Laneful/Laneless arbitration) is always automatic; no control.
 
-  // Auto Lane Change controls
-  auto auto_lane_change_toggle = new ParamControl(
-      "AutoLaneChange", tr("Auto Lane Change"),
-      tr("Enable automatic lane changes when turn signal is activated."), "",
-      this);
+  add_param_toggle("LCAControllerEnabled", tr("Lane Change Assist (LCA)"),
+      tr("Blind-spot checks from all cameras before a lane change."));
+  addItem(new ParamSpinBoxControl(
+      "LatLCASpeed", tr("Lane Change Assist From:"),
+      tr("Minimum speed for lane change assist. Off = disabled."), "", 0, 160, 5, tr(" km/h"),
+      tr("Off")));
+  add_param_toggle("AutoLaneChange", tr("Auto Lane Change"),
+      tr("Change lanes automatically when the turn signal is on."));
   lane_change_delay_slider = new ParamDoubleSpinBoxControl(
       "LaneChangeDelay", tr("Lane Change Delay:"),
-      tr("Delay before executing lane change after turn signal activation."),
+      tr("Delay before the lane change starts after the turn signal."),
       "", 0.5, 5.0, 0.1, tr(" s"), tr(""));
+  addItem(lane_change_delay_slider);
   minimum_lane_width_slider = new ParamDoubleSpinBoxControl(
       "MinimumLaneWidth", tr("Minimum Lane Width:"),
-      tr("Minimum lane width required for lane change assist."), "", 2.0, 4.0,
+      tr("Narrowest target lane a lane change is allowed into."), "", 2.0, 4.0,
       0.1, tr(" m"), tr(""));
-  auto one_lane_change_toggle = new ParamControl(
-      "OneLaneChange", tr("One Lane Change Only"),
-      tr("Limit to one lane change per turn signal activation for safety."), "",
-      this);
-
-  QWidget *label = nullptr;
-  bool has_toggle = false;
-
-  for (auto &[param, title, desc] : toggle_defs) {
-    if (param.isEmpty()) {
-      label = new LabelControl(title, "");
-      addItem(label);
-      addItem(lca_speed_toggle);
-      addItem(alcc_brake_mode);
-      addItem(auto_lane_change_toggle);
-      addItem(lane_change_delay_slider);
-      addItem(minimum_lane_width_slider);
-      addItem(one_lane_change_toggle);
-      has_toggle = true;
-      continue;
-    }
-
-    has_toggle = true;
-    auto toggle = new ParamControl(param, title, desc, "", this);
-    bool locked = params.getBool((param + "Lock").toStdString());
-    toggle->setEnabled(!locked);
-    addItem(toggle);
-    toggles[param.toStdString()] = toggle;
-  }
-
-  // If no toggles were added, hide the label
-  if (!has_toggle && label) {
-    label->hide();
-  }
+  addItem(minimum_lane_width_slider);
+  add_param_toggle("OneLaneChange", tr("One Lane Change per Signal"),
+      tr("Change at most one lane per turn signal activation."));
 }
-
 void ExoPilotPanel::add_enhanced_perception_toggles() {
   std::vector<std::tuple<QString, QString, QString>> toggle_defs{
       {
           "",
-          QString::fromUtf8("🔍 ") + tr("Enhanced Perception"),
+          tr("Enhanced Perception"),
           "",
       },
       {
@@ -159,13 +117,13 @@ void ExoPilotPanel::add_enhanced_perception_toggles() {
           "LeftCameraEnabled",
           tr("Rear Blind-Spot Left Camera"),
           tr("Optional rear blind-spot left camera (AHD/UVC) for lane-change "
-             "and blind-spot assist alongside corner radar."),
+             "and blind-spot assist alongside CornerPilot."),
       },
       {
           "RightCameraEnabled",
           tr("Rear Blind-Spot Right Camera"),
           tr("Optional rear blind-spot right camera (AHD/UVC) for lane-change "
-             "and blind-spot assist alongside corner radar."),
+             "and blind-spot assist alongside CornerPilot."),
       },
       {
           "SideCamerasSwapped",
@@ -189,7 +147,7 @@ void ExoPilotPanel::add_enhanced_perception_toggles() {
 
   for (auto &[param, title, desc] : toggle_defs) {
     if (param.isEmpty()) {
-      label = new LabelControl(title, "");
+      label = settingsSection(title);
       addItem(label);
       continue;
     }
@@ -211,10 +169,10 @@ void ExoPilotPanel::add_enhanced_perception_toggles() {
 void ExoPilotPanel::add_enhanced_controllers_section() {
   bool has_stereo = params.getBool("StereoEnabled");
 
-  addItem(new LabelControl(QString::fromUtf8("🔮 ") + tr("Enhanced Controllers (Stereo Required)"), ""));
+  addItem(settingsSection(tr("Enhanced Controllers (Stereo Required)")));
 
   if (!has_stereo) {
-    addItem(new LabelControl(tr("Stereo cameras not detected. Enhanced features unavailable."), ""));
+    addItem(settingsSection(tr("Stereo cameras not detected. Enhanced features unavailable.")));
   }
 
   // Stereo Nudge Toggle
@@ -256,227 +214,100 @@ void ExoPilotPanel::add_enhanced_controllers_section() {
 }
 
 void ExoPilotPanel::add_longitudinal_toggles() {
-  std::vector<std::tuple<QString, QString, QString>> toggle_defs{
-      {
-          "",
-          tr("Speed Control"),
-          "",
-      },
-      {
-          "LonExtRadar",
-          tr("Use External Radar"),
-          tr("See https://github.com/eFiniLan/openpilot-ext-radar-addon for "
-             "more information."),
-      },
-
-      {
-          "VTSCEnabled",
-          tr("Vision Turn Speed Control (VTSC)"),
-          tr("Slow down for upcoming curves (0-250m) using vision data."),
-      },
-      {
-          "MTSCEnabled",
-          tr("Map Turn Speed Control (MTSC)"),
-          tr("Slow down for upcoming curves (250-500m) using OSM data."),
-      },
-      {
-          "TLSCEnabled",
-          tr("Traffic Light Speed Control (TLSC)"),
-          tr("Slow down for yellow/red lights when no lead vehicle is ahead."),
-      },
-      {
-          "MSLCEnabled",
-          tr("Map Speed Limit Control (MSLC)"),
-          tr("Automatically adjust speed based on posted speed limits from OSM."),
-      },
-      {
-          "TJAEnabled",
-          tr("Traffic Jam Assist (TJA)"),
-          tr("Gentle acceleration ramp after stops in stop-and-go traffic."),
-      },
-      {
-          "BRSCEnabled",
-          tr("Bumpy Road Speed Controller (BRSC)"),
-          tr("Reduce speed and acceleration on rough pavement, detected from "
-             "vertical IMU acceleration. Recovers gradually a few seconds "
-             "after the road smooths out."),
-      },
-  };
-
-  QWidget *label = nullptr;
-  bool has_toggle = false;
-
-  for (auto &[param, title, desc] : toggle_defs) {
-    if (param.isEmpty()) {
-      label = new LabelControl(title, "");
-      addItem(label);
-      continue;
-    }
-    if (param == "LonExtRadar" && !vehicle_has_radar_unavailable) {
-      continue;
-    }
-    has_toggle = true;
-    auto toggle = new ParamControl(param, title, desc, "", this);
-    bool locked = params.getBool((param + "Lock").toStdString());
-    toggle->setEnabled(!locked);
-    addItem(toggle);
-    toggles[param.toStdString()] = toggle;
-  }
-
-  // DLON (Dynamic Longitudinal Profile) is a default, always-on automatic
-  // ACC/E2E switch -- no user-selectable mode, matching dev/NGP10's design.
-  // No panel control by design: users cannot force pure E2E (Experimental)
-  // or pure ACC directly.
-
+  addItem(settingsSection(tr("Speed")));
+  // DLON's ACC/E2E choice is Drive Mode at the top of this page.
+  add_param_toggle("VTSCEnabled", tr("Vision Curve Speed (VTSC)"),
+      tr("Slow down for curves 0-250 m ahead, from the camera."));
+  add_param_toggle("MTSCEnabled", tr("Map Curve Speed (MTSC)"),
+      tr("Slow down for curves 250-500 m ahead, from the offline map."));
   tsc_lat_accel_toggle = new ParamDoubleSpinBoxControl(
-      "TSCTargetLatAccel",
-      tr("Curve Speed Limit:"),
-      tr("Max lateral acceleration for curve speed control. Lower = more cautious."),
+      "TSCTargetLatAccel", tr("Curve Speed Limit:"),
+      tr("Max lateral acceleration in curves. Lower = slower, more cautious."),
       "", 1.0, 2.5, 0.1, tr(" m/s²"), tr(""));
   addItem(tsc_lat_accel_toggle);
-
-  // Offline map areas for mapd (which MTSC / MSLC read): pick, download, keep updated. Shared with NGP10.
-  new MapdAreaRows(this, QString());
-
-  // BLE navigation app toggle
-  addItem(new ParamControl(
-      "NavBleEnabled",
-      tr("BLE Navigation App"),
-      tr("Bluetooth connection for wireless destination input via mobile app."),
-      "", this));
-
-  // If no toggles were added, hide the label
-  if (!has_toggle && label) {
-    label->hide();
+  add_param_toggle("MSLCEnabled", tr("Map Speed Limit (MSLC)"),
+      tr("Follow posted speed limits from the offline map."));
+  new MapdAreaRows(this);  // offline map areas for MTSC / MSLC: pick, download, keep updated (shared, mapd_areas.h)
+  add_param_toggle("TLSCEnabled", tr("Traffic Light Speed (TLSC)"),
+      tr("Slow down for yellow/red lights when no car is ahead."));
+  add_param_toggle("TJAEnabled", tr("Traffic Jam Assist (TJA)"),
+      tr("Gentle acceleration after stops in stop-and-go traffic."));
+  add_param_toggle("BRSCEnabled", tr("Bumpy Road Speed (BRSC)"),
+      tr("Reduce speed on rough pavement, detected from the IMU. "
+         "Recovers a few seconds after the road smooths out."));
+  if (vehicle_has_radar_unavailable) {
+    add_param_toggle("LonExtRadar", tr("Use External Radar"),
+        tr("Use the add-on forward radar for lead tracking."));
   }
 }
-
 void ExoPilotPanel::add_ui_toggles() {
-  std::vector<std::tuple<QString, QString, QString>> toggle_defs{
-      {
-          "",
-          tr("UI"),
-          "",
-      },
-      {
-          "UIRadarTracks",
-          tr("Display Radar Tracks"),
-          "",
-      },
-      {
-          "UIRainbow",
-          tr("Rainbow Driving Path"),
-          tr("Why not?"),
-      },
-      {
-          "UIDisplayMode",
-          tr("UI Display Mode"),
-          tr("Advanced UI display mode with enhanced visualizations."),
-      },
-  };
-  auto hide_hud = new ParamSpinBoxControl(
-      "UIHideHudSpeedKph", tr("Hide HUD When Moves above:"),
-      tr("To prevent screen burn-in, hide Speed, MAX Speed, and Steering "
-         "Icons when the car moves.\nOff = Stock Behavior"),
-      "", 0, 120, 5, tr(" km/h"), tr("Off"));
-
-  QWidget *label = nullptr;
-  bool has_toggle = false;
-
-  for (auto &[param, title, desc] : toggle_defs) {
-    if (param.isEmpty()) {
-      label = new LabelControl(title, "");
-      addItem(label);
-      addItem(hide_hud);
-      has_toggle = true;
-      continue;
-    }
-    if (param == "UIRadarTracks" && !vehicle_has_long_ctrl) {
-      continue;
-    }
-
-    has_toggle = true;
-    auto toggle = new ParamControl(param, title, desc, "", this);
-    bool locked = params.getBool((param + "Lock").toStdString());
-    toggle->setEnabled(!locked);
-    addItem(toggle);
-    toggles[param.toStdString()] = toggle;
+  static constexpr std::array<int, 5> kBriLevels = {0, 25, 50, 75, 100};
+  int cur_bri = 0;
+  try {
+    const std::string raw = params.get("UIBrightness");
+    if (!raw.empty()) cur_bri = std::stoi(raw);
+  } catch (...) {
+    cur_bri = 0;
   }
-
-  // If no toggles were added, hide the label
-  if (!has_toggle && label) {
-    label->hide();
+  int best_idx = 0;
+  int best_diff = 1000;
+  for (int i = 0; i < 5; ++i) {
+    const int d = std::abs(cur_bri - kBriLevels[i]);
+    if (d < best_diff) {
+      best_diff = d;
+      best_idx = i;
+    }
   }
+  auto *bri_ctrl = new MultiButtonControl(
+      tr("Display Brightness"),
+      tr("Backlight dimming level for night driving. Auto adjusts automatically; fine 5% steps are also available in the top Quick Controls shade."),
+      "", {tr("Auto"), tr("25%"), tr("50%"), tr("75%"), tr("100%")});
+  bri_ctrl->setCheckedButton(best_idx);
+  QObject::connect(bri_ctrl, &MultiButtonControl::buttonClicked, this, [this](int idx) {
+    const int clamped = std::clamp(idx, 0, 4);
+    params.put("UIBrightness", std::to_string(kBriLevels[clamped]));
+  });
+  addItem(bri_ctrl);
+
+  add_param_toggle("IsMetric", tr("Use Metric System"), tr("Display speed in km/h instead of mph."));
+  add_param_toggle("UIDisplayMode", tr("Detailed Driving View"),
+      tr("Show extra visualisations on the driving screen."));
+  add_param_toggle("BEVWidgetEnabled", tr("Bird's Eye View"),
+      tr("Top-down view of the car and surrounding objects on the driving screen."));
+  if (vehicle_has_long_ctrl) {
+    add_param_toggle("UIRadarTracks", tr("Show Radar Tracks"), "");
+  }
+  add_param_toggle("UIRainbow", tr("Rainbow Driving Path"), "");
+  addItem(new ParamSpinBoxControl(
+      "UIHideHudSpeedKph", tr("Hide HUD Above:"),
+      tr("Hide speed, set speed and steering icons above this speed to prevent "
+         "screen burn-in. Off = always shown."),
+      "", 0, 120, 5, tr(" km/h"), tr("Off")));
 }
-
 void ExoPilotPanel::add_car_adaptive_toggles() {
-  addItem(new LabelControl(tr("Car Adaptive Tuning (CAT)"),
-                           tr("Learns and corrects steer ratio and stiffness from real driving data.")));
-
-  auto cat_manual_sr_toggle = new ParamControl(
-      "CATManualSREnabled",
-      tr("Use Fixed Steer Ratio"),
-      tr("Disable learning and apply a fixed steer ratio instead."),
-      "", this);
-  addItem(cat_manual_sr_toggle);
-  toggles["CATManualSREnabled"] = cat_manual_sr_toggle;
+  addItem(settingsSection(tr("Car Adaptive Tuning")));
+  add_param_toggle("CATManualSREnabled", tr("Use Fixed Steer Ratio"),
+      tr("Stop learning steer ratio and stiffness from driving; use the fixed value."));
 }
-
 void ExoPilotPanel::add_recording_controls() {
-  auto ensure_bool = [&](const std::string &key, bool val) {
-    if (params.get(key).empty()) {
-      params.putBool(key, val);
-    }
-  };
-
-  ensure_bool("RecordEnabled", true);
-
-  addItem(new LabelControl(tr("Recording"),
-                           tr("Enable or disable on-road recording")));
-
+  if (params.get("RecordEnabled").empty()) params.putBool("RecordEnabled", true);
+  addItem(settingsSection(tr("Recording")));
   recorders_toggle = new ParamControl(
-      "RecordEnabled", tr("Enable On-Road Recording"),
-      tr("When enabled and storage is present, recordd runs "
-         "automatically for loop recording, impact detection, and snapshots."),
+      "RecordEnabled", tr("On-Road Recording"),
+      tr("Loop recording, impact detection and snapshots when storage is present."),
       "", this);
   addItem(recorders_toggle);
+  add_param_toggle("RecordAudio", tr("Record Microphone Audio"),
+      tr("Include audio in recordings. Changing this restarts ExoPilot if the car is on."));
 }
-
 void ExoPilotPanel::add_calibration_section() {
-  addItem(new LabelControl(tr("Camera Calibration"),
-                           tr("Factory and runtime camera calibration settings.")));
-
-  // Factory Calibration Status
-  bool factory_calibrated = params.getBool("FactoryCalibrated");
-  QString factory_status = factory_calibrated ? tr("✓ Calibrated") : tr("✗ Not Calibrated");
-  auto factory_status_label = new LabelControl(
-      tr("Factory Calibration Status"),
-      factory_status);
-  addItem(factory_status_label);
-
-  // Runtime calibration reset button
-  auto reset_runtime_btn = new ButtonControl(
-      tr("Reset Calibration"),
-      tr("RESET"),
-      tr("Reset on-road calibration. Use after remounting camera."));
-  QObject::connect(reset_runtime_btn, &ButtonControl::clicked, [=]() {
-    if (uiState()->engaged()) {
-      ConfirmationDialog::alert(tr("Disengage to reset calibration"), this);
-      return;
-    }
-    if (ConfirmationDialog::confirm(tr("Reset runtime calibration? Factory intrinsics are preserved."), tr("Reset"), this)) {
-      params.remove("CalibrationParams");
-      params.remove("CameraCalibrationParams");
-      params.putBool("OnroadCycleRequested", true);
-    }
-  });
-  addItem(reset_runtime_btn);
+  addItem(settingsSection(tr("Calibration")));
+  const bool factory_calibrated = params.getBool("FactoryCalibrated");
+  addItem(new LabelControl(tr("Factory Calibration"),
+                           factory_calibrated ? tr("calibrated") : tr("not calibrated")));
 }
-
 void ExoPilotPanel::add_gps_rtk_toggles() {
-  addItem(new LabelControl(tr("🛰 GPS / RTK Corrections"),
-                           tr("Requires u-blox ZED-F9P-04B on UART7 "
-                              "and an NTRIP-capable internet connection for RTK Fixed mode.")));
+  addItem(settingsSection(tr("GPS / RTK Corrections")));
 
   auto rtk_toggle = new ParamControl(
       "RTKEnabled",
@@ -497,8 +328,7 @@ void ExoPilotPanel::add_gps_rtk_toggles() {
 }
 
 void ExoPilotPanel::add_vehicle_platform_section() {
-  addItem(new LabelControl(tr("Vehicle Platform"),
-                           tr("Select your vehicle size category for baseline physics tuning.")));
+  addItem(settingsSection(tr("Vehicle")));
 
   // Vehicle type options (ordered by size)
   const std::vector<QString> vehicle_types = {
@@ -561,26 +391,29 @@ void ExoPilotPanel::add_vehicle_platform_section() {
   QObject::connect(vehicle_type_btn, &ButtonControl::clicked, [=]() {
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Select Vehicle Type"));
-    dialog.setStyleSheet("QDialog { background-color: #1a1a1a; }");
+    dialog.setStyleSheet(QString("QDialog { background-color: %1; }").arg(theme::CANVAS.name()));
 
     QVBoxLayout *layout = new QVBoxLayout(&dialog);
     QListWidget *list = new QListWidget(&dialog);
-    list->setStyleSheet(R"(
+    list->setStyleSheet(QString(R"(
       QListWidget {
-        background-color: #2a2a2a;
-        color: #E4E4E4;
+        background-color: %1;
+        color: %2;
         font-size: 24px;
-        border-radius: 10px;
+        border: 1px solid %3;
+        border-radius: 12px;
         padding: 10px;
       }
       QListWidget::item {
         padding: 15px;
-        border-bottom: 1px solid #3a3a3a;
+        border-bottom: 1px solid %3;
       }
       QListWidget::item:selected {
-        background-color: #33Ab4C;
+        background-color: %4;
+        color: %5;
       }
-    )");
+    )").arg(theme::SURFACE.name(), theme::TEXT_PRIMARY.name(), theme::BORDER.name(),
+            theme::PRIMARY.name(), theme::TEXT_ON_ACCENT.name()));
 
     for (const QString &type : vehicle_types) {
       list->addItem(type);
@@ -610,65 +443,26 @@ void ExoPilotPanel::add_vehicle_platform_section() {
   });
 
   addItem(vehicle_type_btn);
+  add_param_toggle("DeviceIsRhd", tr("Right-Hand Drive"),
+      tr("The driver sits on the right (left-hand traffic)."));
 }
 
 void ExoPilotPanel::add_device_toggles() {
-  std::vector<std::tuple<QString, QString, QString>> toggle_defs{
-      {
-          "",
-          tr("Device"),
-          "",
-      },
-      {
-          "DeviceIsRhd",
-          tr("Right-Hand Drive Mode"),
-          tr("Follow right-hand traffic rules (right-seat driver)."),
-      },
-      {
-          "DeviceBeep",
-          tr("Warning Beep"),
-          "",
-      }};
-  std::vector<QString> audible_alert_mode_texts{tr("Std."), tr("Warning"),
-                                                tr("Off")};
-  ButtonParamControl *audible_alert_mode_setting = new ButtonParamControl(
-      "DeviceAudibleAlertMode", tr("Alert Sound"),
-      tr("Std - all alerts. Warning - warnings only. Off - silent."),
-      "", audible_alert_mode_texts);
+  addItem(settingsSection(tr("NavPilot")));
+  add_param_toggle("NavBleEnabled", tr("NavPilot over Bluetooth"),
+      tr("Send destinations and controls from NavPilot over Bluetooth."));
+  add_param_toggle("NavigationEnabled", tr("Navigation"),
+      tr("Turn-by-turn with the route map beside the camera, routed on the device. "
+         "Set a destination from NavPilot."));
+  add_param_toggle("NavVoiceEnabled", tr("Spoken Turns"),
+      tr("Announce the next turn at 500 m, 200 m and 80 m, and on arrival."));
 
-  auto auto_shutdown_toggle = new ParamSpinBoxControl(
-      "DeviceAutoShutdownIn", tr("Auto Shutdown In:"),
-      tr("0 mins = Immediately"), "", -5, 300, 5, tr(" mins"), tr("Off"));
-
-  QWidget *label = nullptr;
-  bool has_toggle = false;
-
-  for (auto &[param, title, desc] : toggle_defs) {
-    if (param.isEmpty()) {
-      label = new LabelControl(title, "");
-      addItem(label);
-      addItem(auto_shutdown_toggle);
-      has_toggle = true;
-      continue;
-    }
-
-    has_toggle = true;
-    auto toggle = new ParamControl(param, title, desc, "", this);
-    bool locked = params.getBool((param + "Lock").toStdString());
-    toggle->setEnabled(!locked);
-    addItem(toggle);
-    toggles[param.toStdString()] = toggle;
-  }
-  addItem(audible_alert_mode_setting);
-  has_toggle = true;
-
-  // If no toggles were added, hide the label
-  if (!has_toggle && label) {
-    label->hide();
-  }
+  addItem(settingsSection(tr("Power")));
+  addItem(new ParamSpinBoxControl(
+      "DeviceAutoShutdownIn", tr("Auto Shutdown After:"),
+      tr("Time after the car turns off. 0 mins = immediately."), "", -5, 300, 5, tr(" mins"), tr("Off")));
 }
-
-ExoPilotPanel::ExoPilotPanel(SettingsWindow *parent) : ListWidget(parent) {
+ExoPilotPanel::ExoPilotPanel(SettingsWindow *parent, Page page) : ListWidget(parent) {
   is_metric = params.getBool("IsMetric");
   auto cp_bytes = params.get("CarParamsPersistent");
   if (!cp_bytes.empty()) {
@@ -689,29 +483,37 @@ ExoPilotPanel::ExoPilotPanel(SettingsWindow *parent) : ListWidget(parent) {
   ensure_on("BSDEnabled");     // safety: blind spot detection always active
   // driveractivityd is always registered onroad; there is no monitoring-off key.
 
-  // ── DRIVING ─────────────────────────────────────────
-  addItem(makeDivider(QString::fromUtf8("🚗  ") + tr("Driving")));
-  add_lateral_toggles();
-  add_longitudinal_toggles();
-  add_safety_toggles();
-
-  // ── ASSISTANCE ───────────────────────────────────────
-  addItem(makeDivider(QString::fromUtf8("👁  ") + tr("Assistance")));
-  add_driver_toggles();
-
-  // ── DISPLAY ──────────────────────────────────────────
-  addItem(makeDivider(QString::fromUtf8("🖥  ") + tr("Display")));
-  add_ui_toggles();
-
-  // ── DEVICE ───────────────────────────────────────────
-  addItem(makeDivider(QString::fromUtf8("⚙️  ") + tr("Device")));
-  add_recording_controls();
-  add_device_toggles();
-
-  // ── SETUP ────────────────────────────────────────────
-  addItem(makeDivider(QString::fromUtf8("🔧  ") + tr("Setup")));
-  add_calibration_section();
-  add_car_adaptive_toggles();
+  switch (page) {
+    case DRIVING:
+      add_lateral_toggles();
+      add_longitudinal_toggles();
+      break;
+    case SAFETY:
+      add_safety_toggles();
+      break;
+    case DISPLAY:
+      add_ui_toggles();
+      break;
+    case DEVICE_VEHICLE:
+      add_vehicle_platform_section();
+      add_calibration_section();
+      break;
+    case DEVICE_SYSTEM:
+      add_device_toggles();
+      add_recording_controls();
+      break;
+    case ADVANCED:
+      // Engineering settings, behind the Dongle ID unlock (owner 2026-11-11).
+      add_car_adaptive_toggles();
+      add_enhanced_perception_toggles();
+      add_enhanced_controllers_section();
+      add_monod_toggles();
+      add_globald_toggles();
+      add_gps_rtk_toggles();
+      add_surface_toggles();
+      add_pointcloud_toggles();
+      break;
+  }
 
   fs_watch = new ParamWatcher(this);
 
@@ -750,79 +552,38 @@ void ExoPilotPanel::updateStates() {
   if (vehicle_has_long_ctrl) {
   }
 
-  tsc_lat_accel_toggle->setVisible(params.getBool("VTSCEnabled") || params.getBool("MTSCEnabled"));
+  if (tsc_lat_accel_toggle) {
+    tsc_lat_accel_toggle->setVisible(params.getBool("VTSCEnabled") || params.getBool("MTSCEnabled"));
+  }
 }
 
 void ExoPilotPanel::add_safety_toggles() {
-  addItem(new LabelControl(
-      tr("Safety"),
-      tr("Blind spot detection and driver safety.")));
+  addItem(settingsSection(tr("Warnings")));
+  add_param_toggle("IsLdwEnabled", tr("Lane Departure Warnings"),
+      tr("Alert when drifting over a lane line without the turn signal above 50 km/h."));
+  add_param_toggle("BSDChimeEnabled", tr("Blind Spot Chime"),
+      tr("Chime when a fast-approaching vehicle enters the blind spot. Blind spot detection itself is always on."));
+  addItem(new ButtonParamControl(
+      "DeviceAudibleAlertMode", tr("Alert Sound"),
+      tr("Standard - all alerts. Warnings - warnings only. Off - silent."),
+      "", {tr("Standard"), tr("Warnings"), tr("Off")}));
+  add_param_toggle("DeviceBeep", tr("Warning Beep"), "");
 
-  auto monitor_row = new QWidget(this);
-  auto monitor_layout = new QHBoxLayout(monitor_row);
-  monitor_layout->addWidget(new QLabel(tr("SAM · Steering Activity Decay"), monitor_row));
-  auto monitor_policy = new QComboBox(monitor_row);
-  monitor_policy->addItem(tr("Relaxed (legacy)"), "relaxed");
-  monitor_policy->addItem(tr("Tight"), "tight");
-  monitor_policy->setCurrentIndex(std::max(0, monitor_policy->findData(
-    QString::fromStdString(params.get("DriverActivityPolicy")))));
-  monitor_layout->addWidget(monitor_policy);
-  addItem(monitor_row);
-  connect(monitor_policy, qOverload<int>(&QComboBox::activated), this, [=](int index) {
-    params.put("DriverActivityPolicy", monitor_policy->itemData(index).toString().toStdString());
+  addItem(settingsSection(tr("Driver Attention")));
+  // DriverActivityPolicy is a string param, so this is a plain MultiButtonControl.
+  auto sam = new MultiButtonControl(tr("Steering Activity Monitor"),
+      tr("How quickly hands-off time builds up.\nRelaxed - the earlier behaviour.\nTight - warns sooner."),
+      "", {tr("Relaxed"), tr("Tight")});
+  sam->setCheckedButton(params.get("DriverActivityPolicy") == "tight" ? 1 : 0);
+  connect(sam, &MultiButtonControl::buttonClicked, this, [=](int id) {
+    params.put("DriverActivityPolicy", id == 1 ? "tight" : "relaxed");
   });
-
-  // BSD chime — user audio preference (BSD itself is always on)
-  auto bsd_chime_toggle = new ParamControl(
-      "BSDChimeEnabled",
-      tr("BSD Warning Chime"),
-      tr("Audible warning when a fast-approaching vehicle enters the blind spot."),
-      "", this);
-  addItem(bsd_chime_toggle);
-
-  // BEV Widget toggle
-  auto bev_toggle = new ParamControl(
-      "BEVWidgetEnabled",
-      tr("Bird's Eye View (BEV)"),
-      tr("Top-down view of vehicle and surrounding objects on the driving screen."),
-      "", this);
-  addItem(bev_toggle);
-
+  addItem(sam);
+  add_param_toggle("RearCameraEnabled", tr("Rear Camera View"),
+      tr("Show the rear camera when reverse is engaged."));
 }
-
-void ExoPilotPanel::add_voice_ai_toggles() {
-  addItem(new LabelControl(
-      QString::fromUtf8("🎤 ") + tr("Voice Input"),
-      tr("On-board 2-mic pair, processed locally (beamformer + voice-activity detection). Offline.")));
-
-  auto voice_toggle = new ParamControl(
-      "VoiceEnabled",
-      tr("Voice Input (Local)"),
-      tr("On-device microphone beamforming and voice-activity detection. Offline; no wake word, speech-to-text or cloud assistant yet."),
-      "", this);
-  addItem(voice_toggle);
-  toggles["VoiceEnabled"] = voice_toggle;
-}
-
-void ExoPilotPanel::add_driver_toggles() {
-  addItem(new LabelControl(
-      tr("Driver Attention"),
-      tr("Attention monitoring via steering torque and rear camera.")));
-
-  // Rear camera toggle (display preference only — driver monitor always runs)
-  auto rear_cam_toggle = new ParamControl(
-      "RearCameraEnabled",
-      tr("Rear Camera"),
-      tr("USB rear camera for reverse view. Shows when reverse gear engaged."),
-      "", this);
-  addItem(rear_cam_toggle);
-  toggles["RearCameraEnabled"] = rear_cam_toggle;
-}
-
 void ExoPilotPanel::add_monod_toggles() {
-  addItem(new LabelControl(
-      QString::fromUtf8("📷 ") + tr("Hailo Long-Range Detection (MonoD)"),
-      tr("Hailo-8 NPU-based long-range object detection using tele_road camera.")));
+  addItem(settingsSection(tr("Hailo Long-Range Detection (MonoD)")));
 
   // Master toggle
   auto monod_toggle = new ParamControl(
@@ -878,9 +639,7 @@ void ExoPilotPanel::add_monod_toggles() {
 }
 
 void ExoPilotPanel::add_pointcloud_toggles() {
-  addItem(new LabelControl(
-      QString::fromUtf8("☁️ ") + tr("3D Point Cloud Recording"),
-      tr("Record 3D point clouds for fleet digital twin. Non-critical for driving.")));
+  addItem(settingsSection(tr("3D Point Cloud Recording")));
 
   // Master toggle
   auto pc_toggle = new ParamControl(
@@ -921,9 +680,7 @@ void ExoPilotPanel::add_pointcloud_toggles() {
 }
 
 void ExoPilotPanel::add_globald_toggles() {
-  addItem(new LabelControl(
-      QString::fromUtf8("🌍 ") + tr("Global Localization"),
-      tr("Map-based position refinement using OSM and SGM point cloud matching.")));
+  addItem(settingsSection(tr("Global Localization")));
 
   // Master toggle
   auto globald_toggle = new ParamControl(
@@ -992,9 +749,7 @@ void ExoPilotPanel::add_globald_toggles() {
 }
 
 void ExoPilotPanel::add_surface_toggles() {
-  addItem(new LabelControl(
-      QString::fromUtf8("🛣️ ") + tr("Surface Quality Mapping"),
-      tr("Road surface condition detection and longitudinal control tuning.")));
+  addItem(settingsSection(tr("Surface Quality Mapping")));
 
   // Grid resolution
   auto grid_res = new ParamDoubleSpinBoxControl(

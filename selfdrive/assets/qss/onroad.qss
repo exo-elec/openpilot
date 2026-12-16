@@ -1,0 +1,15 @@
+/* Onroad-only chrome. The camera fills the view, so everything here is an
+   overlay and must stay legible against arbitrary video. */
+
+QLabel#speed      { font-size: 96px; font-weight: 700; color: #ffffff; }
+QLabel#speedUnit  { font-size: 22px; color: #ffffff; }
+QLabel#alertText  { font-size: 34px; color: #ffffff; }
+
+/* Navigation */
+QWidget#navRoot          { background-color: #F5F2FA; }
+QWidget#maneuverCard     { background-color: #FFFFFF; border-radius: 12px; }
+QLabel#navDistance       { font-size: 34px; font-weight: 700; color: #231E3D; }
+QLabel#navInstruction    { font-size: 20px; color: #4B4668; }
+QLabel#navEta            { font-size: 18px; color: #231E3D; }
+QWidget#routeStep        { background-color: #FFFFFF; border-radius: 12px; }
+QLabel#routeStepText     { font-size: 17px; color: #4B4668; }

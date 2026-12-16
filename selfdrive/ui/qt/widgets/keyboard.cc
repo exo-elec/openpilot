@@ -1,4 +1,6 @@
 #include "selfdrive/ui/qt/widgets/keyboard.h"
+#include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/theme.h"
 
 #include <vector>
 
@@ -61,16 +63,18 @@ KeyboardLayout::KeyboardLayout(QWidget* parent, const std::vector<QVector<QStrin
       if (p == BACKSPACE_KEY) {
         btn->setAutoRepeat(true);
       } else if (p == ENTER_KEY) {
-        btn->setStyleSheet(R"(
+        btn->setStyleSheet(QString(R"(
           QPushButton {
-            background-color: #465BEA;
+            background-color: %1;
+            color: %2;
+            border: none;
           }
           QPushButton:pressed {
-            background-color: #444444;
+            background-color: %3;
           }
-        )");
+        )").arg(theme::PRIMARY.name(), theme::TEXT_ON_ACCENT.name(), theme::PRIMARY.darker(115).name()));
       }
-      btn->setFixedHeight(80 + key_spacing_vertical);
+      btn->setFixedHeight(68 + key_spacing_vertical);
       btn_group->addButton(btn);
       hlayout->addWidget(btn, KEY_STRETCH.value(p, 1));
     }
@@ -84,25 +88,30 @@ KeyboardLayout::KeyboardLayout(QWidget* parent, const std::vector<QVector<QStrin
 
   setStyleSheet(QString(R"(
     QPushButton {
-      font-size: 45px;
+      font-size: 32px;
+      font-weight: 600;
       margin-left: %1px;
       margin-right: %1px;
       margin-top: %2px;
       margin-bottom: %2px;
       padding: 0px;
       border-radius: 10px;
-      color: #dddddd;
-      background-color: #444444;
+      border: 1px solid %3;
+      color: %4;
+      background-color: %5;
     }
     QPushButton:pressed {
-      background-color: #333333;
+      background-color: %6;
     }
-  )").arg(key_spacing_vertical / 2).arg(key_spacing_horizontal / 2));
+  )").arg(key_spacing_vertical / 2).arg(key_spacing_horizontal / 2)
+     .arg(theme::BORDER.name(), theme::TEXT_PRIMARY.name(),
+          theme::SURFACE.name(), theme::SURFACE_PRESSED.name()));
 }
 
 Keyboard::Keyboard(QWidget *parent) : QFrame(parent) {
   main_layout = new QStackedLayout(this);
-  main_layout->setMargin(0);
+  const int h_pad = theme::isWide(deviceScreenSize().width()) ? 160 : 8;
+  main_layout->setContentsMargins(h_pad, 0, h_pad, 0);
 
   // lowercase
   std::vector<QVector<QString>> lowercase = {
@@ -151,7 +160,10 @@ void Keyboard::handleCapsPress() {
   for (KeyButton* btn : main_layout->currentWidget()->findChildren<KeyButton*>()) {
     if (btn->text() == SHIFT_KEY || btn->text() == CAPS_LOCK_KEY) {
       btn->setText(shift_state == 2 ? CAPS_LOCK_KEY : SHIFT_KEY);
-      btn->setStyleSheet(is_uppercase ? "background-color: #465BEA;" : "");
+      btn->setStyleSheet(is_uppercase
+                             ? QString("background-color: %1; color: %2; border: none;")
+                                   .arg(theme::PRIMARY.name(), theme::TEXT_ON_ACCENT.name())
+                             : "");
     }
   }
 }
