@@ -55,21 +55,23 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
   (environment: no `.git`, MPC/params_pyx not built), not regressions.
 
 **Open, in order:**
-1. **Carry EOP10's new commits to 01M and 02M.** 01M = 3 commits on `ae5730e98`, 02M = 4 commits on 01M.
+1. (done 2026-12-17: 01M `87f2fcb60`, 02M `8204afd29`, rebased without conflicts, lineage passes)
+   **Carry EOP10's new commits to 01M and 02M.** 01M = 3 commits on `ae5730e98`, 02M = 4 commits on 01M.
    git here is 2.34 (no `git replay`): `git rebase --onto dev/EOP10 ae5730e981 dev/01M` in a worktree, then 02M
    onto the new 01M (`git rebase --onto <new 01M> 2bdb2dfe6 <02M>`). Re-run `lineage.py` for each pair, push with
    `--force-with-lease=<branch>:<old sha>` (never plain `--force`).
-2. **Unguarded `std::stoi`** (linter warnings): only `selfdrive/ui/installer/installer.cc:124/127` remains unguarded
-   (present from NGP10, so fix it on NGP10 and let it flow down). `home.cc` `safeStoi`, `exopilot_panel.cc`
+2. **Unguarded `std::stoi`** (linter warnings), decided 2026-12-17: no change. `installer.cc`'s is upstream
+   openpilot's own code and only parses git's `NN%` progress lines. `home.cc` `safeStoi`, `exopilot_panel.cc`
    and `drive_stats.cc` are already inside try/catch: the linter flags them anyway, no change needed.
 3. **RKNN builds of Scarab** (`tools/supercombo_to_rknn.py prepare | check | convert --target rk3588|rk3576 | validate`).
-   `rknn-toolkit2` is **not installed**: two `uv pip install rknn-toolkit2` runs in a scratch venv collided on uv's
-   cache lock. Install it alone (x86-64, Python 3.10–3.12; CPU-only torch is enough). `prepare` already wrote the
-   untracked sidecar `selfdrive/modeld/models/driving_supercombo_rk.json`: commit it together with the two `.rknn`
-   files (each must be < 100 MB; `.gitignore` already lets them in). Unverified until a board runs it: RKNN's
-   data_format for the 3-D state inputs (the tool flattens the image tensors to 2-D for this reason).
-4. **MetaDrive harness**: `/mnt/c/Wsl/Pilot/MetaDrive` has an uncommitted change to
-   `development/metadrive_host/sim/ngp10_suite.py` (from the 1.0 port). Review, commit, push (`origin` = exo-elec/MetaDrive).
+   2026-12-17: rknn-toolkit2 2.5.0 installs (scratch venv; it needs `setuptools<70` for `pkg_resources`). It loads
+   ONNX opset <= 19 and Scarab is opset 20, whose only opset-20 op is `Gelu` (37 nodes: 19 erf, 18 tanh): `prepare`
+   now writes each Gelu out as its formula (float16 ones computed in float32, as ONNX Runtime does) and declares
+   opset 19. `check`: worst difference relative to the output's scale 7.5e-4 on `outputs`, <= 1e-6 on the state
+   outputs (below float16 precision, which the RKNN build uses). Builds and simulator validation: see the next commit.
+   Unverified until a board runs it: RKNN's data_format for the 3-D state inputs.
+4. **MetaDrive** (done 2026-12-17): `exo-elec/MetaDrive` `3763154`, NGP-8 checks Chestnut through
+   `selfdrive/modeld/helpers` (ChestnutGate is gone); NGP-8 run against `dev/NGP10`: PASS.
 5. **Bench, on hardware**: Scarab/KA2 FPS on the NPU; Springbok on a Chestnut; who writes `IgnitionOn` on the car
    (nothing does; default `1` = unit power follows ignition); the earlier bench items (BLE coexistence soak,
    BYD OBD2 mode-01, on-board `monod`/stereo `gridd`/`AEB` latency).

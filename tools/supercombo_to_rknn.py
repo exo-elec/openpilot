@@ -5,9 +5,11 @@
             state_img_q, next_state_img_q) becomes 2-D and is reshaped inside the graph, so
             rknn-toolkit2 never applies its NHWC layout to a 4-D/5-D NCHW tensor; writes
             driving_supercombo_rk.onnx and driving_supercombo_rk.json (I/O order, shapes,
-            dtypes, output_slices). Needs onnx; runs anywhere.
+            dtypes, output_slices). Scarab is opset 20 and rknn-toolkit2 reads <= 19: its only
+            opset-20 op, Gelu, is written out as its formula (erf, or tanh for
+            approximate='tanh') and the model is declared opset 19. Needs onnx; runs anywhere.
   check     run the original and the prepared ONNX side by side in ONNX Runtime over N
-            stateful frames; they must agree exactly (the rewrite only reshapes).
+            stateful frames; they agree to float rounding (Gelu written out).
   convert   build driving_supercombo_<target>.rknn for --target rk3588 / rk3576 with rknn-toolkit2
             (x86-64 Linux only), float16, no quantization.
   validate  run the built .rknn in rknn-toolkit2's simulator next to ONNX Runtime over N
@@ -40,6 +42,46 @@ SIDECAR = MODELS / 'driving_supercombo_rk.json'
 FLATTEN = ('new_img', 'state_img_q')           # inputs flattened to 2-D
 FLATTEN_OUT = ('next_state_img_q',)            # outputs flattened to 2-D
 TYPES = {1: 'float32', 2: 'uint8', 10: 'float16'}
+RKNN_OPSET = 19                                # the newest ONNX opset rknn-toolkit2 2.5 loads
+
+
+def lower_gelu(model) -> int:
+  """Replace every Gelu (an opset-20 op) by its definition in opset-19 ops; returns how many."""
+  import onnx
+  from onnx import helper, numpy_helper
+  graph = model.graph
+  inferred = onnx.shape_inference.infer_shapes(model)   # Scarab runs some Gelus in float16
+  elem = {v.name: v.type.tensor_type.elem_type for v in list(inferred.graph.value_info) + list(graph.input)}
+  consts = {'half': 0.5, 'one': 1., 'inv_sqrt2': 1 / math.sqrt(2.), 'tanh_k': math.sqrt(2. / math.pi), 'tanh_c': 0.044715,
+            'three': 3.}
+  for k, v in consts.items():
+    graph.initializer.append(numpy_helper.from_array(np.array(v, np.float32), f'gelu__{k}'))
+  c = {k: f'gelu__{k}' for k in consts}
+  out, count = [], 0
+  for node in graph.node:
+    if node.op_type != 'Gelu':
+      out.append(node)
+      continue
+    x, y, t = node.input[0], node.output[0], f'gelu{count}__'
+    pre, post = [], []
+    if elem[x] == onnx.TensorProto.FLOAT16:   # computed in float32 as ONNX Runtime's Gelu does, then cast back
+      pre = [helper.make_node('Cast', [x], [t + 'x32'], to=onnx.TensorProto.FLOAT)]
+      post = [helper.make_node('Cast', [t + 'y32'], [y], to=onnx.TensorProto.FLOAT16, name=node.name)]
+      x, y = t + 'x32', t + 'y32'
+    approx = next((a.s.decode() for a in node.attribute if a.name == 'approximate'), 'none')
+    mk = helper.make_node
+    if approx == 'tanh':   # 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3)))
+      inner = [mk('Pow', [x, c['three']], [t + 'x3']), mk('Mul', [t + 'x3', c['tanh_c']], [t + 'cx3']),
+               mk('Add', [x, t + 'cx3'], [t + 'sum']), mk('Mul', [t + 'sum', c['tanh_k']], [t + 'arg']),
+               mk('Tanh', [t + 'arg'], [t + 'f'])]
+    else:                  # 0.5 x (1 + erf(x / sqrt 2))
+      inner = [mk('Mul', [x, c['inv_sqrt2']], [t + 'arg']), mk('Erf', [t + 'arg'], [t + 'f'])]
+    out += pre + inner + [mk('Add', [t + 'f', c['one']], [t + 'f1']), mk('Mul', [x, t + 'f1'], [t + 'xf']),
+                          mk('Mul', [t + 'xf', c['half']], [y], name=node.name if not post else '')] + post
+    count += 1
+  del graph.node[:]
+  graph.node.extend(out)
+  return count
 
 
 def _dims(value_info) -> list[int]:
@@ -88,6 +130,10 @@ def prepare(source: Path = SOURCE, prepared: Path = PREPARED, sidecar: Path = SI
   del graph.node[:]
   graph.node.extend([n for n in nodes if n.output[0].endswith('__nchw')] + body +
                     [n for n in nodes if not n.output[0].endswith('__nchw')])
+  lower_gelu(model)
+  for opset in model.opset_import:
+    if opset.domain in ('', 'ai.onnx'):
+      opset.version = min(opset.version, RKNN_OPSET)
   onnx.checker.check_model(model)
   onnx.save(model, str(prepared))
 
@@ -147,11 +193,15 @@ def _frames(n: int, seed: int = 0):
 
 def check(frames: int = 4) -> float:
   ref, rk = _ort_model(SOURCE), _ort_model(PREPARED)
-  worst = 0.0
+  rel: dict[str, float] = {}
   for img, desire, tc, at in _frames(frames):
     a, b = ref.step(img, desire, tc, at), rk.step(img, desire, tc, at)
-    worst = max(worst, max(float(np.max(np.abs(a[k] - b[k]))) for k in a))
-  print(f'prepared vs original ONNX, {frames} stateful frames: max |difference| = {worst:g}')
+    for k in a:   # worst difference relative to the output's own scale
+      scale = max(float(np.max(np.abs(a[k].astype(np.float32)))), 1e-6)
+      rel[k] = max(rel.get(k, 0.), float(np.max(np.abs(a[k].astype(np.float32) - b[k].astype(np.float32)))) / scale)
+  worst = max(rel.values())
+  print(f'prepared vs original ONNX, {frames} stateful frames: worst relative difference = {worst:.2e} ' +
+        f'({max(rel, key=rel.get)}); ' + ', '.join(f'{k} {v:.1e}' for k, v in sorted(rel.items())))
   return worst
 
 
