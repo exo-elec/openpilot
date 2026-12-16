@@ -77,6 +77,20 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    and desire state 0. Unverified until a board runs it: NPU speed, and RKNN's data_format for the 3-D state inputs.
 4. **MetaDrive** (done 2026-12-17): `exo-elec/MetaDrive` `3763154`, NGP-8 checks Chestnut through
    `selfdrive/modeld/helpers` (ChestnutGate is gone); NGP-8 run against `dev/NGP10`: PASS.
+6. **Scarab in MetaDrive closed loop** (2026-12-17, `exopilot/tests/test_eop10_metadrive_model_loop.py`, xfail):
+   MetaDrive road + wide cameras -> CameraSim NV12 -> `ScarabModelState` -> `get_action_from_model` -> steer/pedal.
+   Runs at ~21 ms/frame (ONNX Runtime, this PC) and sees its lane, but drifts left on the straight and then stops.
+   Checked against upstream 1.0: warp (bit-exact), lens intrinsics (road 40 deg, wide 120 deg), steer sign (left
+   steer -> model sees the left line come closer), action_t, desire pulse, traffic convention. Found and fixed:
+   the bridge's `C3_POSITION` puts the camera 1.76 m above the road (1.22 m above the car origin, which is 0.54 m
+   up), and MetaDrive's steer gain is 0.275 1/m per unit. Open: whether this is MetaDrive's domain gap; next step is
+   the same loop with the 0.10 models (not on this PC) or upstream's own sim bridge.
+   Run: `DISPLAY=:0 OCL_ICD_VENDORS=~/exo-sim/pocl/etc/OpenCL/vendors PYOPENCL_CTX=0 pytest -s exopilot/tests/test_eop10_metadrive_model_loop.py`
+7. **openpilot 1.0 core changes reviewed (2026-12-17)** against `v0.10.0`..`v1.0`: modeld matches 1.0 (action
+   decode, smoothing, action_t, desire pulse, output parsing). Ported: 1.0's single-camera warp (big_img uses the road
+   lens when there is no wide camera). Not yet ported: 1.0's longitudinal arbitration (min of MPC / cruise / model
+   accel + CurveSpeed + AccelBoost, replacing 0.10's acc/blended switch) and 1.0's torque lateral controller
+   (jerk lookahead using the lateral delay) - see the next commits / open items.
 5. **Bench, on hardware**: Scarab/KA2 FPS on the NPU; Springbok on a Chestnut; who writes `IgnitionOn` on the car
    (nothing does; default `1` = unit power follows ignition); the earlier bench items (BLE coexistence soak,
    BYD OBD2 mode-01, on-board `monod`/stereo `gridd`/`AEB` latency).

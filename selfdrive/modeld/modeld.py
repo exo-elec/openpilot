@@ -600,7 +600,10 @@ def main(demo=False):
         dc = DEVICE_CAMERAS.get((device_type, str(sm['roadCameraState'].sensor)), DEVICE_CAMERAS[(device_type, 'unknown')])
         main_intrinsics = dc.ecam.intrinsics if main_wide_camera else dc.fcam.intrinsics
         model_transform_main = get_warp_matrix(device_from_calib_euler, main_intrinsics, False).astype(np.float32)
-        model_transform_extra = get_warp_matrix(device_from_calib_euler, dc.ecam.intrinsics, True).astype(np.float32)
+        # as openpilot 1.0: with no wide camera big_img is the road frame, so it is warped with the road lens
+        has_wide_camera = use_extra_client or main_wide_camera
+        extra_intrinsics = dc.ecam.intrinsics if has_wide_camera else dc.fcam.intrinsics
+        model_transform_extra = get_warp_matrix(device_from_calib_euler, extra_intrinsics, True).astype(np.float32)
         live_calib_seen = True
 
       traffic_convention = np.zeros(2)
