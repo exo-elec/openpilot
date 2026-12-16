@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QPainterPath>
 
+#include "selfdrive/ui/qt/qt_window.h"
 #include "selfdrive/ui/qt/theme.h"
 #include "selfdrive/ui/qt/util.h"
 
@@ -194,9 +195,9 @@ void HudRenderer::drawDriverStatus(QPainter &p, const QRect &surface_rect) {
   p.setPen(theme::WHITE);
   p.drawText(pill, Qt::AlignCenter, label);
 
-  // On wide panels (02M 1600x600), show a compact clock pill beside the driver
-  // status badge without encroaching on the speed cluster or PersonalityButton.
-  if (theme::isWide(surface_rect.width())) {
+  // On wide panels (02M 1600x600, 1080px road viewport + 520px WideDockWidget), show a compact
+  // clock pill beside the driver status badge without encroaching on the speed cluster or PersonalityButton.
+  if (theme::isWide(deviceScreenSize().width())) {
     const QString clock_str = QDateTime::currentDateTime().toString("HH:mm");
     const int cw = fm.horizontalAdvance(clock_str) + pad_x * 2;
     QRect clock_pill(x - cw - 12, y, cw, pill_h);
@@ -220,7 +221,7 @@ void HudRenderer::drawBlindSpotOverlay(QPainter &p, const QRect &surface_rect) {
   // Show red side-bar warning when blinker is on AND blind spot is occupied
   int w = surface_rect.width();
   int h = surface_rect.height();
-  int bar_w = theme::isWide(w) ? 32 : 24;
+  int bar_w = theme::isWide(deviceScreenSize().width()) ? 32 : 24;
 
   // Pulsing alpha for visibility
   int alpha = 120 + int(80 * sinf(bsd_pulse * 3.14159f * 2.0f));

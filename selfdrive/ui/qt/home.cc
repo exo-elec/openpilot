@@ -256,8 +256,9 @@ QuickShadeOverlay::QuickShadeOverlay(QWidget *parent) : QFrame(parent) {
 }
 
 void QuickShadeOverlay::layoutSheet() {
-  const int sheet_w = std::min(std::max(width() - 48, 320), 960);
-  const int sheet_h = std::min(height() - 44, 388);
+  const bool wide = theme::isWide(width());
+  const int sheet_w = wide ? std::min(width() - 280, 1280) : std::min(std::max(width() - 48, 320), 960);
+  const int sheet_h = std::min(height() - 40, wide ? 412 : 388);
   const int x = (width() - sheet_w) / 2;
   sheet->setGeometry(x, open_state ? 0 : -sheet_h, sheet_w, sheet_h);
 }
@@ -329,10 +330,9 @@ void QuickShadeOverlay::openShade(bool animated) {
   if (parentWidget()) {
     setGeometry(parentWidget()->rect());
   }
-  const int sheet_w = std::min(std::max(width() - 48, 320), 960);
-  const int sheet_h = std::min(height() - 44, 388);
-  const int x = (width() - sheet_w) / 2;
-  sheet->resize(sheet_w, sheet_h);
+  layoutSheet();
+  const int x = sheet->x();
+  const int sheet_h = sheet->height();
   show();
   raise();
 
@@ -540,7 +540,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
   radar_pill = new QPushButton(tr("CornerPilot not installed"), this);
   obd_pill = new QPushButton(tr("OBD2 not installed"), this);
   for (QPushButton *pill : {phone_pill, radar_pill, obd_pill}) {
-    pill->setFixedHeight(38);
+    pill->setFixedHeight(wide ? 42 : 38);
     pill->setCursor(Qt::PointingHandCursor);
     QObject::connect(pill, &QPushButton::clicked, this, [this]() { emit openSettings(0, "BluetoothPanel"); });
     status_bar->addWidget(pill);
@@ -549,12 +549,13 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
   status_bar->addStretch(1);
 
   temp_pill = new QLabel(tr("Temp OK"), this);
-  temp_pill->setFixedHeight(38);
+  temp_pill->setFixedHeight(wide ? 42 : 38);
   temp_pill->setAlignment(Qt::AlignCenter);
   temp_pill->setStyleSheet(QString(
       "QLabel { background-color: %1; color: %2; border: 1px solid %3; "
-      "border-radius: 12px; padding: 0 14px; font-size: 15px; font-weight: 600; }")
-      .arg(theme::SURFACE.name(), theme::TEXT_SECONDARY.name(), theme::BORDER.name()));
+      "border-radius: 12px; padding: 0 14px; font-size: %4px; font-weight: 600; }")
+      .arg(theme::SURFACE.name(), theme::TEXT_SECONDARY.name(), theme::BORDER.name())
+      .arg(wide ? 16 : 15));
   status_bar->addWidget(temp_pill);
 
   update_notif = new QPushButton(tr("UPDATE"), this);
@@ -590,19 +591,20 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
         "#HeroCard { background-color: %1; border: 1px solid %2; border-radius: 14px; }")
         .arg(theme::SURFACE.name(), theme::BORDER.name()));
     auto *hero_layout = new QVBoxLayout(hero_card);
-    hero_layout->setContentsMargins(22, wide ? 24 : 14, 22, wide ? 24 : 14);
-    hero_layout->setSpacing(wide ? 14 : 8);
+    hero_layout->setContentsMargins(wide ? 26 : 22, wide ? 24 : 14, wide ? 26 : 22, wide ? 22 : 14);
+    hero_layout->setSpacing(wide ? 16 : 8);
 
     auto *hero_head = new QHBoxLayout();
     hero_status = new QLabel(tr("Ready to Drive"), hero_card);
     hero_status->setStyleSheet(QString("font-size: %1px; font-weight: 700; color: %2; background: transparent;")
-                                   .arg(wide ? 30 : 26)
+                                   .arg(wide ? 34 : 26)
                                    .arg(theme::TEXT_PRIMARY.name()));
     hero_head->addWidget(hero_status, 1);
 
     version = new ElidedLabel(hero_card);
-    version->setStyleSheet(QString("color: %1; font-size: 15px; font-weight: 500; background: transparent;")
-                               .arg(theme::TEXT_MUTED.name()));
+    version->setStyleSheet(QString("color: %1; font-size: %2px; font-weight: 500; background: transparent;")
+                               .arg(theme::TEXT_MUTED.name())
+                               .arg(wide ? 16 : 15));
     hero_head->addWidget(version, 0, Qt::AlignRight | Qt::AlignVCenter);
     hero_layout->addLayout(hero_head);
 
@@ -610,7 +612,8 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
         tr("All systems ready. Control modes and settings here or from NavPilot."),
         hero_card);
     hero_sub->setWordWrap(true);
-    hero_sub->setStyleSheet(QString("font-size: 16px; color: %1; background: transparent;")
+    hero_sub->setStyleSheet(QString("font-size: %1px; color: %2; background: transparent;")
+                                .arg(wide ? 18 : 16)
                                 .arg(theme::TEXT_SECONDARY.name()));
     hero_layout->addWidget(hero_sub);
 
@@ -623,21 +626,39 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
     QObject::connect(setup_widget, &SetupWidget::openSettings, this, &OffroadHome::openSettings);
 
     if (wide) {
-      // 02M (1600x600): truly symmetric 3-column wide row (Trip | Ready Hero | NavPilot)
+      // 02M (1600x600): balanced 3-column wide row (Trip | Ready Hero | NavPilot)
+      auto *quick_row = new QHBoxLayout();
+      quick_row->setSpacing(12);
+
+      auto *sensors_btn = new QPushButton(tr("Surround Sensors"), hero_card);
+      sensors_btn->setMinimumHeight(58);
+      sensors_btn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY) +
+                                 "QPushButton { font-size: 19px; padding: 0 14px; }");
+      QObject::connect(sensors_btn, &QPushButton::clicked, this, [this]() { setHomePage(1); });
+      quick_row->addWidget(sensors_btn, 1);
+
+      auto *settings_btn = new QPushButton(tr("All Settings"), hero_card);
+      settings_btn->setMinimumHeight(58);
+      settings_btn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY) +
+                                  "QPushButton { font-size: 19px; padding: 0 14px; }");
+      QObject::connect(settings_btn, &QPushButton::clicked, this, [this]() { emit openSettings(0, ""); });
+      quick_row->addWidget(settings_btn, 1);
+      hero_layout->addLayout(quick_row);
+
       hero_layout->addStretch(1);
       auto *gesture_hint = new QLabel(
           tr("Pair NavPilot, CornerPilot, or an OBD2 dongle anytime in Settings."), hero_card);
       gesture_hint->setWordWrap(true);
-      gesture_hint->setStyleSheet(QString("font-size: 15px; color: %1; background: transparent;")
+      gesture_hint->setStyleSheet(QString("font-size: 16px; color: %1; background: transparent;")
                                       .arg(theme::TEXT_MUTED.name()));
       hero_layout->addWidget(gesture_hint);
 
       auto *wide_row = new QHBoxLayout(page0);
       wide_row->setContentsMargins(0, 0, 0, 0);
       wide_row->setSpacing(20);
-      wide_row->addWidget(stats, 3);
-      wide_row->addWidget(hero_card, 4);
-      wide_row->addWidget(setup_widget, 3);
+      wide_row->addWidget(stats, 4);
+      wide_row->addWidget(hero_card, 5);
+      wide_row->addWidget(setup_widget, 4);
     } else {
       // 01M (1024x600): Hero card across full width + symmetric 50/50 Trip & NavPilot cards below
       auto *col = new QVBoxLayout(page0);
@@ -715,7 +736,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
       cam_row->addWidget(chip, 1);
     }
     sl->addLayout(cam_row);
-    row->addWidget(sensors_card, 1);
+    row->addWidget(sensors_card, wide ? 6 : 1);
 
     // Right card: Direct Shortcuts (1-tap access from either seat)
     auto *actions_card = new QFrame(page1);
@@ -728,7 +749,8 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
     al->setSpacing(12);
 
     auto *atitle = new QLabel(tr("Quick Shortcuts"), actions_card);
-    atitle->setStyleSheet(QString("font-size: 24px; font-weight: 700; color: %1; background: transparent;")
+    atitle->setStyleSheet(QString("font-size: %1px; font-weight: 700; color: %2; background: transparent;")
+                              .arg(wide ? 26 : 24)
                               .arg(theme::TEXT_PRIMARY.name()));
     al->addWidget(atitle);
 
@@ -736,7 +758,8 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
         tr("Everything here can also be operated from NavPilot without reaching the windshield."),
         actions_card);
     asub->setWordWrap(true);
-    asub->setStyleSheet(QString("font-size: 16px; color: %1; background: transparent;")
+    asub->setStyleSheet(QString("font-size: %1px; color: %2; background: transparent;")
+                            .arg(wide ? 17 : 16)
                             .arg(theme::TEXT_SECONDARY.name()));
     al->addWidget(asub);
 
@@ -744,15 +767,20 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
       auto *b = new QPushButton(label, actions_card);
       b->setMinimumHeight(wide ? 62 : 58);
       b->setStyleSheet(theme::controlStyle(kind) +
-                       QString("QPushButton { font-size: %1px; padding: 0 14px; }").arg(wide ? 22 : 19));
+                       QString("QPushButton { font-size: %1px; padding: 0 14px; }").arg(wide ? 21 : 19));
       QObject::connect(b, &QPushButton::clicked, this, [this, panel]() { emit openSettings(0, panel); });
       al->addWidget(b);
     };
     addShortcut(tr("Pair NavPilot, CornerPilot && OBD2"), "BluetoothPanel", theme::Control::PRIMARY);
     addShortcut(tr("Driving && Speed Controls"), "DrivingPanel", theme::Control::SECONDARY);
-    addShortcut(tr("Display && Brightness"), "DisplayPanel", theme::Control::SECONDARY);
+    if (wide) {
+      addShortcut(tr("Safety && Blind-Spot Alerts"), "SafetyPanel", theme::Control::SECONDARY);
+      addShortcut(tr("Display && Wide Glance Card"), "DisplayPanel", theme::Control::SECONDARY);
+    } else {
+      addShortcut(tr("Display && Brightness"), "DisplayPanel", theme::Control::SECONDARY);
+    }
     al->addStretch(1);
-    row->addWidget(actions_card, 1);
+    row->addWidget(actions_card, wide ? 5 : 1);
   }
   home_pages->addWidget(page1);
   center_layout->addWidget(home_pages);

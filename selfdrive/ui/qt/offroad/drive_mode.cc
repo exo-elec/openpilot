@@ -6,6 +6,7 @@
 #include <QPainter>
 #include <QPainterPath>
 
+#include "selfdrive/ui/qt/qt_window.h"
 #include "selfdrive/ui/qt/theme.h"
 
 QString DriveModeButton::modeName(int m) {
@@ -19,7 +20,8 @@ QString DriveModeButton::modeName(int m) {
 DriveModeButton::DriveModeButton(QWidget *parent) : QPushButton(parent) {
   connect(this, &QPushButton::clicked, [=]() { emit openSettings(0, "DrivingPanel"); });
 
-  setFixedHeight(52);
+  const bool wide = theme::isWide(deviceScreenSize().width());
+  setFixedHeight(wide ? theme::TOUCH_MIN_H : 52);
   QHBoxLayout *main_layout = new QHBoxLayout(this);
   main_layout->setContentsMargins(horizontal_padding, 0, horizontal_padding, 0);
 
@@ -28,10 +30,10 @@ DriveModeButton::DriveModeButton(QWidget *parent) : QPushButton(parent) {
   main_layout->addWidget(title_label, 1, Qt::AlignLeft | Qt::AlignVCenter);
   main_layout->addWidget(mode_label, 0, Qt::AlignRight | Qt::AlignVCenter);
 
-  setStyleSheet(R"(
+  setStyleSheet(QString(R"(
     QPushButton { border: none; }
-    QLabel { font-size: 20px; color: #ffffff; background: transparent; }
-  )");
+    QLabel { font-size: %1px; color: #ffffff; background: transparent; }
+  )").arg(wide ? 22 : 20));
   mode_label->setStyleSheet("font-weight: 600;");
 }
 

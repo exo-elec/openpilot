@@ -437,7 +437,8 @@ void DevicePanel::poweroff() {
 SettingsCategoryRow::SettingsCategoryRow(const QString &glyph, const QString &title,
                                          const QString &subtitle, QWidget *parent)
     : QPushButton(title, parent), glyph_(glyph), subtitle_(subtitle) {
-  setFixedHeight(74);
+  const bool wide = theme::isWide(deviceScreenSize().width());
+  setFixedHeight(wide ? 116 : 74);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   setCursor(Qt::PointingHandCursor);
   setCheckable(true);
@@ -456,35 +457,41 @@ void SettingsCategoryRow::paintEvent(QPaintEvent *event) {
   p.setRenderHint(QPainter::Antialiasing);
   p.setRenderHint(QPainter::TextAntialiasing);
 
+  const bool wide = height() >= 100;
   const QRect r = rect().adjusted(2, 2, -2, -2);
   p.setPen(Qt::NoPen);
   p.setBrush(isDown() ? theme::SURFACE_PRESSED : theme::SURFACE);
   p.drawRoundedRect(r, 12, 12);
 
-  // Left icon badge (46x46 rounded square in soft lavender-tinted elevated surface)
-  const QRect icon_r(r.left() + 18, r.center().y() - 23, 46, 46);
+  // Left icon badge (rounded square in soft lavender-tinted elevated surface)
+  const int icon_sz = wide ? 56 : 46;
+  const QRect icon_r(r.left() + (wide ? 22 : 18), r.center().y() - icon_sz / 2, icon_sz, icon_sz);
   p.setBrush(theme::SURFACE_ELEVATED);
-  p.drawRoundedRect(icon_r, 12, 12);
+  p.drawRoundedRect(icon_r, 14, 14);
 
   p.setPen(theme::PRIMARY);
-  p.setFont(theme::inter(22, QFont::DemiBold));
+  p.setFont(theme::inter(wide ? 26 : 22, QFont::DemiBold));
   p.drawText(icon_r, Qt::AlignCenter, glyph_);
 
-  // Title + 1-line live subtitle
-  const int tx = icon_r.right() + 18;
+  // Title + 1-line live subtitle, vertically centered inside row
+  const int tx = icon_r.right() + (wide ? 20 : 18);
   const int tw = std::max(80, r.right() - tx - 48);
+  const int title_h = wide ? 32 : 28;
+  const int sub_h = wide ? 24 : 22;
+  const int block_top = r.center().y() - (title_h + sub_h + 2) / 2;
+
   p.setPen(theme::TEXT_PRIMARY);
-  p.setFont(theme::inter(21, QFont::DemiBold));
-  p.drawText(QRect(tx, r.top() + 12, tw, 28), Qt::AlignLeft | Qt::AlignVCenter, text());
+  p.setFont(theme::inter(wide ? 24 : 21, QFont::DemiBold));
+  p.drawText(QRect(tx, block_top, tw, title_h), Qt::AlignLeft | Qt::AlignVCenter, text());
 
   p.setPen(theme::TEXT_MUTED);
-  p.setFont(theme::inter(15, QFont::Normal));
-  p.drawText(QRect(tx, r.top() + 40, tw, 22), Qt::AlignLeft | Qt::AlignVCenter, subtitle_);
+  p.setFont(theme::inter(wide ? 17 : 15, QFont::Normal));
+  p.drawText(QRect(tx, block_top + title_h + 2, tw, sub_h), Qt::AlignLeft | Qt::AlignVCenter, subtitle_);
 
   // Right disclosure chevron (standard Android / iOS drill-down affordance)
   p.setPen(theme::TEXT_MUTED);
-  p.setFont(theme::inter(28, QFont::Normal));
-  p.drawText(QRect(r.right() - 40, r.top(), 28, r.height()), Qt::AlignCenter, QString::fromUtf8("\u203A"));
+  p.setFont(theme::inter(wide ? 32 : 28, QFont::Normal));
+  p.drawText(QRect(r.right() - 44, r.top(), 32, r.height()), Qt::AlignCenter, QString::fromUtf8("\u203A"));
 }
 
 void SettingsWindow::showEvent(QShowEvent *event) {
@@ -675,37 +682,69 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   // ---- View 0: Android Settings Root List (zero left/right tabs, zero top tabs!) ----
   auto *root_page = new QWidget(view_stack);
   auto *root_vbox = new QVBoxLayout(root_page);
-  root_vbox->setContentsMargins(wide ? 220 : 28, 4, wide ? 220 : 28, 8);
-  root_vbox->setSpacing(10);
+  root_vbox->setContentsMargins(28, 4, 28, 8);
+  root_vbox->setSpacing(wide ? 14 : 10);
 
   auto *root_title_row = new QHBoxLayout();
   root_title_row->setContentsMargins(6, 0, 6, 4);
   auto *root_title = new QLabel(tr("Settings"), root_page);
-  root_title->setStyleSheet(QString("font-size: 28px; font-weight: 700; color: %1; background: transparent;")
+  root_title->setStyleSheet(QString("font-size: %1px; font-weight: 700; color: %2; background: transparent;")
+                                .arg(wide ? 32 : 28)
                                 .arg(theme::TEXT_PRIMARY.name()));
   root_title_row->addWidget(root_title);
   root_title_row->addStretch(1);
   root_vbox->addLayout(root_title_row);
 
-  auto *list_card = new QFrame(root_page);
-  list_card->setObjectName("SettingsListCard");
-  list_card->setStyleSheet(QString(
-      "#SettingsListCard { background-color: %1; border: 1px solid %2; border-radius: 16px; }")
-      .arg(theme::SURFACE.name(), theme::BORDER.name()));
-  auto *list_layout = new QVBoxLayout(list_card);
-  list_layout->setContentsMargins(8, 6, 8, 6);
-  list_layout->setSpacing(0);
+  auto makeListCard = [&](QWidget *parent_w) {
+    auto *card = new QFrame(parent_w);
+    card->setObjectName("SettingsListCard");
+    card->setStyleSheet(QString(
+        "#SettingsListCard { background-color: %1; border: 1px solid %2; border-radius: 16px; }")
+        .arg(theme::SURFACE.name(), theme::BORDER.name()));
+    auto *lay = new QVBoxLayout(card);
+    lay->setContentsMargins(10, 8, 10, 8);
+    lay->setSpacing(0);
+    return std::make_pair(card, lay);
+  };
+
+  QWidget *root_container = nullptr;
+  QVBoxLayout *left_col_layout = nullptr;
+  QVBoxLayout *right_col_layout = nullptr;
+  QVBoxLayout *wide_outer_layout = nullptr;
+  if (wide) {
+    // 02M (1600x600): clean 2-column x 3-row Android Tablet / Automotive Settings grid (zero wasted gutters)
+    root_container = new QWidget(root_page);
+    root_container->setStyleSheet("background: transparent;");
+    wide_outer_layout = new QVBoxLayout(root_container);
+    wide_outer_layout->setContentsMargins(0, 0, 0, 0);
+    wide_outer_layout->setSpacing(14);
+
+    auto *cols_row = new QHBoxLayout();
+    cols_row->setContentsMargins(0, 0, 0, 0);
+    cols_row->setSpacing(20);
+    auto [left_card, l_lay] = makeListCard(root_container);
+    auto [right_card, r_lay] = makeListCard(root_container);
+    left_col_layout = l_lay;
+    right_col_layout = r_lay;
+    cols_row->addWidget(left_card, 1);
+    cols_row->addWidget(right_card, 1);
+    wide_outer_layout->addLayout(cols_row);
+  } else {
+    auto [list_card, l_lay] = makeListCard(root_page);
+    root_container = list_card;
+    left_col_layout = l_lay;
+  }
 
   // ---- View 1: Detail Subpage (Android/iPhone Back header + full-height panel) ----
   auto *detail_page = new QWidget(view_stack);
   auto *detail_vbox = new QVBoxLayout(detail_page);
-  detail_vbox->setContentsMargins(0, 0, 0, 0);
+  detail_vbox->setContentsMargins(wide ? 84 : 0, 0, wide ? 84 : 0, 0);
   detail_vbox->setSpacing(8);
 
   auto *detail_bar = new QHBoxLayout();
   detail_bar->setContentsMargins(4, 0, 4, 0);
   auto *back_btn = new QPushButton(QString::fromUtf8("\u2039  ") + tr("Settings"), detail_page);
-  back_btn->setFixedHeight(48);
+  back_btn->setFixedHeight(wide ? 52 : 48);
   back_btn->setCursor(Qt::PointingHandCursor);
   back_btn->setStyleSheet(QString(R"(
     QPushButton {
@@ -713,24 +752,26 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
       color: %2;
       border: 1px solid %3;
       border-radius: 12px;
-      padding: 0 18px;
-      font-size: 19px;
+      padding: 0 20px;
+      font-size: %5px;
       font-weight: 600;
     }
     QPushButton:pressed { background-color: %4; }
-  )").arg(theme::SURFACE.name(), theme::PRIMARY.name(), theme::BORDER.name(), theme::SURFACE_PRESSED.name()));
+  )").arg(theme::SURFACE.name(), theme::PRIMARY.name(), theme::BORDER.name(),
+          theme::SURFACE_PRESSED.name()).arg(wide ? 20 : 19));
   QObject::connect(back_btn, &QPushButton::clicked, this, &SettingsWindow::showRootList);
   detail_bar->addWidget(back_btn, 0, Qt::AlignLeft | Qt::AlignVCenter);
 
   detail_title = new QLabel(tr("Device"), detail_page);
   detail_title->setAlignment(Qt::AlignCenter);
-  detail_title->setStyleSheet(QString("font-size: 24px; font-weight: 700; color: %1; background: transparent;")
+  detail_title->setStyleSheet(QString("font-size: %1px; font-weight: 700; color: %2; background: transparent;")
+                                  .arg(wide ? 26 : 24)
                                   .arg(theme::TEXT_PRIMARY.name()));
   detail_bar->addWidget(detail_title, 1);
 
   // Symmetric spacer matching Back button width so title stays dead-center for both LHD & RHD
   auto *right_spacer = new QWidget(detail_page);
-  right_spacer->setFixedWidth(136);
+  right_spacer->setFixedWidth(wide ? 148 : 136);
   detail_bar->addWidget(right_spacer, 0);
   detail_vbox->addLayout(detail_bar);
 
@@ -751,27 +792,47 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   nav_btns = new QButtonGroup(this);
   int idx = 0;
   for (const auto &entry : entries) {
-    auto *row = new SettingsCategoryRow(entry.glyph, entry.name, entry.subtitle, list_card);
+    QWidget *row_parent = root_container;
+    auto *row = new SettingsCategoryRow(entry.glyph, entry.name, entry.subtitle, row_parent);
     nav_btns->addButton(row, idx);
     category_rows.append(row);
 
-    if (idx > 0 && entry.name != tr("Advanced")) {
-      auto *sep = new QFrame(list_card);
-      sep->setFrameShape(QFrame::NoFrame);
-      sep->setFixedHeight(1);
-      sep->setStyleSheet(QString("border: none; background-color: %1; margin: 0 22px;").arg(theme::BORDER.name()));
-      list_layout->addWidget(sep);
-    }
-    list_layout->addWidget(row);
+    auto addRowWithDivider = [&](QVBoxLayout *target_lay, bool need_sep) {
+      if (need_sep) {
+        auto *sep = new QFrame(row_parent);
+        sep->setFrameShape(QFrame::NoFrame);
+        sep->setFixedHeight(1);
+        sep->setStyleSheet(QString("border: none; background-color: %1; margin: 0 22px;").arg(theme::BORDER.name()));
+        target_lay->addWidget(sep);
+      }
+      target_lay->addWidget(row);
+    };
 
-    if (entry.name == tr("Advanced")) {
-      advanced_btn = row;
-      row->setVisible(false);
+    if (wide) {
+      if (entry.name == tr("Advanced")) {
+        auto adv_pair = makeListCard(root_container);
+        QFrame *adv_card = adv_pair.first;
+        adv_pair.second->addWidget(row);
+        adv_card->setVisible(false);
+        wide_outer_layout->addWidget(adv_card);
+        advanced_btn = row;
+        QObject::connect(device, &DevicePanel::advancedUnlocked, adv_card, [adv_card]() { adv_card->setVisible(true); });
+      } else if (idx < 3) {
+        addRowWithDivider(left_col_layout, idx > 0);
+      } else {
+        addRowWithDivider(right_col_layout, idx > 3);
+      }
+    } else {
+      addRowWithDivider(left_col_layout, idx > 0 && entry.name != tr("Advanced"));
+      if (entry.name == tr("Advanced")) {
+        advanced_btn = row;
+        row->setVisible(false);
+      }
     }
 
     const bool full_bleed = (entry.name == tr("WiFi") || entry.name == tr("Bluetooth"));
-    const int lr_margin = wide ? (full_bleed ? 80 : 220) : (full_bleed ? 0 : 40);
-    entry.panel->setContentsMargins(lr_margin, 20, lr_margin, 20);
+    const int lr_margin = wide ? (full_bleed ? 24 : 48) : (full_bleed ? 0 : 40);
+    entry.panel->setContentsMargins(lr_margin, 22, lr_margin, 22);
 
     ScrollView *panel_frame = new ScrollView(entry.panel, panel_widget);
     // QScrollArea::setWidget() forces autoFillBackground(true) with Fusion Window grey;
@@ -792,7 +853,11 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
     ++idx;
   }
 
-  auto *root_scroll = new ScrollView(list_card, root_page);
+  auto *root_scroll = new ScrollView(root_container, root_page);
+  root_container->setAutoFillBackground(false);
+  root_scroll->setStyleSheet("ScrollView { background-color: transparent; border: none; }");
+  root_scroll->viewport()->setAutoFillBackground(false);
+  root_scroll->viewport()->setStyleSheet("background-color: transparent;");
   root_scroll->viewport()->installEventFilter(this);
   root_vbox->addWidget(root_scroll, 1);
 

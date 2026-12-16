@@ -113,10 +113,12 @@ void OnroadAlerts::paintEvent(QPaintEvent *event) {
   const int margin = is_full ? 0 : 24;
   const int radius = is_full ? 0 : 16;
 
-  // On wide panels (1600x600), keep SMALL/MID banners centered so side PIP wings remain clear
-  const int max_w = (!is_full && wide) ? 880 : (width() - margin * 2);
-  const int box_w = std::max(1, std::min(width() - margin * 2, max_w));
-  const int box_x = (width() - box_w) / 2;
+  // On wide panels (02M 1600x600), center SMALL/MID banners inside the 1080 px road viewport
+  // so they never straddle the WideDockWidget seam, while FULL critical alerts span all 1600 px.
+  const int target_w = (!is_full && wide) ? std::max(320, width() - theme::DOCK_W) : width();
+  const int max_w = (!is_full && wide) ? std::min(960, target_w - margin * 2) : (width() - margin * 2);
+  const int box_w = std::max(1, std::min(target_w - margin * 2, max_w));
+  const int box_x = (target_w - box_w) / 2;
   const QRect r(box_x, height() - h + margin, box_w, std::max(1, h - margin * 2));
 
   QPainter p(this);

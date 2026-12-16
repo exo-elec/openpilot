@@ -22,6 +22,7 @@
 
 #include "selfdrive/ui/qt/home.h"
 #include "selfdrive/ui/qt/offroad/settings.h"
+#include "selfdrive/ui/qt/onroad/onroad_home.h"
 #include "selfdrive/ui/qt/qt_window.h"
 #include "selfdrive/ui/qt/theme.h"
 
@@ -55,6 +56,7 @@ int main(int argc, char *argv[]) {
   parser.addOption({"home", "render full-width ambidextrous HomeWindow instead of SettingsWindow"});
   parser.addOption({"home-page", "HomeWindow horizontal swipe page index (0=Home, 1=Sensors)", "idx", "0"});
   parser.addOption({"shade", "render HomeWindow with the pull-down Quick Controls shade open"});
+  parser.addOption({"wide-cockpit", "render 02M wide two-zone onroad layout (1080 px road + 520 px swipeable glance card, zero side rail)"});
   parser.addOption({"out", "PNG to write", "path", "ui_snapshot.png"});
   parser.addOption({"full", "the whole panel, as tall as its content"});
   parser.addOption({"find", "scroll to the row with this title", "text"});
@@ -75,6 +77,28 @@ int main(int argc, char *argv[]) {
   root.setObjectName("root");
   QVBoxLayout *layout = new QVBoxLayout(&root);
   layout->setContentsMargins(0, 0, 0, 0);
+
+  if (parser.isSet("wide-cockpit")) {
+    auto *row = new QHBoxLayout();
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    auto *road_stub = new QLabel("Road Camera Viewport (1080 × 600)\nSwipe down for Quick Controls", &root);
+    road_stub->setAlignment(Qt::AlignCenter);
+    road_stub->setStyleSheet("background-color: #1A222D; color: #FFFFFF; font-size: 26px; font-weight: 600;");
+    auto *dock = new WideDockWidget(&root);
+    row->addWidget(road_stub, 1);
+    row->addWidget(dock, 0);
+    layout->addLayout(row, 1);
+    root.setFixedSize(SCREEN);
+    root.show();
+    app.processEvents();
+    if (!root.grab().save(out)) {
+      qCritical() << "could not write" << out;
+      return 1;
+    }
+    qInfo().noquote() << out;
+    return 0;
+  }
 
   if (parser.isSet("home") || parser.isSet("shade")) {
     HomeWindow *home = new HomeWindow(&root);

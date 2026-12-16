@@ -241,6 +241,21 @@ void ExoPilotPanel::add_longitudinal_toggles() {
   }
 }
 void ExoPilotPanel::add_ui_toggles() {
+  if (theme::isWide(deviceScreenSize().width())) {
+    const std::string cur_dock = params.get("WideDockCard");
+    const int init_dock_idx = (cur_dock == "next_turn") ? 0 : (cur_dock == "trip" ? 2 : 1);
+    auto *dock_ctrl = new MultiButtonControl(
+        tr("Wide Glance Card"),
+        tr("Choose the default glance card beside the road view on the 9.1\" wide display (swipe left/right on the card or switch from NavPilot)."),
+        "", {tr("Next Turn"), tr("Surround"), tr("Trip")});
+    dock_ctrl->setCheckedButton(init_dock_idx);
+    QObject::connect(dock_ctrl, &MultiButtonControl::buttonClicked, this, [this](int idx) {
+      static constexpr const char *kKeys[] = {"next_turn", "surround", "trip"};
+      params.put("WideDockCard", kKeys[std::clamp(idx, 0, 2)]);
+    });
+    addItem(dock_ctrl);
+  }
+
   static constexpr std::array<int, 5> kBriLevels = {0, 25, 50, 75, 100};
   int cur_bri = 0;
   try {

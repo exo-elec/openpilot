@@ -60,8 +60,8 @@ DriveStats::DriveStats(QWidget* parent) : QFrame(parent) {
 
   // Adjusted layout for offroad home area
   QVBoxLayout* main_layout = new QVBoxLayout(this);
-  main_layout->setContentsMargins(wide ? 26 : 20, wide ? 18 : 12, wide ? 24 : 18, wide ? 18 : 12);
-  main_layout->setSpacing(wide ? 10 : 4);
+  main_layout->setContentsMargins(wide ? 28 : 20, wide ? 22 : 12, wide ? 24 : 18, wide ? 22 : 12);
+  main_layout->setSpacing(wide ? 16 : 4);
 
   // Compact three-row display for offroad home area
   auto add_stats_layouts = [=](const QString &title, StatsLabels& labels, QLabel** title_label_ref = nullptr) {
@@ -137,12 +137,14 @@ DriveStats::DriveStats(QWidget* parent) : QFrame(parent) {
       border-radius: 12px;
     }
 
-    QLabel[type="title"] { font-size: 14px; font-weight: 600; color: %4; background: transparent; }
+    QLabel[type="title"] { font-size: %7px; font-weight: 600; color: %4; background: transparent; }
     QLabel[type="number"] { font-size: %1px; font-weight: 700; color: %5; background: transparent; }
-    QLabel[type="unit"] { font-size: 15px; font-weight: 500; color: %6; background: transparent; }
-  )").arg(wide ? 34 : 24)
+    QLabel[type="unit"] { font-size: %8px; font-weight: 500; color: %6; background: transparent; }
+  )").arg(wide ? 42 : 24)
      .arg(theme::SURFACE.name(), theme::BORDER.name(),
-          theme::TEXT_MUTED.name(), theme::TEXT_PRIMARY.name(), theme::TEXT_SECONDARY.name()));
+          theme::TEXT_MUTED.name(), theme::TEXT_PRIMARY.name(), theme::TEXT_SECONDARY.name())
+     .arg(wide ? 15 : 14)
+     .arg(wide ? 16 : 15));
 }
 
 void DriveStats::updateStats() {
@@ -469,28 +471,31 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
   outer_layout->setContentsMargins(0, 0, 0, 0);
   outer_layout->addWidget(main_layout);
 
+  const bool wide = theme::isWide(deviceScreenSize().width());
   QWidget *content = new QWidget;
   QVBoxLayout *content_layout = new QVBoxLayout(content);
-  content_layout->setContentsMargins(20, 14, 20, 14);
-  content_layout->setSpacing(8);
+  content_layout->setContentsMargins(wide ? 26 : 20, wide ? 24 : 14, wide ? 26 : 20, wide ? 22 : 14);
+  content_layout->setSpacing(wide ? 12 : 8);
 
   // Companion / NavPilot card header
   QLabel *info_title = new QLabel(tr("NavPilot Companion"));
-  info_title->setStyleSheet(QString("font-size: 22px; font-weight: 700; color: %1; background: transparent;")
+  info_title->setStyleSheet(QString("font-size: %1px; font-weight: 700; color: %2; background: transparent;")
+                                .arg(wide ? 26 : 22)
                                 .arg(theme::TEXT_PRIMARY.name()));
   content_layout->addWidget(info_title);
 
   QLabel *version_info = new QLabel(tr("Operate settings, modes, and routes from NavPilot without reaching the windshield."));
-  version_info->setStyleSheet(QString("font-size: 16px; font-weight: 400; color: %1; background: transparent;")
+  version_info->setStyleSheet(QString("font-size: %1px; font-weight: 400; color: %2; background: transparent;")
+                                  .arg(wide ? 18 : 16)
                                   .arg(theme::TEXT_SECONDARY.name()));
   version_info->setWordWrap(true);
   content_layout->addWidget(version_info);
 
-  content_layout->addSpacing(2);
+  content_layout->addSpacing(wide ? 6 : 2);
 
   QLabel *features_title = new QLabel(tr("QUICK ACTIONS"));
   QFont ftf = features_title->font();
-  ftf.setPixelSize(13);
+  ftf.setPixelSize(wide ? 14 : 13);
   ftf.setWeight(QFont::DemiBold);
   ftf.setLetterSpacing(QFont::AbsoluteSpacing, 2.0);
   features_title->setFont(ftf);
@@ -504,7 +509,8 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
 
   for (const QString &feature : features) {
     QLabel *feature_label = new QLabel(feature);
-    feature_label->setStyleSheet(QString("font-size: 15px; color: %1; margin: 1px 0px; background: transparent;")
+    feature_label->setStyleSheet(QString("font-size: %1px; color: %2; margin: 2px 0px; background: transparent;")
+                                     .arg(wide ? 17 : 15)
                                      .arg(theme::TEXT_SECONDARY.name()));
     feature_label->setWordWrap(true);
     content_layout->addWidget(feature_label);
@@ -512,9 +518,11 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
 
   content_layout->addStretch();
 
-  // Secondary action button (opens Settings -> Bluetooth/Devices without clipping on 320 px card)
+  // Secondary action button (opens Settings -> Bluetooth/Devices without clipping)
   QPushButton* readMeBtn = new QPushButton(tr("Open NavPilot"));
-  readMeBtn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY));
+  readMeBtn->setMinimumHeight(wide ? 60 : 52);
+  readMeBtn->setStyleSheet(theme::controlStyle(theme::Control::SECONDARY) +
+                           (wide ? "QPushButton { min-height: 60px; max-height: 60px; }" : ""));
   content_layout->addWidget(readMeBtn);
 
   content_layout->addSpacing(4);

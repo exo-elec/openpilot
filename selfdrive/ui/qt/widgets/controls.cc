@@ -1,5 +1,6 @@
 #include "selfdrive/ui/qt/widgets/controls.h"
 
+#include "selfdrive/ui/qt/qt_window.h"
 #include "selfdrive/ui/qt/theme.h"
 
 #include <QPainter>
@@ -46,7 +47,7 @@ AbstractControl::AbstractControl(const QString &title, const QString &desc, cons
   value = new ElidedLabel();
   value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
   value->setStyleSheet(QString("color: %1; background: transparent;").arg(theme::TEXT_SECONDARY.name()));
-  value->setMaximumWidth(320);
+  value->setMaximumWidth(theme::isWide(deviceScreenSize().width()) ? 460 : 320);
   hlayout->addWidget(value);
 
   main_layout->addLayout(hlayout);
