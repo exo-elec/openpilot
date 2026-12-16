@@ -1,6 +1,7 @@
 import pytest
 import datetime
 import os
+from openpilot.common.compat import UTC
 import threading
 import time
 import uuid
@@ -123,8 +124,8 @@ class TestParams:
 
   def test_params_get_type(self):
     # json
-    self.params.put("ApiCache_FirehoseStats", {"a": 0})
-    assert self.params.get("ApiCache_FirehoseStats") == {"a": 0}
+    self.params.put("LiveParameters", {"a": 0})
+    assert self.params.get("LiveParameters") == {"a": 0}
 
     # int
     self.params.put("BootCount", 1441)
@@ -136,6 +137,6 @@ class TestParams:
     assert isinstance(self.params.get("AdbEnabled"), bool)
 
     # time
-    now = datetime.datetime.now(datetime.UTC)
+    now = datetime.datetime.now(UTC)
     self.params.put("InstallDate", now)
     assert self.params.get("InstallDate") == now

@@ -4,13 +4,23 @@ Params are plain files under Params().get_param_path(); the old names are no lon
 read through the Params API. The stored files are renamed before the manager reads anything. A value already saved
 under the new name wins and the stale old file is dropped. Several old names map to one key where two settings of
 the same feature were merged (ngp_lon_mtsc and EOPMTSCEnabled -> MTSCEnabled); the first one found is kept.
+
+Two sources of old names: RENAMED (NGP10's ngp_<name> keys and its EOP<name> keys) and every key ExoPilot adds
+(exopilot/common/param_names.py FORK_KEYS) saved as EOP<name>. This replaces the earlier migration that moved fork params
+*to* EOP<Feature><Param> (e.g. QuietMode -> EOPQuietMode); those names are unprefixed again.
 """
 import os
+
+from exopilot.common.param_names import FORK_KEYS, OLD_PREFIX
 
 RENAMED = {
   "EOPDDSCEnabled": "DDSCEnabled",
   "EOPMSLCEnabled": "MSLCEnabled",
   "EOPMTSCEnabled": "MTSCEnabled",
+  "EOPPathdNudgesEnabled": "PathdNudgesEnabled",
+  "EOPRCDEnabled": "RCSCEnabled",
+  "RCDEnabled": "RCSCEnabled",
+  "EOPTLSCEnabled": "TLSCEnabled",
   "ngp_dashboard_enabled": "DashboardEnabled",
   "ngp_device_audible_mode": "AlertSoundMode",
   "ngp_device_logger_delay_seconds": "LoggerStartDelay",
@@ -18,6 +28,7 @@ RENAMED = {
   "ngp_device_vehicle_list": "VehicleModelList",
   "ngp_device_vehicle_selected": "DeviceModelSelected",
   "ngp_dm_policy": "DriverActivityPolicy",
+  "ngp_dpp_max_mode": "DPPMaxMode",
   "ngp_lat_alcc": "LatALCC",
   "ngp_lat_blinker_pause_mph": "BlinkerPauseLateralSpeed",
   "ngp_lat_cat": "CATEnabled",
@@ -27,12 +38,14 @@ RENAMED = {
   "ngp_lat_lca_gap_eval": "LCAGapEvalEnabled",
   "ngp_lat_lca_lane_width": "LCALaneWidthEnabled",
   "ngp_lat_lca_speed": "LatLCASpeed",
+  "ngp_lat_pathd": "PathdLateral",
   "ngp_lat_road_edge_detection": "LatRoadEdgeDetection",
   "ngp_lat_soc": "SOCControllerEnabled",
   "ngp_lat_turn_desire_mph": "TurnDesireSpeed",
   "ngp_lon_accel_profile": "AccelerationProfile",
   "ngp_lon_adaptive_gap": "AdaptiveGapEnabled",
   "ngp_lon_brsc": "BRSCEnabled",
+  "ngp_lon_cutin": "CutInSpeedEnabled",
   "ngp_lon_ddsc": "DDSCEnabled",
   "ngp_lon_dlon_curves": "DLONCurvesEnabled",
   "ngp_lon_dlon_force_stops": "DLONForceStopsEnabled",
@@ -50,9 +63,16 @@ RENAMED = {
   "ngp_lon_mslc": "MSLCEnabled",
   "ngp_lon_mtsc": "MTSCEnabled",
   "ngp_lon_nslc": "NSLCEnabled",
+  "ngp_lon_pathd": "PathdLongitudinal",
+  "ngp_lon_rcd": "RCSCEnabled",
   "ngp_lon_speed_offset_kph": "SpeedLimitOffset",
+  "ngp_lon_tlsc": "TLSCEnabled",
   "ngp_lon_vtsc": "VTSCEnabled",
   "ngp_map_enabled": "MapdEnabled",
+  "ngp_monod_enabled": "MonoDEnabled",
+  "ngp_monod_hz": "MonoDHz",
+  "ngp_pathd_enabled": "PathdEnabled",
+  "ngp_pathd_nudges": "PathdNudgesEnabled",
   "ngp_trip_a_start_distance": "TripAStartDistance",
   "ngp_trip_a_start_time": "TripAStartTime",
   "ngp_trip_b_start_distance": "TripBStartDistance",
@@ -74,10 +94,15 @@ RENAMED = {
 }
 
 
+def _moves():
+  yield from sorted(RENAMED.items())
+  yield from ((OLD_PREFIX + name, name) for name in sorted(FORK_KEYS))
+
+
 def migrate_renamed_params(param_dir: str) -> list[str]:
   """Rename stored old-name params to their new names. Returns the old names that were moved."""
   migrated = []
-  for old, new in sorted(RENAMED.items()):
+  for old, new in _moves():
     src, dst = os.path.join(param_dir, old), os.path.join(param_dir, new)
     if not os.path.lexists(src):
       continue

@@ -41,9 +41,20 @@ const double METER_TO_FOOT = 3.28084;
 
 namespace util {
 
+// CPU Core Constants (RK3588 / RK3576: CPUs 0-3 are A55 little, CPUs 4-7 are A76/A72 big)
+constexpr int LITTLE_CORES[] = {0, 1, 2, 3};   // A55 - Power efficient cores
+constexpr int BIG_CORES[] = {4, 5, 6, 7};      // A76/A72 - Performance cores
+
+// Core type enum for simple allocation
+enum class CoreType {
+  BIG,    // A76/A72 cores (4-7)
+  LITTLE  // A55 cores (0-3)
+};
+
 void set_thread_name(const char* name);
 int set_realtime_priority(int level);
 int set_core_affinity(std::vector<int> cores);
+int set_core_type(CoreType type);  // Set affinity to big or little cores
 int set_file_descriptor_limit(uint64_t limit);
 
 // ***** math helpers *****
