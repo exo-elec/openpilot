@@ -34,10 +34,10 @@ authority (`controls.json`, parked-only & confirmation guards, disengage never r
 
 | Branch | Remote tip | Local tip | Backup of the pre-rewrite history |
 |---|---|---|---|
-| `dev/NGP10` | `c1042e172` | same | `backup/NGP10-pre-restory-20261216` = `e3cf0a884` |
-| `dev/EOP10` | `a74d97bf5` (`88d5efb65` deviceState publisher + this handoff, on `ae5730e98`) | same | `backup/EOP10-pre-restory-20261216` = `736dfffca`, `backup/EOP10-pre-op1.0-20261216` = `3ba16557d` |
-| `dev/01M` | `2bdb2dfe6` (on `ae5730e98`) | same | `backup/01M-pre-restory-20261216` = `e90282134` |
-| `dev/02M` | `46a02a71c` (local name `story/02M`) | same | `backup/02M-pre-restory-20261216` = `522b045a0` |
+| `dev/NGP10` | `c1042e172` | same (its worktree has someone else's uncommitted edits: cereal/services.py, param_migration.py, alcc.py) | `backup/NGP10-pre-restory-20261216` = `e3cf0a884` |
+| `dev/EOP10` | see `git log`; 2026-12-17 adds RKNN builds, 1.0 single-camera warp, CurveSpeed/AccelBoost, MetaDrive model loop | same | `backup/EOP10-pre-restory-20261216` = `736dfffca`, `backup/EOP10-pre-op1.0-20261216` = `3ba16557d` |
+| `dev/01M` | `0f3214a4f` (on EOP10 `b1ce0a09d`) | same | `backup/01M-pre-restory-20261216` = `e90282134` |
+| `dev/02M` | `37f949b19` (local name `story/02M`) | same | `backup/02M-pre-restory-20261216` = `522b045a0` |
 
 EOP10 worktree: `/mnt/c/Wsl/Pilot/.worktrees/openpilot-eop10`. The main checkout `/mnt/c/Wsl/Pilot/openpilot`
 is still on the **old** local `dev/02M` (`522b045a0`) with three untracked files the owner keeps
@@ -55,7 +55,7 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
   (environment: no `.git`, MPC/params_pyx not built), not regressions.
 
 **Open, in order:**
-1. (done 2026-12-17: 01M `87f2fcb60`, 02M `8204afd29`, rebased without conflicts, lineage passes)
+1. (done 2026-12-17, again after the later EOP10 commits: 01M `0f3214a4f`, 02M `37f949b19`, no conflicts, lineage passes)
    **Carry EOP10's new commits to 01M and 02M.** 01M = 3 commits on `ae5730e98`, 02M = 4 commits on 01M.
    git here is 2.34 (no `git replay`): `git rebase --onto dev/EOP10 ae5730e981 dev/01M` in a worktree, then 02M
    onto the new 01M (`git rebase --onto <new 01M> 2bdb2dfe6 <02M>`). Re-run `lineage.py` for each pair, push with
@@ -90,8 +90,8 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    decode, smoothing, action_t, desire pulse, output parsing). Ported: 1.0's single-camera warp (big_img uses the road
    lens when there is no wide camera). Ported to EOP10's planner as on NGP10: 1.0's CurveSpeed and AccelBoost on the
    model's acceleration when DLON picks the model. Not ported: 1.0's separate cruise candidate (it replaces the
-   MPC's cruise handling that DLON/VTSC/TLSC build on) and 1.0's torque lateral controller
-   (jerk lookahead using the lateral delay) - see the next commits / open items.
+   MPC's cruise handling that DLON/VTSC/TLSC build on) Not ported: 1.0's torque lateral controller (jerk lookahead using the lateral
+   delay): the Tesla port steers by angle; check the BYD port's steer type before porting it.
 5. **Bench, on hardware**: Scarab/KA2 FPS on the NPU; Springbok on a Chestnut; who writes `IgnitionOn` on the car
    (nothing does; default `1` = unit power follows ignition); the earlier bench items (BLE coexistence soak,
    BYD OBD2 mode-01, on-board `monod`/stereo `gridd`/`AEB` latency).
