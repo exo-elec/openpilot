@@ -88,8 +88,9 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    Run: `DISPLAY=:0 OCL_ICD_VENDORS=~/exo-sim/pocl/etc/OpenCL/vendors PYOPENCL_CTX=0 pytest -s exopilot/tests/test_eop10_metadrive_model_loop.py`
 7. **openpilot 1.0 core changes reviewed (2026-12-17)** against `v0.10.0`..`v1.0`: modeld matches 1.0 (action
    decode, smoothing, action_t, desire pulse, output parsing). Ported: 1.0's single-camera warp (big_img uses the road
-   lens when there is no wide camera). Not yet ported: 1.0's longitudinal arbitration (min of MPC / cruise / model
-   accel + CurveSpeed + AccelBoost, replacing 0.10's acc/blended switch) and 1.0's torque lateral controller
+   lens when there is no wide camera). Ported to EOP10's planner as on NGP10: 1.0's CurveSpeed and AccelBoost on the
+   model's acceleration when DLON picks the model. Not ported: 1.0's separate cruise candidate (it replaces the
+   MPC's cruise handling that DLON/VTSC/TLSC build on) and 1.0's torque lateral controller
    (jerk lookahead using the lateral delay) - see the next commits / open items.
 5. **Bench, on hardware**: Scarab/KA2 FPS on the NPU; Springbok on a Chestnut; who writes `IgnitionOn` on the car
    (nothing does; default `1` = unit power follows ignition); the earlier bench items (BLE coexistence soak,

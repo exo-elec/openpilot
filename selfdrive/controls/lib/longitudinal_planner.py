@@ -46,6 +46,8 @@ VTSC_COMFORT_KEYS = {CurvatureBucket.MILD: 'TSCTargetLatAccelMild', CurvatureBuc
                      CurvatureBucket.SHARP: 'TSCTargetLatAccelSharp'}
 # EOP: Dynamic Longitudinal Profile
 from exopilot.selfdrive.controls.lib.dlon import DLON
+from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
+from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 # Map / navigation / traffic-light / distraction / road-condition speed caps, shared with NGP10
 # (MTSC, MSLC, NSLC, TLSC, DDSC, RCSC; the posted limits through one SpeedLimitPolicy)
 from exopilot.selfdrive.controls.lib.map_speed import MapSpeed
@@ -187,6 +189,10 @@ class LongitudinalPlanner:
     self.dlon_e2e_enabled = False
     self.dlon_force_stop = False
     self.dlon_result = {'mode': 'Disabled', 'e2e_enabled': False, 'force_stop': False}
+    # openpilot 1.0, applied to the model's acceleration only (DLON's model path), as on dev/NGP10: a personality
+    # boost on a clear road and an early ease-off before sharp curves the model's path sees
+    self.accel_boost = AccelBoost(self.dt)
+    self.curve_speed = CurveSpeed(self.dt)
 
     # Map / navigation / light / distraction / road-condition speed caps: the shared MapSpeed, as NGP10. ExoPilot adds the
     # learned curve speeds (cslb, behind CurveSpeedLearnEnabled) and MTSC's comfort lateral acceleration (TSCTargetLatAccel).
@@ -498,6 +504,12 @@ class LongitudinalPlanner:
                                                                         action_t=action_t, vEgoStopping=self.CP.deprecated.vEgoStopping)
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
+    if mode == 'acc' or reset_state:
+      self.accel_boost.reset()
+      self.curve_speed.reset()
+    else:
+      curve_offset = self.curve_speed.update(sm['modelV2'], sm['liveParameters'].roll)
+      output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e + curve_offset, curve_offset)
 
     if mode == 'acc':
       output_a_target = output_a_target_mpc
