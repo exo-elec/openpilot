@@ -4,7 +4,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.ldw import LaneDepartureWarning
-from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
+from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner, FeatureFlags
+from exopilot.selfdrive.controls.lib.drive_mode import DriveModeApplier
 import cereal.messaging as messaging
 
 
@@ -17,15 +18,38 @@ def main():
   cloudlog.info("plannerd got CarParams: %s", CP.brand)
 
   ldw = LaneDepartureWarning()
-  longitudinal_planner = LongitudinalPlanner(CP)
+  # Driver preference: constant kph offset applied to the final v_cruise,
+  # as on EOP10. Default 0 is a no-op; read once,
+  # matching this branch's other panel/non-panel toggles (see
+  # NGP10_FEATURE_MATRIX.md's "Live vs. next-drive toggles").
+  speed_offset_kph = int(params.get("SpeedLimitOffset", return_default=True))
+  longitudinal_planner = LongitudinalPlanner(CP, speed_offset_kph=speed_offset_kph)
+  drive_mode = DriveModeApplier(params)  # DriveMode: eco / normal / sport write the style params; custom writes nothing
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance'])
-  sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'liveParameters', 'radarState', 'modelV2', 'selfdriveState'],
-                           poll='modelV2')
+  # 'mapdOut' / 'mapdExtendedOut' (offline mapd) and 'driverMonitoringState' feed the
+  # map/navigation/distraction speed caps (exopilot/selfdrive/controls/lib/map_speed.py).
+  sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'liveParameters', 'radarState', 'modelV2', 'selfdriveState',
+                            'navInstruction', 'accelerometer', 'mapdOut', 'mapdExtendedOut',
+                            'driverMonitoringState'],
+                           poll='modelV2',
+                           ignore_alive=['navInstruction', 'accelerometer', 'mapdOut', 'mapdExtendedOut',
+                                         'driverMonitoringState'])
+
+  # DLON runs unconditionally -- a default, always-on behavior of this
+  # branch, not a user-selectable feature.
+  feature_flags = 0
+  if params.get_bool("BRSCEnabled"):
+    feature_flags |= FeatureFlags.BRSC
+  if params.get_bool("LCAdjacentLeadHandoff"):
+    feature_flags |= FeatureFlags.LC_LEAD_HANDOFF
+  if params.get_bool("VTSCEnabled"):
+    feature_flags |= FeatureFlags.VTSC
 
   while True:
     sm.update()
+    drive_mode.update()
     if sm.updated['modelV2']:
-      longitudinal_planner.update(sm)
+      longitudinal_planner.update(sm, feature_flags)
       longitudinal_planner.publish(sm, pm)
 
       ldw.update(sm.frame, sm['modelV2'], sm['carState'], sm['carControl'])
