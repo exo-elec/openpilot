@@ -1,15 +1,15 @@
 <div align="center" style="text-align: center;">
 
-<h1>ExoPilot EOP10 🚀</h1>
+<h1>ExoPilot 01M 📱</h1>
 
 <p>
-  <b>Advanced ADAS for Rockchip RK3588 / RK3576 built on openpilot v0.10.0 + NGP10 portable controls, RKNN multi-camera & stereo perception, stereo-verified AEB, DPP path planning, BrownPanda gateway, and BLE-only PLP v5 companion ecosystem.</b>
+  <b>Ambidextrous 1024×600 Android-style light C++ Qt UX/UI for ExoPilot 01M (7" Rockchip RK3588) — inheriting 100% of the verified NGP10 + EOP10 ADAS, RKNN/stereo perception, stereo AEB, DPP, and BLE-only PLP v5 stack with zero driving-code diffs.</b>
 </p>
 
 <h3>
   <a href="#feature-comparison">Features</a>
   <span> · </span>
-  <a href="#-highlight-features">Highlights</a>
+  <a href="#-01m-ux--ui-highlights">01M UX/UI</a>
   <span> · </span>
   <a href="#-verification--metadrive-3d">Verification</a>
   <span> · </span>
@@ -25,22 +25,22 @@
 </h3>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Branch](https://img.shields.io/badge/Branch-dev%2FEOP10-blue)](https://github.com/exo-elec/openpilot/tree/dev/EOP10)
-[![Hardware](https://img.shields.io/badge/Hardware-RK3588%20%2F%20RK3576-0a7ea4)](docs/eop/SHARED_PIPELINE.md)
-[![Display](https://img.shields.io/badge/UI-Stock%20Light%201024%C3%97600-brightgreen)](docs/BRANCH_PURPOSES.md)
-[![Latest commit](https://img.shields.io/github/last-commit/exo-elec/openpilot/dev%2FEOP10?label=Latest%20commit)](https://github.com/exo-elec/openpilot/commits/dev/EOP10)
+[![Branch](https://img.shields.io/badge/Branch-dev%2F01M-blue)](https://github.com/exo-elec/openpilot/tree/dev/01M)
+[![Hardware](https://img.shields.io/badge/Hardware-ExoPilot%2001M%20RK3588%207%22-0a7ea4)](docs/eop/ui_design/LAYOUT_01M_02M.md)
+[![Display](https://img.shields.io/badge/UI-Light%20Ambidextrous%201024%C3%97600-brightgreen)](docs/tasks/01M.md)
+[![Latest commit](https://img.shields.io/github/last-commit/exo-elec/openpilot/dev%2F01M?label=Latest%20commit)](https://github.com/exo-elec/openpilot/commits/dev/01M)
 [![Issues](https://img.shields.io/github/issues/exo-elec/openpilot?label=Issues)](https://github.com/exo-elec/openpilot/issues)
 
 </div>
 
 ---
 
-## Using ExoPilot EOP10 in a car
+## Using ExoPilot 01M in a car
 
-To use **ExoPilot EOP10** in a car, you need four things:
+To use **ExoPilot 01M** in a car, you need four things:
 
-1. **Device:** an **ExoPilot 01M (RK3588) or 02M (RK3576) device** with stereo forward cameras, rear / rear blind-spot L/R cameras, and optional CornerPilot / OBD2 / forward radar accessories.
-2. **Software:** `dev/EOP10` (Rockchip ADAS base with stock `1024×600` light UI), or the UX/UI-redesigned `dev/01M` (`1024×600`) / `dev/02M` (`1600×600`) branches.
+1. **Device:** an **ExoPilot 01M** (Rockchip RK3588, 7" `1024×600` capacitive display) with stereo forward cameras, rear & rear blind-spot L/R cameras, and optional **NavPilot** / **CornerPilot** / **OBD2** BLE accessories.
+2. **Software:** `dev/01M` — strictly **UX/UI-only** redesign on top of `dev/EOP10`.
 3. **Car:** a supported car via the **BrownPanda** gateway (`socketd`). See [docs/CARS.md](docs/CARS.md).
 4. **Harness:** matching vehicle harness connecting the device and gateway to the car.
 
@@ -52,7 +52,7 @@ ExoPilot is in active development and has not been road-certified on a real vehi
 
 ## Feature Comparison: openpilot → EDP10 → NGP10 → EOP10 → 01M → 02M
 
-**Reviewed:** 2026-12-13 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Branch rules:** [`docs/BRANCH_PURPOSES.md`](docs/BRANCH_PURPOSES.md) · **Tasks:** [`docs/tasks/EOP10.md`](docs/tasks/EOP10.md) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**58 portable Python files** match `dev/NGP10` byte-for-byte; `dev/01M` and `dev/02M` inherit **100% of EOP10 ADAS/daemons/BLE/PLP** with zero driving diffs)
+**Reviewed:** 2026-12-13 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Design:** [`LAYOUT_01M_02M.md`](docs/eop/ui_design/LAYOUT_01M_02M.md) · **Tasks:** [`docs/tasks/01M.md`](docs/tasks/01M.md) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**58/58** vs `dev/NGP10`, **227/227** vs `dev/EOP10`, **0 non-UI/doc/UI-test diffs vs `dev/EOP10`**)
 
 ```mermaid
 flowchart LR
@@ -64,59 +64,41 @@ flowchart LR
   M1 --> M2["02M · RK3576 1600×600 (Wide Light Ambidextrous UX/UI only)"]
 ```
 
-### Platform, Hardware, Companion & Display
+### UX / UI Redesign (`01M` vs `EOP10` & `02M`)
 
-| Capability | openpilot v0.10.0 | EDP10 | NGP10 | EOP10 (this branch) | 01M | 02M |
-|---|---|---|---|---|---|---|
-| Platform / SoC | comma 3/3X | comma 3/3X | comma 3/3X | **Rockchip RK3588 / RK3576 HAL** | RK3588 (`8 GB`) | RK3576 (`8 GB`) |
-| Vehicle interface | `card` + OpenDBC | `card` + BYD/Chery Panda | `card` + pinned OpenDBC | **`socketd` + Tesla DBC + BrownPanda gateway** | Carried | Carried |
-| UI layout & theme | Native C++ Qt (`2160×1080`) | DragonPilot C++ Qt | Stock C++ Qt (`2160×1080`, light `palette.h`) | **Stock C++ Qt (`1024×600` light, `exopilot_panel` + `MapdAreaRows`)** | Ambidextrous Light Android UX (`1024×600`, zero sidebars) | Wide Ambidextrous Light UX (`1600×600`, `1080+520 px` dock) |
-| Driving inference | Tinygrad (QCOM) | Tinygrad (QCOM) | Tinygrad + **Chestnut eGPU** (`USB+AMD:LLVM`) | **Split RKNN (`driving_vision` + `driving_policy`) + ONNX PC** | Carried | Carried (RK3576 RKNN) |
-| Cameras & perception NPU | Road + Wide | Road + Wide | Road + Wide (no Tinygrad YOLO / no `monod`) | **Stereo forward + Rear & Rear Blind-Spot L/R; RKNN `monod` (20 Hz) + Hailo-8/DX-M1M `segd`** | Carried | Carried (+ telephoto road) |
-| Companion & accessories | ❌ | ❌ | ❌ (no BLE / no PLP on comma 3/3X) | **BLE-only PLP v5 GATT (`PlpSession` / `plp_gatt`)**: **NavPilot** (control & nav), **CornerPilot** (IWR6843+EFR32 rear radar), **OBD2** (`obd2d`) | Carried | Carried |
+| UX / UI Capability | EOP10 (stock base) | **01M (this branch · `1024×600`)** | 02M (`1600×600` wide) |
+|---|---|---|---|
+| Display & theme | `1024×600` stock light UI | **Single unified `light` theme (`palette.h` / `light.qss`, identical hex tokens to NavPilot)** | Carried + wide layout (`theme::isWide()`) |
+| LHD / RHD ergonomics | Fixed left sidebar rail | **Zero left/right sidebars or tabs — symmetric ambidextrous Android/iPhone layout for LHD & RHD** | Carried (full `1600 px` symmetric) |
+| Top Pull-Down Quick Shade | ❌ | ✅ **`QuickShadeOverlay`** (Drive Mode, Surround View, Mute, Brightness & Volume sliders, All Settings) | Carried (`1280×412` centered shade) |
+| Offroad Home | Stock sidebar + cards | **Full-width 2-page swipe L/R (`Home Overview` ↔ `Surround Sensors & Quick Shortcuts`, centered dots + bottom home bar)** | 3-col `4:5:4` wide Home + `6:5` Surround |
+| Settings Navigation | Left-tab sidebar | **Vertical Android Settings root list (`Device`, `WiFi`, `Bluetooth`, `Driving`, `Safety`, `Display`, hidden 8-tap `Advanced`) → full-height white detail page + `‹ Settings` back bar & swipe-right back** | 2-col × 3-row wide grid (`116 px` rows) + `1400 px` detail |
+| Onroad Gestures & Overlays | Basic HUD | **Top swipe-down Quick Shade, swipe L/R Surround View toggle, click-transparent Rear & Rear Blind-Spot L/R overlays, 3-cue light alerts** | `1080 px` road + `520 px` swipeable `WideDockWidget` (`Next Turn` / `Surround` / `Trip`) |
+| Accessory & Camera Labels | Stock labels | **Plain `NavPilot`, `CornerPilot`, `OBD2` status pills & accurate Rear / Rear Blind-Spot L/R wording (no forward side cameras)** | Carried |
 
-### Cruise, Braking & Speed Add-Ons
+### Platform, Hardware & Inherited ADAS Stack (Byte-Identical to `dev/EOP10`)
 
-| Feature | openpilot v0.10.0 | EDP10 | NGP10 | EOP10 (this branch) | 01M / 02M | Proven Reference / Design |
-|---|---|---|---|---|---|---|
-| Longitudinal foundation | Stock ACC / EXP | `ACM` + `AEM` | **Adaptive `DLON`** (ACC↔E2E + force-stop) | **Carried byte-identical** + EOP planner wiring | Carried | FrogPilot CEM / Sunnypilot |
-| `DriveMode`, profiles & `TJA` | Stock personalities | Stock DP | Eco/Normal/Sport/Custom + `adaptive_follow_gap` + `TJA` | **Carried** (`tja.py`) + `DriverPrefs` + NavPilot sync | Carried | FrogPilot / ExoPilot |
-| **VTSC** (Vision Turn Speed) | ❌ | ❌ | ✅ `vtsc.py` (0–250 m curvature) | **Carried** + learned comfort (`TSCTargetLatAccel*`) | Carried | Sunnypilot SCC-V + FrogPilot |
-| **MTSC** (Map Turn Speed) | ❌ | ❌ | ✅ `mtsc.py` + `blend_mtsc_vtsc` + `mapd` | **Carried** + `cslb` learned curve speeds + offline `mapd` | Carried | `pfeiferj/openpilot-mapd` |
-| **MSLC / NSLC** (Speed Limits) | ❌ | ❌ | ✅ `SpeedLimitPolicy` (`LOWEST`) + `SLCOffset1..7` | **Carried** + `navd` + spoken pre-announce | Carried | FrogPilot SLC + offline `mapd` |
-| **BRSC** (Bumpy Road Speed) | ❌ | ❌ | ✅ `brsc.py` (`-v[0]` vertical IMU + dropout guards) | **Carried** + **SQSC** surface-quality DB (`Paths.persist_root()`) | Carried | ExoPilot shared policy |
-| **DDSC** (Driver Distraction Speed) | ❌ | ❌ | ✅ `ddsc.py` (SAM-driven) | **Carried byte-identical** | Carried | ExoPilot SAM |
-| **GreenLight & LeadDeparture** | ❌ | ❌ | ✅ `green_light.py` + `lead_departure.py` | **Carried byte-identical** | Carried | FrogPilot / ExoPilot |
-| **TLSC** (Traffic Light Stop) | ❌ | ❌ | ❌ (needs RKNN `monod` + `gridd`) | ✅ **RKNN `monod` road YOLO + HSV lamp → `gridd` → `tlsc.py` MPC stop-line (`3.0 m` hold)** | Carried | CarrotPilot / FrogPilot MPC |
-| **RCSC** (Road Condition Speed) | ❌ | ❌ | ❌ (needs `surfaced` / `segd`) | ✅ **`rcsc.py` + `surfaced` wet/snow/ice slowdown** (`RCSCEnabled`) | Carried | ExoPilot |
-| **CutInSpeed** (Adjacent Cut-In) | ❌ | ❌ | ❌ (needs `gridd` / `monod`) | ✅ **`cutin_adapter.py` + stereo/radar cut-in accel clamp** | Carried | ExoPilot |
-| **RSS AEB** (Emergency Braking) | FCW only | FCW only | ❌ (mono camera unreliable for AEB) | ✅ **Stereo-camera + forward UART `radar3d` RSS AEB → latched `HOLD` + steering override cancel** | Carried | Mobileye RSS / ExoPilot |
-| **LHLC** (Long-Horizon Lookahead) | ❌ | ❌ | ❌ (needs `pathd` / tele) | ✅ **500 m `pathd` long-horizon lookahead speed control** | Carried | ExoPilot |
-
-### Steering, Lateral, Monitoring & Safety
-
-| Feature | openpilot v0.10.0 | EDP10 | NGP10 | EOP10 (this branch) | 01M / 02M | Proven Reference / Design |
-|---|---|---|---|---|---|---|
-| Lateral foundation | Stock LKAS | `ALKA` + DP `RED` | **Adaptive `DLAT` + `ALCC`** | **Carried byte-identical** + `DesireHelper` live gates | Carried | Sunnypilot MADS / DLP |
-| **RED / SOC / CAT / TurnDesire** | Basic LCA | DP `RED` | `road_edge` + `soc` + `cat` + `turn_desire` + `lane_gap` + `lc_lead_handoff` | **Carried** + surround rear-blind-spot & radar inputs | Carried | DragonPilot / Sunnypilot |
-| **BlinkerPause & Resume Ramp** | ❌ | ❌ | ✅ `blinker_pause.py` + `steering_policy.py` | **Carried byte-identical** | Carried | Sunnypilot |
-| **Driver Monitoring** | Camera DM | Camera DM | **SAM** (`driveractivityd` 20 Hz, no camera DM) | **Carried byte-identical** | Carried | ExoPilot SAM |
-| **BSD & CornerPilot Radar** | OEM BSM | OEM BSM | OEM BSM only | ✅ **CornerPilot BLE `radar4d`/`radar2d` + Rear Blind-Spot L/R (`sided`) + silent-radar LCA block (`radarUnknown`)** | Carried | ExoPilot CornerPilot |
-| **MonoD / GridD / SegD / PathD · DPP** | ❌ | ❌ | ❌ (moved cleanly to EOP10) | ✅ **RKNN `monod` (no Tinygrad YOLO) + Stereo BEV `gridd` (`leadsV3` + `DrivableFusion`) + `segd` + `pathd`/DPP** | Carried | ExoPilot |
-| **AdaptD & SafetyManager** | Panda safety | Panda safety | Panda safety | ✅ **`adaptd` thermal/runtime derating + `SafetyManager` Layer-1 software gate + BrownPanda Layer-2 hardware gateway** | Carried | ExoPilot |
+| Domain | Inherited from `NGP10` (`58/58`) | Inherited from `EOP10` (`227/227`, `0` driving diffs) | `01M` Delta |
+|---|---|---|---|
+| **Hardware & Vehicle** | Portable controls & `mapd`/`tripd`/`locationd` | RK3588 HAL (`8 GB`), `socketd` Tesla DBC, **BrownPanda** gateway, `SafetyManager`, `adaptd` | **None** (`UI_BACKEND=cpp`, `DEFAULT_SOC=rk3588`, `1024×600`) |
+| **Speed & Cruise** | `DLON`, `DriveMode`, `TJA`, `VTSC`, `MTSC`, `MSLC`/`NSLC`, `BRSC`, `DDSC`, `GreenLight`, `LeadDeparture` | **Stereo/radar RSS `AEB`**, **`TLSC`** (RKNN road YOLO + HSV), **`RCSC`**, **`SQSC`**, **`CutInSpeed`**, **`LHLC`** | **UI toggles & Drive Mode selector only** |
+| **Lateral & Safety** | `DLAT`, `ALCC`, `RED`, `SOC`, `CAT`, `TurnDesire`, `BlinkerPause`, `LCAGap`, `LCLeadHandoff`, `SAM` | RKNN `monod` (no Tinygrad YOLO), Stereo BEV `gridd`, `segd`, `pathd`/DPP, **CornerPilot `BSD`** (`radar4d`/`radar2d`, silent-radar LCA block) | **HUD overlays & Surround view only** |
+| **BLE PLP v5 Companion** | ❌ (starts on `EOP10`) | BLE-only `plp_gatt` (`PlpSession`): **NavPilot** remote control (`device.setting_set`), **CornerPilot** radar, **OBD2** (`obd2d`) | **Bluetooth pairing UI & accessory status pills only** |
 
 ---
 
-## 🌟 Highlight Features
+<a id="-01m-ux--ui-highlights"></a>
+
+## 🌟 01M UX / UI Highlights
 
 | | Feature | Behavior |
 |---|---|---|
-| 🧠 | **Shared NGP10 Core (`lineage.py` 58/58)** | Adaptive `DLON`, `DLAT`, `ALCC`, `SAM`, `VTSC`, `MTSC`, `MSLC`/`NSLC`, `BRSC`, `DDSC`, `TJA`, `DriveMode`, `TurnDesire`, `RED`, `SOC`, `CAT`, `BlinkerPause`, `GreenLight`, `LeadDeparture`, `LCLeadHandoff`, `mapd`, `tripd`, and `locationd` flow byte-identical from `dev/NGP10` |
-| 👁️ | **RKNN Detects, Stereo Measures, Card Segments** | RKNN YOLOv8 (`monod/rknn.py`, zero Tinygrad YOLO) runs across road/tele/rear cameras at 20 Hz; stereo forward depth feeds `gridd` (`leadsV3` + `stereoObjects`); optional Hailo-8 / DX-M1M runs `segd` drivable segmentation into `gridd` `DrivableFusion` and degrades gracefully if absent |
-| 🛑 | **Stereo-Verified RSS AEB & End-to-End TLSC** | AEB is gated on stereo camera depth + optional 77 GHz UART `radar3d` (never mono-only) and brakes into latched `HOLD` with steering-override release; TLSC fuses RKNN road YOLO + HSV lamp state → `gridd` → `LongitudinalPlanner` virtual stop-line MPC (`3.0 m` stop hold + green/gas release) |
-| 🛣️ | **Rule-Based `pathd` & DPP Lateral/Longitudinal Nudge** | `monod` → `gridd` → `pathd` (Deterministic Path Planner) computes safe encroachment avoidance nudges (`LatNudge` / `LonNudge`) with symmetric conflict cancellation, `CutInSpeed`, `SQSC`, `RCSC`, and 500 m `LHLC` |
-| 📡 | **BLE-Only PLP v5 Companion Ecosystem (`PlpSession`)** | Single BLE GATT `plp_gatt` stack (`PlpSession`, zero legacy NCP or USB cable transports) connects **NavPilot** (bidirectional remote `device.setting_set` cockpit controls + navigation + `radarUnknown` HUD), **CornerPilot** (IWR6843+EFR32 rear blind-spot radar + silent-radar LCA protection), and **OBD2** (`obd2d` telemetry) |
-| 🛡️ | **Dual-Layer Vehicle Safety & Rockchip HAL** | `socketd` Tesla-DBC adapter + `SafetyManager` (Layer 1) + `adaptd` derating backed by BrownPanda hardware gateway (Layer 2), with independent `RK3588Hardware` & `RK3576Hardware` adapters and exact DT/core affinity |
+| ☀️ | **Zero-Learning Android/iPhone UX (Light Theme)** | Crisp daylight-legible light palette matching **NavPilot** (`#FFFFFF` cards, `15.85:1` primary text contrast, `12–14 px` radii) with zero dark leftover cards or dialogs |
+| 👐 | **True Ambidextrous LHD & RHD Layout** | Eliminates fixed left/right sidebar rails so drivers in both left-hand-drive and right-hand-drive vehicles share identical touch reach across the full `1024×600` display |
+| ⬇️ | **Swipe-Down Quick Controls Shade** | Pull down from the top edge (or tap `Quick Controls`) anywhere onroad or offroad for instant Drive Mode, Surround View, Mute, Brightness, Volume, and Settings access |
+| ⬆️ | **Swipe-Up Android Settings Sheet** | Clean vertical root list with live summaries & chevrons slides up smoothly into full-height white detail pages with `‹ Settings` back bar, swipe-right back, and bottom home indicator |
+| 🚘 | **Honest `NavPilot` / `CornerPilot` / `OBD2` Status** | Plain status pills (`NavPilot`, `CornerPilot`, `OBD2`) and accurate Rear + Rear Blind-Spot L/R camera views — never invents forward side cameras |
+| 🧬 | **100% UX/UI-Only Boundary (`0` ADAS Diffs)** | Every controller, daemon, BLE PLP v5 handler, and safety check comes straight from `dev/NGP10` and `dev/EOP10` via linear rebase (`lineage.py` enforced) |
 
 ---
 
@@ -124,17 +106,15 @@ flowchart LR
 
 ## 🧪 Verification & MetaDrive 3D (2026-12-13)
 
-Full telemetry & `/scrutinize` bug log: [`exopilot/tests/METADRIVE_VERIFICATION_LOG.md`](exopilot/tests/METADRIVE_VERIFICATION_LOG.md)
+Full verification log: [`exopilot/tests/METADRIVE_VERIFICATION_LOG.md`](exopilot/tests/METADRIVE_VERIFICATION_LOG.md)
 
 Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU EGL + PoCL OpenCL):
-- **Host Unit & Boundary Suites**: **`790 passed, 28 skipped, 0 failed`** across `exopilot/tests/`, `monod/tests/`, `gridd/tests/`, `pathd/test/`, and `system/bluetoothd/` (`test_boundaries.py` incl. `test_no_legacy_ncp_names_in_code` PASS; `test_upstream_footprint.py` PASS; `exopilot/tools/lineage.py --parent dev/NGP10` **`58/58`** match).
-- **UI Build & Lint**: `scons -j8 cereal common selfdrive/ui/tests/ui_snapshot` clean with `-Werror`; `qt5_ui_lint.py` **0 errors**; `1024×600` stock light UI snapshot rendered cleanly.
-- **EOP10 MetaDrive 3D Closed-Loop (`test_eop10_metadrive_loop.py` + `test_hal_brownpanda_metadrive_loop.py` — 8/8 PASS)**:
-  - **VTSC + DLON + DLAT + `CameraSim` (`v4l2d`)**: R=60 m curve slowdown & straight exit recovery, `320/320` on-lane, OpenCL NV12 VisionIPC frames.
-  - **TLSC P0 + MSLC/NSLC + BRSC + Live Tesla CAN + `GridD`**: red-light virtual stop-line hold + green release, `SpeedPolicy.LOWEST`, BRSC vertical `-v[0]` axis & dropout reset, Tesla CAN checksums, `GridD` `leadsV3` & `DrivableFusion`.
-  - **Stereo/Radar RSS AEB, BSD, SQSC, RCSC, LHLC, SAM/DDSC, `SideD`, `AdaptD`, `SafetyManager`**: RSS AEB stops into `HOLD` & cancels on steering override; pixel-to-brake TLSC; `SideD` BEV + `Radar2D` → `RadarZoneMonitor` BSD/LCA; `AdaptD` derating & `SafetyManager` TX blocking.
-  - **Moved `monod` / `gridd` / `pathd` / DPP + `CutInSpeed` (`test_eop10_moved_monod_gridd_pathd_dpp`)**: RKNN `monod` → `gridd` → `pathd`/DPP physically nudges ego away from a 3D road-edge encroacher, clamps cut-in acceleration (`measurement_sigma` fix verified), and enforces zero Tinygrad YOLO.
-  - **ExoPilot HAL / BrownPanda / CornerPilot `SideUnits` / `PlpSession` (`4/4 PASS`)**: `SideRearCalibration` → `sensors_tf.yaml` → `hal_geometry()` (`0.0000 m` error), UART `Radar3D` + BLE `Radar4D` → `GridD` + `AEB` `HOLD`, BrownPanda CAN `SafetyManager` RX/TX enforcement, and `SideUnits` handover + silent-radar LCA blocking + `PlpSession` `radarUnknown` loop.
+- **Build & Lint**: `scons -j8 selfdrive/ui/tests/ui_snapshot` clean with `-Wunused -Werror -Wshadow`; `qt5_ui_lint.py` **0 errors**.
+- **Lineage & Footprint**: `exopilot/tools/lineage.py` **`58/58`** vs `dev/NGP10` & **`227/227`** vs `dev/EOP10`; **0 non-UI/doc/UI-test diffs vs `dev/EOP10`**; `test_boundaries.py` & `test_upstream_footprint.py` PASS.
+- **01M Profile, UI Snapshot & MetaDrive 3D (`test_01m_profile_and_ui.py` + boundary/footprint — 9/9 PASS)**:
+  - Build profile exact match (`cpp`, `rk3588`, `1024×600`).
+  - Offscreen `ui_snapshot` renders all 6 Settings panels (`Device`, `WiFi`, `Bluetooth`, `Driving` with `Drive Mode`, `Safety`, `Display`), Home Overview, Surround Sensors, and Quick Shade at `1024×600` (mean RGB > 180 light theme verified; `Advanced` hidden until 8-tap unlock).
+  - Live MetaDrive 3D `DlonMode` (`Highway` / `Urban` / `Dynamic` ACC↔E2E curve transition) verified end-to-end.
 
 ---
 
@@ -144,21 +124,19 @@ Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU EGL + PoC
 |---|---|---|---|
 | `dev/EDP10` | `git clone -b dev/EDP10` | Untouched DragonPilot 0.10.0 + `opendbc`/Panda car protocol ports ONLY (BYD Atto 3 & Chery/Omoda/iCaur/JAECOO) | Stable car-protocol & Panda safety verification on comma 3 |
 | `dev/NGP10` | `git clone -b dev/NGP10` | Comma 3 / 3X Chestnut eGPU + Comma-3 ADAS add-ons (`DLON`/`DLAT`/`ALCC`/`SAM`/`VTSC`/`MTSC`/`MSLC`/`BRSC`) | comma 3 / 3X ExoPilot users |
-| `dev/EOP10` **(this branch)** | `git clone -b dev/EOP10` | Rockchip RK3588/RK3576 ADAS base (RKNN `monod`, stereo `AEB`/`gridd`/`pathd`/DPP, `TLSC`/`RCSC`/`SQSC`/`BSD`, BLE PLP v5, stock `1024×600` light UI) | ExoPilot platform & ADAS developers |
-| `dev/01M` | `git clone -b dev/01M` | **UX/UI-only** ambidextrous Android-style `1024×600` light Qt UI on RK3588 (100% EOP10 ADAS byte-identical) | ExoPilot 01M (`7"`) owners |
+| `dev/EOP10` | `git clone -b dev/EOP10` | Rockchip RK3588/RK3576 ADAS base (RKNN `monod`, stereo `AEB`/`gridd`/`pathd`/DPP, `TLSC`/`RCSC`/`SQSC`/`BSD`, BLE PLP v5, stock `1024×600` light UI) | ExoPilot platform & ADAS developers |
+| `dev/01M` **(this branch)** | `git clone -b dev/01M` | **UX/UI-only** ambidextrous Android-style `1024×600` light Qt UI on RK3588 (100% EOP10 ADAS byte-identical) | ExoPilot 01M (`7"`) owners |
 | `dev/02M` | `git clone -b dev/02M` | **UX/UI-only** wide ambidextrous `1600×600` light Qt UI (`1080+520 px` dock) on RK3576 (100% EOP10 ADAS byte-identical) | ExoPilot 02M (`9.1"`) owners |
-
-`dev/EOP10`, `dev/01M`, and `dev/02M` share one driving/perception/BLE runtime tree; `common/build_profile.py` selects the default SoC and display geometry. See [`docs/eop/SHARED_PIPELINE.md`](docs/eop/SHARED_PIPELINE.md).
 
 ---
 
 ## 🧰 How to Install
 
 ```bash
-git clone -b dev/EOP10 https://github.com/exo-elec/openpilot.git
+git clone -b dev/01M https://github.com/exo-elec/openpilot.git
 ```
 
-Install the ExoPilot BSP on real RK3588 hardware first (`sudo ~/pilot/exopilot/scripts/install/setup_rk3588.sh && sudo reboot`).
+Install the ExoPilot RK3588 BSP on real 01M hardware first (`sudo ~/pilot/exopilot/scripts/install/setup_rk3588.sh && sudo reboot`).
 
 ---
 

@@ -464,4 +464,4 @@ See `docs/eop/CODE_QUALITY_LINT_CLEANUP.md` for the full report and recommended 
 ---
 
 **Last updated**: 2026-12-13  
-**Branch**: dev/EOP10 (carried to dev/01M and dev/02M by rebase)
+**Branch**: dev/01M (UX/UI only on RK3588 7" 1024×600; rebased onto dev/EOP10, carried to dev/02M by rebase)
