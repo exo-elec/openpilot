@@ -106,8 +106,6 @@ class SelfdriveD:
     # Optional perception sockets (absent when the feature param is off)
     # radar4d is a 02M-only service; subscribing to a service this branch does not define raises in SubMaster
     _optional_services = [svc for svc in ['radar4d'] if svc in SERVICE_LIST]
-    # chestnutState only flows while a Chestnut is plugged in (no deviceState publisher on the Rockchip boards)
-    _optional_services += ['chestnutState']
     self.sm = messaging.SubMaster(
       ['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'liveCalibration',
        'carOutput', 'longitudinalPlan', 'livePose', 'liveDelay',
@@ -329,8 +327,7 @@ class SelfdriveD:
       self.events.add(EventName.bigModelLoading)
 
     big_active = self.chestnut_active
-    # upstream reads deviceState.chestnutPresent; here hardwared's chestnutState flows only while one is attached
-    chestnut_present = self.sm.alive['chestnutState']
+    chestnut_present = self.sm['deviceState'].chestnutPresent
     model_unavailable = big_active is True and self.sm.seen['modelV2'] and not self.sm.alive['modelV2']
     big_failed = big_active is False or model_unavailable or (self.big_model_active and not chestnut_present)
     if big_failed and not self.big_model_failed:

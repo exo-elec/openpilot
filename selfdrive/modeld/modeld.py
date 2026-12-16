@@ -523,8 +523,7 @@ def main(demo=False):
     CP = messaging.log_from_bytes(params.get("CarParams", block=True), car.CarParams)
   cloudlog.info("modeld got CarParams: %s", CP.brand)
   is_rhd = params.get_bool("DeviceIsRhd")
-  # upstream reads deviceState.deviceType; nothing publishes deviceState on these boards
-  device_type = HARDWARE.get_device_type()
+  device_type = HARDWARE.get_device_type()  # what hardwared puts in deviceState.deviceType
 
   long_delay = CP.longitudinalActuatorDelay + LONG_SMOOTH_SECONDS
   prev_action = log.ModelDataV2.Action()

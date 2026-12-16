@@ -8,7 +8,7 @@ Lightweight port of the v0.8.13 fork's simplified shutdown timer:
 
 This is application-layer policy. Voltage integration / PMIC details live in
 ExoPilot HAL; manager consumes the binary `deviceState.started` signal from
-`stated` and the `IgnitionOn` param from `socketd`.
+`hardwared` and the `IgnitionOn` param (default 1; nothing writes it yet).
 """
 
 from __future__ import annotations

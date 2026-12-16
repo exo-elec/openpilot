@@ -53,6 +53,9 @@ class _PM:
   def send(self, name, msg):
     self.sent.append((name, msg.as_reader()))
 
+  def last(self, name):
+    return next(m for n, m in reversed(self.sent) if n == name)
+
 
 def test_update_publishes_rail_status(sysfs, monkeypatch):
   from cereal import log
@@ -74,8 +77,7 @@ def test_update_publishes_rail_status(sysfs, monkeypatch):
   (low / "microvolts").write_text("1600000\n")        # 0.89 x nominal -> critical
   d.update()
 
-  name, msg = d.pm.sent[-1]
-  assert name == "powerState"
+  msg = d.pm.last("powerState")
   rails = {r.name: r for r in msg.powerState.rails}
   assert set(rails) == {"vdd_cpu_big", "vcc_1v8", "vcc_nodt"}
   assert str(rails["vdd_cpu_big"].status) == "ok"
@@ -91,5 +93,50 @@ def test_no_regulators_still_publishes(sysfs, monkeypatch):
   d = hw.HardwareD()
   d.pm = _PM()
   d.update()
-  assert len(d.pm.sent[-1][1].powerState.rails) == 0
+  assert len(d.pm.last("powerState").powerState.rails) == 0
   assert os.path.isdir(sysfs)
+
+
+class _Params:
+  def __init__(self, **values):
+    self.values = values
+
+  def get_bool(self, key):
+    return bool(self.values.get(key, False))
+
+  def get(self, key, *args, **kwargs):
+    return self.values.get(key)
+
+  def put_bool(self, key, value):
+    self.values[key] = value
+
+
+def test_device_state_follows_ignition_and_onroad_cycle(sysfs, monkeypatch):
+  # the manager goes onroad from deviceState.started; nothing else publishes deviceState on the boards
+  monkeypatch.setattr(hw, "set_daemon_affinity", lambda name: None)
+  monkeypatch.setattr(hw.HardwareD, "_init_hardware", lambda self: True)
+  monkeypatch.setattr(hw, "get_usb_state", list)
+  d = hw.HardwareD()
+  d.pm = _PM()
+  d.params = _Params(IgnitionOn=False)
+  d.update()
+  ds = d.pm.last("deviceState").deviceState
+  assert ds.started is False
+  assert 0. < ds.freeSpacePercent <= 100. and 0 <= ds.memoryUsagePercent <= 100  # selfdrived alerts on these
+  assert ds.chestnutPresent is False
+
+  d.params.values["IgnitionOn"] = True
+  d.update()
+  assert d.pm.last("deviceState").deviceState.started is True
+
+  d.params.values["OnroadCycleRequested"] = True
+  d.update()
+  assert d.pm.last("deviceState").deviceState.started is False
+  assert d.params.values["OnroadCycleRequested"] is False
+  d.offroad_cycle_until = 0.
+  d.update()
+  assert d.pm.last("deviceState").deviceState.started is True
+
+  d.params.values["Offroad_ExcessiveActuation"] = b"{}"
+  d.update()
+  assert d.pm.last("deviceState").deviceState.started is False

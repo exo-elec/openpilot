@@ -45,8 +45,8 @@ def test_cereal_chestnut_schema_and_services():
 
   schema_text = (Path(__file__).resolve().parents[2] / 'cereal' / 'log.capnp').read_text()
   no_comments = '\n'.join(line.split('#')[0] for line in schema_text.splitlines())
-  # the Rockchip boards publish no deviceState: selfdrived reads chestnutState instead of deviceState.chestnutPresent
   for struct_hdr, required in (
+    ('struct DeviceState', ('chestnutPresent', 'usbState')),
     ('struct Event ', ('chestnutState', 'chestnutGpuState')),
   ):
     m = re.search(struct_hdr + r'.*?\n\}', no_comments, re.S)

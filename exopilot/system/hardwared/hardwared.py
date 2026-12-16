@@ -11,6 +11,9 @@ Manages:
 - Integration with thermal management
 - Chestnut eGPU: USB bridge firmware, board state (chestnutState) and offroad
   alerts, as upstream openpilot 1.0's hardwared does on the comma 3
+- deviceState: whether the device is started (onroad), its type, storage,
+  memory, CPU and USB state, as upstream's hardwared publishes it. The manager
+  starts and stops the onroad processes from deviceState.started.
 
 Publishes:
   - hardwareState: Power state, hardware status, and thermal info
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -37,7 +41,8 @@ from openpilot.common.core_config import set_daemon_affinity
 from openpilot.common.params import Params
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.git import get_short_branch
-from openpilot.common.hardware.usb import CHESTNUT_FW_VERSION, CHESTNUT_USB_PRODUCT, get_usb_state, is_chestnut_usb_id
+from openpilot.common.hardware.usb import CHESTNUT_FW_VERSION, CHESTNUT_USB_PRODUCT, get_usb_state, is_chestnut_usb_id, set_usb_state
+from openpilot.system.hardware import HARDWARE
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
@@ -158,6 +163,47 @@ class Chestnut:
         self.thread.start()
 
 
+ONROAD_CYCLE_TIME = 1.  # seconds offroad after an onroad cycle is requested (upstream's value)
+DATA_PATH = '/data' if os.path.isdir('/data') else '/'
+
+
+def _free_space_percent(path: str = DATA_PATH) -> float:
+    try:
+        usage = shutil.disk_usage(path)
+        return 100. * usage.free / usage.total
+    except OSError:
+        return 100.
+
+
+def _memory_usage_percent() -> int:
+    try:
+        info = {}
+        with open('/proc/meminfo') as f:
+            for line in f:
+                key, value = line.split(':', 1)
+                info[key] = int(value.split()[0])
+        return int(round(100. * (1. - info['MemAvailable'] / info['MemTotal'])))
+    except (OSError, KeyError, ValueError, ZeroDivisionError):
+        return 0
+
+
+def _cpu_usage_percent(prev: list[tuple[int, int]]) -> tuple[list[int], list[tuple[int, int]]]:
+    """Per-core busy percent since the previous call, from /proc/stat."""
+    try:
+        with open('/proc/stat') as f:
+            rows = [line.split() for line in f if line.startswith('cpu') and line[3].isdigit()]
+    except OSError:
+        return [], prev
+    now = [(sum(int(v) for v in r[1:]), int(r[4]) + int(r[5])) for r in rows]
+    if len(prev) != len(now):
+        return [0] * len(now), now
+    usage = []
+    for (total, idle), (ptotal, pidle) in zip(now, prev, strict=True):
+        dt = total - ptotal
+        usage.append(int(round(100. * (1. - (idle - pidle) / dt))) if dt > 0 else 0)
+    return usage, now
+
+
 class HardwareD:
     """Hardware management daemon using kernel-provided rail constraints.
 
@@ -174,7 +220,7 @@ class HardwareD:
     def __init__(self):
         set_daemon_affinity("hardwared")
 
-        self.pm = messaging.PubMaster(['powerState'])
+        self.pm = messaging.PubMaster(['powerState', 'deviceState'])
         self.params = Params()
 
         # Power rails, discovered from sysfs (see class docstring)
@@ -197,6 +243,10 @@ class HardwareD:
         self.branch = get_short_branch() or ""
         self._offroad_alerts: dict[str, tuple[bool, str | None]] = {}
         self.end_event = threading.Event()
+
+        self.usb_state: list[dict] = []
+        self.offroad_cycle_until = 0.
+        self.cpu_prev: list[tuple[int, int]] = []
 
         cloudlog.info("hardwared: Initialized")
 
@@ -337,6 +387,31 @@ class HardwareD:
         self.pm.send('powerState', msg)
 
         self._update_chestnut()
+        self._publish_device_state()
+
+    def _started(self) -> bool:
+        # upstream's onroad conditions that apply here: ignition (IgnitionOn, default 1: power is ignition), not cycling,
+        # no excessive-actuation lockout, not uninstalling
+        if self.params.get_bool("OnroadCycleRequested"):
+            self.params.put_bool("OnroadCycleRequested", False)
+            self.offroad_cycle_until = time.monotonic() + ONROAD_CYCLE_TIME
+        return (self.params.get_bool("IgnitionOn") and time.monotonic() >= self.offroad_cycle_until and
+                self.params.get("Offroad_ExcessiveActuation") is None and not self.params.get_bool("DoUninstall"))
+
+    def _publish_device_state(self) -> None:
+        msg = messaging.new_message('deviceState', valid=True)
+        ds = msg.deviceState
+        ds.started = self._started()
+        try:
+            ds.deviceType = HARDWARE.get_device_type()
+        except Exception:
+            ds.deviceType = 'unknown'
+        ds.freeSpacePercent = _free_space_percent()
+        ds.memoryUsagePercent = _memory_usage_percent()
+        cpu, self.cpu_prev = _cpu_usage_percent(self.cpu_prev)
+        ds.cpuUsagePercent = cpu
+        set_usb_state(ds, self.usb_state)
+        self.pm.send('deviceState', msg)
 
     def _set_offroad_alert(self, alert: str, show: bool, extra_text: str | None = None) -> None:
         if self._offroad_alerts.get(alert) != (show, extra_text):
@@ -345,7 +420,7 @@ class HardwareD:
 
     def _update_chestnut(self) -> None:
         self.sm.update(0)
-        usb_state = get_usb_state()
+        usb_state = self.usb_state = get_usb_state()
         offroad = not self.params.get_bool("IsOnroad")
         self.chestnut.update(offroad, usb_state)
         valid = self.sm.alive['chestnutState'] and self.sm.valid['chestnutState']
@@ -355,7 +430,7 @@ class HardwareD:
 
     def run(self):
         """Main daemon loop."""
-        rk = Ratekeeper(1)  # 1Hz
+        rk = Ratekeeper(2)  # 2Hz, deviceState's service rate
         cloudlog.info("hardwared: Running")
         threading.Thread(target=chestnut_state_thread, args=(self.end_event,), daemon=True).start()
 

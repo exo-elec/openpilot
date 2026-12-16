@@ -299,7 +299,8 @@ board's independent adapter. See SHARED_PIPELINE.md for tests and limitations.
 - **Springbok** (the 1.0 big model) runs on a Chestnut AMD eGPU over USB when one is attached
   (`selfdrive/modeld/fetch_big_model.py` installs it). The Chestnut layer is upstream's: `common/hardware/usb.py`,
   `system/hardware/chestnut/`, the `Chestnut` firmware class in `exopilot/system/hardwared/hardwared.py`, and
-  selfdrived's `big_model_*` gate (`chestnutState` stands in for upstream's `deviceState.chestnutPresent`).
+  selfdrived's `big_model_*` gate. `exopilot/system/hardwared` publishes `deviceState` (started from `IgnitionOn`,
+  the onroad cycle, `chestnutPresent`/`usbState`), as upstream's hardwared does.
   Any big-model failure hands back to the on-board model, which stays loaded.
 - Frames are warped on the CPU (`selfdrive/modeld/warp.py`): upstream's tinygrad warp is compiled for the
   comma 3 cameras and the NPU reads host memory. It matches upstream's compiled warp exactly.
