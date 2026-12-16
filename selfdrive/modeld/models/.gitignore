@@ -5,5 +5,8 @@
 # openpilot 1.0's driving model and its RKNN builds are stored in git (no LFS)
 !driving_supercombo.onnx
 !driving_supercombo_rk.json
-!driving_supercombo_rk3588.rknn
-!driving_supercombo_rk3576.rknn
+# RKNN builds are over GitHub's 100 MB, so git holds them xz-compressed; modeld unpacks on first use
+driving_supercombo_rk*.rknn
+driving_supercombo_rk*.rknn.tmp
+!driving_supercombo_rk3588.rknn.xz
+!driving_supercombo_rk3576.rknn.xz

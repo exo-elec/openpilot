@@ -130,3 +130,36 @@ def test_ka2_plan_path_keeps_010_smoothing():
 def test_every_board_has_a_default_camera():
   for board in ('rk3588', 'rk3576', 'pc'):
     assert (board, 'unknown') in DEVICE_CAMERAS
+
+
+def test_rknn_builds_unpack_from_xz(monkeypatch, tmp_path):
+  # git stores the Scarab RKNN builds xz-compressed (each is over GitHub's 100 MB); modeld unpacks once
+  import lzma
+  repo, data = tmp_path / 'repo', tmp_path / 'data'
+  repo.mkdir()
+  packed = repo / 'driving_supercombo_rk3588.rknn.xz'
+  packed.write_bytes(lzma.compress(b'rknn build'))
+  monkeypatch.setattr(modeld, 'UNPACKED_MODELS', data)
+  monkeypatch.setattr(modeld, '_REPO_MODELS', repo)
+  monkeypatch.setattr(modeld.HARDWARE, 'get_os_version', lambda: 'aarch64')
+  found = modeld._resolve_model('driving_supercombo_rk3588')
+  assert found == repo / 'driving_supercombo_rk3588.rknn' and found.read_bytes() == b'rknn build'
+  assert modeld._resolve_model('driving_supercombo_rk3588') == found   # the second call finds the unpacked file
+
+  found.unlink()
+  repo.chmod(0o555)   # read-only checkout: unpack into /data instead (only checkable where chmod applies)
+  try:
+    if not _writable(repo):
+      found = modeld._resolve_model('driving_supercombo_rk3588')
+      assert found == data / 'driving_supercombo_rk3588.rknn' and found.read_bytes() == b'rknn build'
+  finally:
+    repo.chmod(0o755)
+
+
+def _writable(path: Path) -> bool:
+  try:
+    (path / '.probe').touch()
+    (path / '.probe').unlink()
+    return True
+  except OSError:
+    return False

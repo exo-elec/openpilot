@@ -68,8 +68,13 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    ONNX opset <= 19 and Scarab is opset 20, whose only opset-20 op is `Gelu` (37 nodes: 19 erf, 18 tanh): `prepare`
    now writes each Gelu out as its formula (float16 ones computed in float32, as ONNX Runtime does) and declares
    opset 19. `check`: worst difference relative to the output's scale 7.5e-4 on `outputs`, <= 1e-6 on the state
-   outputs (below float16 precision, which the RKNN build uses). Builds and simulator validation: see the next commit.
-   Unverified until a board runs it: RKNN's data_format for the 3-D state inputs.
+   outputs (below float16 precision, which the RKNN build uses).
+   Also needed: Scarab's one GatherND as a Gather (rknn-toolkit2's own rewrite of it crashes) and its uint8 image
+   tensors as float16 (RKNN aborts on uint8 in a float build; the image path only moves pixels, 0-255 is exact).
+   **Built 2026-12-17**: `driving_supercombo_rk3588.rknn` / `_rk3576.rknn`, ~115 MB each, over GitHub's 100 MB,
+   so git holds them as `.rknn.xz` (~62 MB) and modeld unpacks one on first use (`_resolve_model`). RK3588 in
+   rknn-toolkit2's simulator vs ONNX Runtime, worst relative error: outputs 7e-4, next_state_feat_q 1.5e-3, image
+   and desire state 0. Unverified until a board runs it: NPU speed, and RKNN's data_format for the 3-D state inputs.
 4. **MetaDrive** (done 2026-12-17): `exo-elec/MetaDrive` `3763154`, NGP-8 checks Chestnut through
    `selfdrive/modeld/helpers` (ChestnutGate is gone); NGP-8 run against `dev/NGP10`: PASS.
 5. **Bench, on hardware**: Scarab/KA2 FPS on the NPU; Springbok on a Chestnut; who writes `IgnitionOn` on the car

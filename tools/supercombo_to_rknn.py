@@ -21,7 +21,8 @@
 
 Each SoC needs its own build: never copy an RKNN binary from one SoC to the other.
 modeld loads driving_supercombo_<soc>.rknn with driving_supercombo_rk.json beside it
-(selfdrive/modeld/runners/supercombo_runner.py); commit both builds and the .json (no LFS).
+(selfdrive/modeld/runners/supercombo_runner.py). Commit the .json and both builds as .rknn.xz (no LFS;
+each .rknn is over GitHub's 100 MB): modeld unpacks a .rknn.xz on first use.
 
   python3 tools/supercombo_to_rknn.py prepare
   python3 tools/supercombo_to_rknn.py check
@@ -277,7 +278,10 @@ def convert(target: str, out: Path | None = None) -> Path:
   if rknn.export_rknn(str(out)) != 0:
     raise RuntimeError('rknn export failed')
   rknn.release()
-  print(f'wrote {out}')
+  import lzma
+  packed = out.with_name(out.name + '.xz')   # what git stores: each build is over GitHub's 100 MB
+  packed.write_bytes(lzma.compress(out.read_bytes(), preset=9))
+  print(f'wrote {out} and {packed.name} ({packed.stat().st_size / 1e6:.0f} MB)')
   return out
 
 

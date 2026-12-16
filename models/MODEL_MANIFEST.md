@@ -8,7 +8,9 @@ They are NOT stored in git. Verify downloads with the sha256 checksums below.
 | File | SHA256 | Source | Notes |
 |------|--------|--------|-------|
 | `driving_supercombo.onnx` | `962396e7909556af6a9c7bfb7ad6db01a8d2c8da0760379eb71efda004cb3548` | `commaai/openpilot` tag `v1.0` | Scarab, 69,699,272 bytes; runs on a PC via ONNX Runtime, source of the RKNN builds |
-| `driving_supercombo_rk3588.rknn`, `driving_supercombo_rk3576.rknn`, `driving_supercombo_rk.json` | per build | `tools/supercombo_to_rknn.py` | Scarab on the NPU, one build per SoC (never swap them) |
+| `driving_supercombo_rk3588.rknn` (git: `.rknn.xz`) | `67c6d64c618c014d8a8dddc4c2cb86b3d5a9fda799e37e29367a06a231191324` | `tools/supercombo_to_rknn.py`, rknn-toolkit2 2.5.0, 2026-12-17 | Scarab on the RK3588 NPU, float16; 114,645,425 bytes, stored xz-compressed (62,402,240) and unpacked by modeld on first use |
+| `driving_supercombo_rk3576.rknn` (git: `.rknn.xz`) | `021e74fbe3337cbea5729c4b750082aac862f8dc505f46fc32446a7ffbd854d3` | same | Scarab on the RK3576 NPU; 115,572,849 bytes (xz 62,512,508). Never swap the two builds |
+| `driving_supercombo_rk.json` | `ba5c6c1a6775c26f8a6f3a664b303424e7ee9d3ffd997bc7d3d407f0398a7575` | `supercombo_to_rknn.py prepare` | I/O order, shapes and dtypes the RKNN builds were compiled with (image tensors float16) |
 | `big_driving_tinygrad.pkl` | `165e00a3…` | `selfdrive/modeld/fetch_big_model.py` (not in git: 765 MB, over GitHub's 100 MB file limit) | Springbok, runs only on a Chestnut eGPU |
 
 ## RKNN Models (Rockchip NPU — driving_vision + driving_policy, KA2, used only without a Scarab build)

@@ -16,6 +16,7 @@ os.environ.setdefault('AM_POWER_LIMIT', '100')
 import base64
 import ctypes
 import gc
+import lzma
 import math
 import pickle
 import threading
@@ -66,16 +67,41 @@ BIG_MODEL_TIMEOUT = 60
 _REPO_MODELS = Path(__file__).parent.parent.parent.parent / "models"
 
 
+UNPACKED_MODELS = Path("/data/openpilot/models")
+
+
+def _unpack_xz(packed: Path) -> Path | None:
+  """Unpack model.rknn.xz once (git stores builds over 100 MB compressed), beside it or in UNPACKED_MODELS."""
+  for out in (packed.with_suffix(""), UNPACKED_MODELS / packed.with_suffix("").name):
+    try:
+      if out.exists() and out.stat().st_mtime >= packed.stat().st_mtime:
+        return out
+      out.parent.mkdir(parents=True, exist_ok=True)
+      tmp = out.with_name(out.name + ".tmp")
+      with lzma.open(packed) as src, open(tmp, "wb") as dst:
+        while chunk := src.read(1 << 20):
+          dst.write(chunk)
+      os.replace(tmp, out)
+      cloudlog.warning(f"unpacked {packed} to {out}")
+      return out
+    except OSError:
+      cloudlog.exception(f"cannot unpack {packed} to {out}")
+  return None
+
+
 def _resolve_model(name: str) -> Path | None:
   """Find a model file, RKNN first on the board and ONNX first on a PC."""
   os_version = HARDWARE.get_os_version() or ""
   is_arm = "aarch64" in os_version or "arm" in os_version
   exts = (".rknn", ".onnx") if is_arm else (".onnx", ".rknn")
-  for base in (Path("/data/openpilot/models"), _REPO_MODELS, Path(__file__).parent / "models"):
+  for base in (UNPACKED_MODELS, _REPO_MODELS, Path(__file__).parent / "models"):
     for ext in exts:
       for p in (base / ext[1:] / f"{name}{ext}", base / f"{name}{ext}"):
         if p.exists():
           return p
+        packed = p.with_name(p.name + ".xz")
+        if ext == ".rknn" and packed.exists() and (unpacked := _unpack_xz(packed)) is not None:
+          return unpacked
   return None
 
 
