@@ -1,0 +1,131 @@
+{
+ "base": "c085b8af19438956c15592828bd082803f43dfaf",
+ "modified": {
+  "selfdrive/car/card.py": [
+   5,
+   1
+  ],
+  "selfdrive/controls/controlsd.py": [
+   109,
+   6
+  ],
+  "selfdrive/controls/lib/desire_helper.py": [
+   47,
+   7
+  ],
+  "selfdrive/controls/lib/drive_helpers.py": [
+   3,
+   0
+  ],
+  "selfdrive/controls/lib/longitudinal_mpc_lib/long_mpc.py": [
+   5,
+   4
+  ],
+  "selfdrive/controls/lib/longitudinal_planner.py": [
+   260,
+   9
+  ],
+  "selfdrive/controls/plannerd.py": [
+   29,
+   5
+  ],
+  "selfdrive/controls/radard.py": [
+   18,
+   9
+  ],
+  "selfdrive/debug/cycle_alerts.py": [
+   1,
+   1
+  ],
+  "selfdrive/debug/uiview.py": [
+   1,
+   1
+  ],
+  "selfdrive/locationd/helpers.py": [
+   1,
+   1
+  ],
+  "selfdrive/locationd/torqued.py": [
+   2,
+   1
+  ],
+  "selfdrive/modeld/SConscript": [
+   51,
+   61
+  ],
+  "selfdrive/modeld/modeld.py": [
+   285,
+   140
+  ],
+  "selfdrive/modeld/models/README.md": [
+   29,
+   27
+  ],
+  "selfdrive/selfdrived/alerts_offroad.json": [
+   28,
+   0
+  ],
+  "selfdrive/selfdrived/events.py": [
+   28,
+   3
+  ],
+  "selfdrive/selfdrived/selfdrived.py": [
+   51,
+   6
+  ],
+  "selfdrive/selfdrived/state.py": [
+   3,
+   2
+  ],
+  "selfdrive/test/process_replay/README.md": [
+   2,
+   5
+  ],
+  "selfdrive/test/process_replay/model_replay.py": [
+   2,
+   23
+  ],
+  "selfdrive/test/process_replay/process_replay.py": [
+   1,
+   21
+  ],
+  "selfdrive/test/process_replay/test_fuzzy.py": [
+   1,
+   1
+  ],
+  "selfdrive/test/process_replay/test_processes.py": [
+   1,
+   1
+  ],
+  "selfdrive/test/test_onroad.py": [
+   6,
+   12
+  ]
+ },
+ "deleted": [
+  "selfdrive/modeld/dmonitoringmodeld.py",
+  "selfdrive/modeld/get_model_metadata.py",
+  "selfdrive/modeld/models/big_driving_policy.onnx",
+  "selfdrive/modeld/models/big_driving_vision.onnx",
+  "selfdrive/modeld/models/commonmodel.cc",
+  "selfdrive/modeld/models/commonmodel.h",
+  "selfdrive/modeld/models/commonmodel.pxd",
+  "selfdrive/modeld/models/commonmodel_pyx.pxd",
+  "selfdrive/modeld/models/commonmodel_pyx.pyx",
+  "selfdrive/modeld/models/dmonitoring_model.current",
+  "selfdrive/modeld/models/dmonitoring_model.onnx",
+  "selfdrive/modeld/models/driving_policy.onnx",
+  "selfdrive/modeld/models/driving_vision.onnx",
+  "selfdrive/modeld/runners/tinygrad_helpers.py",
+  "selfdrive/modeld/transforms/loadyuv.cc",
+  "selfdrive/modeld/transforms/loadyuv.cl",
+  "selfdrive/modeld/transforms/loadyuv.h",
+  "selfdrive/modeld/transforms/transform.cc",
+  "selfdrive/modeld/transforms/transform.cl",
+  "selfdrive/modeld/transforms/transform.h",
+  "selfdrive/monitoring/README.md",
+  "selfdrive/monitoring/dmonitoringd.py",
+  "selfdrive/monitoring/helpers.py",
+  "selfdrive/monitoring/test_monitoring.py"
+ ]
+}
