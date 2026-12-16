@@ -19,6 +19,7 @@ from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_I
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.system.version import get_build_metadata, terms_version, training_version
 from openpilot.system.hardware.hw import Paths
+from exopilot.common.param_migration import migrate_renamed_params
 
 
 def manager_init() -> None:
@@ -27,6 +28,7 @@ def manager_init() -> None:
   build_metadata = get_build_metadata()
 
   params = Params()
+  migrate_renamed_params(params.get_param_path())  # saved params move to their unprefixed names (2026-11-12)
   params.clear_all(ParamKeyFlag.CLEAR_ON_MANAGER_START)
   params.clear_all(ParamKeyFlag.CLEAR_ON_ONROAD_TRANSITION)
   params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
@@ -50,6 +52,12 @@ def manager_init() -> None:
     pass
   except PermissionError:
     print(f"WARNING: failed to make {Paths.shm_path()}")
+
+  # mapd's working directory (its offline map tiles)
+  try:
+    os.makedirs(Paths.mapd_root(), exist_ok=True)
+  except PermissionError:
+    print(f"WARNING: failed to make {Paths.mapd_root()}")
 
   # set params
   serial = HARDWARE.get_serial()
@@ -111,6 +119,9 @@ def manager_thread() -> None:
   cloudlog.info({"environ": os.environ})
 
   params = Params()
+  from opendbc.car.car_helpers import interfaces
+  import json
+  params.put("VehicleModelList", json.dumps(sorted(interfaces)))
 
   ignore: list[str] = []
   if params.get("DongleId") in (None, UNREGISTERED_DONGLE_ID):
@@ -125,6 +136,8 @@ def manager_thread() -> None:
   write_onroad_params(False, params)
   ensure_running(managed_processes.values(), False, params=params, CP=sm['carParams'], not_run=ignore)
 
+  from exopilot.system.manager.device_policy import RecordingDelay
+  recording_delay = RecordingDelay()
   started_prev = False
   ignition_prev = False
 
@@ -149,7 +162,8 @@ def manager_thread() -> None:
     started_prev = started
     ignition_prev = ignition
 
-    ensure_running(managed_processes.values(), started, params=params, CP=sm['carParams'], not_run=ignore)
+    delayed = recording_delay.blocked(started, time.monotonic(), params.get("LoggerStartDelay"))
+    ensure_running(managed_processes.values(), started, params=params, CP=sm['carParams'], not_run=ignore + delayed)
 
     running = ' '.join("{}{}\u001b[0m".format("\u001b[32m" if p.proc.is_alive() else "\u001b[31m", p.name)
                        for p in managed_processes.values() if p.proc)
