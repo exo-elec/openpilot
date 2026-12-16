@@ -7,7 +7,9 @@
             driving_supercombo_rk.onnx and driving_supercombo_rk.json (I/O order, shapes,
             dtypes, output_slices). Scarab is opset 20 and rknn-toolkit2 reads <= 19: its only
             opset-20 op, Gelu, is written out as its formula (erf, or tanh for
-            approximate='tanh') and the model is declared opset 19. Needs onnx; runs anywhere.
+            approximate='tanh') and the model is declared opset 19. Its one GatherND (index
+            tuples of length 1) becomes a Gather, which rknn-toolkit2's own rewrite of it crashes on.
+            Needs onnx; runs anywhere.
   check     run the original and the prepared ONNX side by side in ONNX Runtime over N
             stateful frames; they agree to float rounding (Gelu written out).
   convert   build driving_supercombo_<target>.rknn for --target rk3588 / rk3576 with rknn-toolkit2
@@ -43,6 +45,32 @@ FLATTEN = ('new_img', 'state_img_q')           # inputs flattened to 2-D
 FLATTEN_OUT = ('next_state_img_q',)            # outputs flattened to 2-D
 TYPES = {1: 'float32', 2: 'uint8', 10: 'float16'}
 RKNN_OPSET = 19                                # the newest ONNX opset rknn-toolkit2 2.5 loads
+
+
+def gathernd_to_gather(model) -> int:
+  """GatherND with batch_dims 0 and index tuples of length 1 is Gather on axis 0. rknn-toolkit2 2.5's own
+  convert_gathernd_to_gather rule crashes on Scarab's one GatherND ('inputs or outputs must be set')."""
+  import onnx
+  from onnx import helper, numpy_helper
+  graph = model.graph
+  shapes = {v.name: _dims(v) for v in onnx.shape_inference.infer_shapes(model).graph.value_info}
+  shapes.update({t.name: list(t.dims) for t in graph.initializer})
+  axes = 'gathernd__axes_last'
+  graph.initializer.append(numpy_helper.from_array(np.array([-1], np.int64), axes))
+  out, count = [], 0
+  for node in graph.node:
+    batch_dims = next((a.i for a in node.attribute if a.name == 'batch_dims'), 0)
+    idx_shape = shapes.get(node.input[1], []) if node.op_type == 'GatherND' else []
+    if node.op_type != 'GatherND' or batch_dims != 0 or not idx_shape or idx_shape[-1] != 1:
+      out.append(node)
+      continue
+    flat = node.input[1] + '__flat'
+    out += [helper.make_node('Squeeze', [node.input[1], axes], [flat]),
+            helper.make_node('Gather', [node.input[0], flat], [node.output[0]], axis=0, name=node.name)]
+    count += 1
+  del graph.node[:]
+  graph.node.extend(out)
+  return count
 
 
 def lower_gelu(model) -> int:
@@ -131,6 +159,7 @@ def prepare(source: Path = SOURCE, prepared: Path = PREPARED, sidecar: Path = SI
   graph.node.extend([n for n in nodes if n.output[0].endswith('__nchw')] + body +
                     [n for n in nodes if not n.output[0].endswith('__nchw')])
   lower_gelu(model)
+  gathernd_to_gather(model)
   for opset in model.opset_import:
     if opset.domain in ('', 'ai.onnx'):
       opset.version = min(opset.version, RKNN_OPSET)
