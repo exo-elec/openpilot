@@ -9,6 +9,8 @@
             opset-20 op, Gelu, is written out as its formula (erf, or tanh for
             approximate='tanh') and the model is declared opset 19. Its one GatherND (index
             tuples of length 1) becomes a Gather, which rknn-toolkit2's own rewrite of it crashes on.
+            The uint8 image tensors become float16 (they are only moved before a Cast to float16, and
+            0-255 is exact in float16): rknn-toolkit2 aborts on uint8 in a float build.
             Needs onnx; runs anywhere.
   check     run the original and the prepared ONNX side by side in ONNX Runtime over N
             stateful frames; they agree to float rounding (Gelu written out).
@@ -45,6 +47,34 @@ FLATTEN = ('new_img', 'state_img_q')           # inputs flattened to 2-D
 FLATTEN_OUT = ('next_state_img_q',)            # outputs flattened to 2-D
 TYPES = {1: 'float32', 2: 'uint8', 10: 'float16'}
 RKNN_OPSET = 19                                # the newest ONNX opset rknn-toolkit2 2.5 loads
+
+
+def images_to_float16(model) -> list[str]:
+  """Make the uint8 image tensors at the boundary float16. Inside the graph they are only moved (Reshape, Slice,
+  Concat, Gather) until a Cast to float16, and every 0-255 value is exact in float16; rknn-toolkit2 2.5 aborts
+  on uint8 in a float build ('Not Support Dtype: 2'). modeld casts its uint8 frames to the dtype the sidecar names."""
+  import onnx
+  graph = model.graph
+  changed = [v.name for v in list(graph.input) + list(graph.output) if v.type.tensor_type.elem_type == onnx.TensorProto.UINT8]
+  for v in list(graph.input) + list(graph.output):
+    if v.name in changed:
+      v.type.tensor_type.elem_type = onnx.TensorProto.FLOAT16
+  kept = [v for v in graph.value_info if v.type.tensor_type.elem_type != onnx.TensorProto.UINT8]
+  del graph.value_info[:]
+  graph.value_info.extend(kept)
+  moving, frontier = {'Reshape', 'Slice', 'Concat', 'Gather', 'Unsqueeze', 'Squeeze'}, set(changed)
+  while frontier:   # only pixel moves may touch these tensors before a Cast, or float16 would change the result
+    nxt = set()
+    for n in graph.node:
+      if not frontier.intersection(n.input):
+        continue
+      if n.op_type == 'Cast':
+        continue
+      if n.op_type not in moving:
+        raise RuntimeError(f'{n.op_type} {n.name} computes on a uint8 image tensor; float16 would change it')
+      nxt.update(n.output)
+    frontier = nxt
+  return changed
 
 
 def gathernd_to_gather(model) -> int:
@@ -160,6 +190,7 @@ def prepare(source: Path = SOURCE, prepared: Path = PREPARED, sidecar: Path = SI
                     [n for n in nodes if not n.output[0].endswith('__nchw')])
   lower_gelu(model)
   gathernd_to_gather(model)
+  images_to_float16(model)
   for opset in model.opset_import:
     if opset.domain in ('', 'ai.onnx'):
       opset.version = min(opset.version, RKNN_OPSET)
@@ -205,7 +236,7 @@ class _Stepper:
 def _ort_model(path: Path) -> _Stepper:
   import onnxruntime as ort
   sess = ort.InferenceSession(str(path), providers=['CPUExecutionProvider'])
-  types = {'tensor(uint8)': np.uint8, 'tensor(float)': np.float32}
+  types = {'tensor(uint8)': np.uint8, 'tensor(float)': np.float32, 'tensor(float16)': np.float16}
   names = [o.name for o in sess.get_outputs()]
   return _Stepper(lambda inp: dict(zip(names, sess.run(names, inp), strict=True)),
                   {i.name: (tuple(i.shape), np.dtype(types[i.type])) for i in sess.get_inputs()})
