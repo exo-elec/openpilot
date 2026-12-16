@@ -118,3 +118,15 @@ def test_onboard_model_prefers_scarab(monkeypatch, tmp_path):
     raise RuntimeError('npu')
   monkeypatch.setattr(modeld, 'ScarabModelState', broken)
   assert modeld.load_onboard_model(None) == 'ka2'
+
+
+def test_ka2_plan_path_keeps_010_smoothing():
+  plan = np.zeros((1, 33, 15), np.float32)
+  prev = modeld.log.ModelDataV2.Action(desiredCurvature=0.01)
+  out = modeld.get_action_from_model({'plan': plan}, prev, 0.3, 0.5, 20.)
+  assert 0. < out.desiredCurvature < 0.01  # smoothed toward 0 over 0.1 s, not jumped
+
+
+def test_every_board_has_a_default_camera():
+  for board in ('rk3588', 'rk3576', 'pc'):
+    assert (board, 'unknown') in DEVICE_CAMERAS

@@ -57,6 +57,7 @@ PROCESS_NAME = "selfdrive.modeld.modeld"
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
 
 LAT_SMOOTH_SECONDS = 0.0
+KA2_LAT_SMOOTH_SECONDS = 0.1  # 0.10's value, for the plan-based KA2 path
 LONG_SMOOTH_SECONDS = 0.3
 MIN_LAT_CONTROL_SPEED = 0.3
 BIG_MODEL_TIMEOUT = 60
@@ -104,7 +105,8 @@ def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.
   stop = should_stop(v_ego, desired_accel)
   desired_accel = smooth_value(desired_accel, prev_action.desiredAcceleration, LONG_SMOOTH_SECONDS)
   if v_ego > MIN_LAT_CONTROL_SPEED:
-    desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, LAT_SMOOTH_SECONDS)
+    lat_smooth = LAT_SMOOTH_SECONDS if 'action' in model_output else KA2_LAT_SMOOTH_SECONDS
+    desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, lat_smooth)
   else:
     desired_curvature = prev_action.desiredCurvature
 
@@ -569,7 +571,8 @@ def main(demo=False):
       lat_delay = sm["liveDelay"].lateralDelay + LAT_SMOOTH_SECONDS
       if sm.updated["liveCalibration"] and sm.seen['roadCameraState']:
         device_from_calib_euler = np.array(sm["liveCalibration"].rpyCalib, dtype=np.float32)
-        dc = DEVICE_CAMERAS[(device_type, str(sm['roadCameraState'].sensor))]
+        # a sensor the table does not list falls back to the board's default cameras
+        dc = DEVICE_CAMERAS.get((device_type, str(sm['roadCameraState'].sensor)), DEVICE_CAMERAS[(device_type, 'unknown')])
         main_intrinsics = dc.ecam.intrinsics if main_wide_camera else dc.fcam.intrinsics
         model_transform_main = get_warp_matrix(device_from_calib_euler, main_intrinsics, False).astype(np.float32)
         model_transform_extra = get_warp_matrix(device_from_calib_euler, dc.ecam.intrinsics, True).astype(np.float32)
