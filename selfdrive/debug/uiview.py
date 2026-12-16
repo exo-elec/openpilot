@@ -3,14 +3,14 @@ import time
 
 from cereal import car, log, messaging
 from openpilot.common.params import Params
-from openpilot.system.manager.process_config import managed_processes
+from exopilot.system.manager.process_config import managed_processes
 from openpilot.system.hardware import HARDWARE
 
 if __name__ == "__main__":
   CP = car.CarParams(notCar=True, wheelbase=1, steerRatio=10)
   Params().put("CarParams", CP.to_bytes())
 
-  procs = ['camerad', 'ui', 'modeld', 'calibrationd', 'plannerd']
+  procs = ['v4l2d', 'ui', 'modeld', 'calibrationd', 'plannerd', 'monod']
   for p in procs:
     managed_processes[p].start()
 

@@ -45,8 +45,8 @@ def test_cereal_chestnut_schema_and_services():
 
   schema_text = (Path(__file__).resolve().parents[2] / 'cereal' / 'log.capnp').read_text()
   no_comments = '\n'.join(line.split('#')[0] for line in schema_text.splitlines())
+  # the Rockchip boards publish no deviceState: selfdrived reads chestnutState instead of deviceState.chestnutPresent
   for struct_hdr, required in (
-    ('struct DeviceState', ('chestnutPresent', 'usbState')),
     ('struct Event ', ('chestnutState', 'chestnutGpuState')),
   ):
     m = re.search(struct_hdr + r'.*?\n\}', no_comments, re.S)
@@ -104,12 +104,11 @@ def test_chestnut_usb_ids_and_status_alerts():
   assert alerts['Offroad_ChestnutOverheated'][0] is True
 
 
-def test_ngp10_has_no_bigmodeld_or_plp():
+def test_no_bigmodeld():
+  # Springbok runs inside modeld, as upstream; the phone-run big model and its daemon are gone
   root = Path(__file__).resolve().parents[2]
-  src = (root / 'system' / 'manager' / 'process_config.py').read_text()
+  src = (root / 'exopilot' / 'system' / 'manager' / 'process_config.py').read_text()
   assert 'bigmodeld' not in src
-  assert 'plpd' not in src
-  assert not (root / 'exopilot' / 'system' / 'plp').exists()
   assert not (root / 'exopilot' / 'selfdrive' / 'modeld' / 'bigmodel').exists()
 
 

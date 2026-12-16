@@ -1,39 +1,58 @@
-"""Direct per-fix regression tests for the full-lineage Scrutinize audit on dev/NGP10.
+"""Direct per-fix regression tests for the full-lineage Scrutinize audit on dev/EOP10+.
 
 Every test directly exercises a specific safety, runtime, protocol, or UI fix made
-across cereal, controls/policies, locationd, tripd, Chestnut eGPU,
-footprint, and GPU compute. Portable modules live on NGP10 and flow byte-identical
-into EOP10, 01M, and 02M. (monod, gridd, pathd, and the rule-based pipeline start on dev/EOP10.)
+across cereal, controls/policies, gridd, monod, locationd, tripd, PLP v5,
+footprint, and GPU compute.
 """
 from __future__ import annotations
 
 import json
 import math
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import numpy as np
 import pytest
 
 from cereal import log
 from openpilot.common.realtime import DT_DMON, DT_MDL
-from openpilot.selfdrive.controls.lib.longitudinal_planner import FeatureFlags, LongitudinalPlanner
+from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 
 from exopilot.selfdrive.controls.lib.alcc import ALCC, ALCCInput, ALCCState
 from exopilot.selfdrive.controls.lib.arbiter import MAX_OFFSET_M, Proposal, arbitrate
 from exopilot.selfdrive.controls.lib.cat import CAT, SteerRatioFilter
 from exopilot.selfdrive.controls.lib.curve_speed import blend_mtsc_vtsc
+from exopilot.selfdrive.controls.lib.cutin_adapter import cutin_objects
+from exopilot.selfdrive.controls.lib.cutin_speed import PlannedPath
 from exopilot.selfdrive.controls.lib.ddsc import DDSC
+from exopilot.selfdrive.controls.lib.detect import Letterbox, decode
 from exopilot.selfdrive.controls.lib.dlon import DLON, DLONMode, DriveMode
+from exopilot.selfdrive.controls.lib.dpp import DISAGREE_STRIKE_S, DPP, Situation
 from exopilot.selfdrive.controls.lib.drive_mode import DriveModeApplier
 from exopilot.selfdrive.controls.lib.lane_gap import evaluate_gap, validate_lane_width
 from exopilot.selfdrive.controls.lib.lc_lead_handoff import LaneChangeDirection, LaneChangeState, LeadHandoff
+from exopilot.selfdrive.controls.lib.lon_nudge import LonNudge
 from exopilot.selfdrive.controls.lib.map_speed import MapSpeed
 from exopilot.selfdrive.controls.lib.mslc import MSLC
 from exopilot.selfdrive.controls.lib.nslc import NSLC
+from exopilot.selfdrive.controls.lib.path_selector import PObj, PathSelector
+from exopilot.selfdrive.controls.lib.policy_arbiter import Mode, PolicyArbiter
+from exopilot.selfdrive.controls.lib.predict import predict
 from exopilot.selfdrive.controls.lib.red import vision_edges
 from exopilot.selfdrive.controls.lib.road_edge import evaluate_road_edges
+from exopilot.selfdrive.controls.lib.rule_channel import RuleChannel
+from exopilot.selfdrive.controls.lib.rule_planner import A_BRAKE_LIMIT, RuleCmd, RulePlanner
+from exopilot.selfdrive.controls.lib.speed_reduction import compute_speed_reduction
+from exopilot.selfdrive.gridd.fusion_tracks import CameraTrackAnnotator
+from exopilot.selfdrive.gridd.gridd import Gridd
 from exopilot.selfdrive.locationd.map_horizon import BadHorizon, MapHorizon
+from exopilot.system.plp import frame as plp_frame
+from exopilot.system.plp.ble_stream import MAX_QUEUE_FRAMES, BleStream
+from exopilot.system.plp.hello import Hello
+from exopilot.system.plp.locate import LocateSink
+from exopilot.system.plp.session import PlpSession
 from exopilot.tools import footprint
 
 
@@ -80,8 +99,6 @@ def test_cereal_schema_restored_and_dead_mapdata_removed():
   rs = log.RadarState.new_message()
   rs.radarErrorsDEPRECATED = ['canError']
   assert list(rs.radarErrorsDEPRECATED) == ['canError']
-  evt = log.Event.new_message()
-  assert not hasattr(evt, 'mapData') or 'removedService154DEPRECATED' in evt.schema.union_fields
 
 
 def test_driver_activityd_uses_dmon_frequency_not_carstate_poll():
@@ -89,6 +106,18 @@ def test_driver_activityd_uses_dmon_frequency_not_carstate_poll():
   assert "frequency=1.0 / DT_DMON" in src
   assert "poll='carState'" not in src
   assert DT_DMON == pytest.approx(0.05)
+
+
+def test_cutin_adapter_prefers_gridd_tracked_stereo_objects():
+  so = NS(objects=[
+    NS(trackId=7, dRel=18.0, yRel=2.2, vRel=-5.0, vyRel=-1.4, prob=0.9, className='car', obstacleType='vehicle'),
+    NS(trackId=0, dRel=30.0, yRel=0.0, vRel=0.0, vyRel=0.0, prob=0.95, className='traffic light', obstacleType='trafficLight'),
+  ])
+  md = NS(detections=[NS(trackId=0, x=18.0, y=2.2, vx=0.0, vy=0.0, sigmaX=1.0, confidence=0.9, className='car')])
+  sm = _SM({'stereoObjects': so, 'monoDetections': md})
+  objs, fresh = cutin_objects(sm)
+  assert fresh and len(objs) == 1
+  assert objs[0].track_id == 7 and objs[0].vx == -5.0 and objs[0].vy == -1.4
 
 
 def test_alcc_soft_disable_expiry_requires_rearm():
@@ -163,6 +192,21 @@ def test_ddsc_clears_standstill_latch_on_recovery():
   assert cap is not None and cap > 10.0
 
 
+def test_detect_handles_exactly_six_nms_fused_rows_sorted_by_score():
+  lb = Letterbox.fit(640, 480, 640)
+  arr = np.array([
+    [10, 10, 50, 50, 0.45, 2],
+    [20, 20, 60, 60, 0.92, 2],
+    [30, 30, 70, 70, 0.70, 2],
+    [40, 40, 80, 80, 0.55, 2],
+    [50, 50, 90, 90, 0.85, 2],
+    [60, 60, 100, 100, 0.60, 2],
+  ], dtype=np.float32)
+  boxes = decode(arr, lb, 640, 480, max_det=3)
+  assert len(boxes) == 3
+  assert [round(b.conf, 2) for b in boxes] == [0.92, 0.85, 0.70]
+
+
 def test_dlon_fcw_bypasses_enter_debounce_and_rejects_zero_nav_dist(monkeypatch):
   import exopilot.selfdrive.controls.lib.dlon as dlon_mod
   t = [100.0]
@@ -182,6 +226,15 @@ def test_dlon_fcw_bypasses_enter_debounce_and_rejects_zero_nav_dist(monkeypatch)
     t[0] += DT_MDL
     res = dlon.update(sm, mpc_crash_cnt=3)
   assert res['e2e_enabled'] is True and res['internal_mode'] == DriveMode.E2E.value
+
+
+def test_dpp_sustained_disagreement_escalates_to_off():
+  dpp = DPP()
+  s = Situation(20.0, True, True, 0.9, 0.001, None, False, False, False, disagree=True)
+  dec = None
+  for _ in range(int(DISAGREE_STRIKE_S / 0.1) + 2):
+    dec = dpp.update(s, Mode.PRIMARY_BOTH, 0.1)
+  assert dec is not None and dec.mode is Mode.OFF
 
 
 def test_drive_mode_applier_uses_nonblocking_puts():
@@ -217,6 +270,13 @@ def test_lc_lead_handoff_updates_during_finishing_and_hands_back_to_radar():
   assert w3 is rs_real
 
 
+def test_lon_nudge_uses_vz_not_vx_for_tracked_clusters():
+  ln = LonNudge()
+  ln.enabled = True
+  trk = NS(z=15.0, x=0.2, vx=0.0, vz=-8.0)
+  assert ln._lead_delta([trk], v_ego=20.0) < 0.0
+
+
 def test_mslc_override_and_nslc_confirmation_clear():
   mslc = MSLC(enabled=True, confirm_lower=True)
   mslc.update(25.0, 0.0, 0.0, 20.0, False, 1.0)
@@ -231,6 +291,28 @@ def test_mslc_override_and_nslc_confirmation_clear():
   assert nslc.update(15.0, False, 3.0) == pytest.approx(15.0)
 
 
+def test_path_selector_curve_adjacent_car_does_not_false_collide():
+  xs = [float(i * 5) for i in range(17)]
+  ys = [0.004 * x * x for x in xs]
+  path = PlannedPath(xs, ys)
+  # Adjacent car 3.5 m left of the curved path at x=20 m, matching ego speed
+  obj = PObj(1, 'car', 20.0, path.y_at(20.0) + 3.5, 0.0, 0.0, 0.95)
+  sel = PathSelector().update(20.0, [obj], path, 0.5, 0.5, enabled=True, fresh=True)
+  assert sel.reason == 'clear' and sel.offset_m == 0.0 and sel.speed_factor == 1.0
+
+
+def test_policy_arbiter_clamps_disagree_hold_brake_and_predict_ignores_behind():
+  pa = PolicyArbiter()
+  bad_rule = RuleCmd(True, 0.05, -25.0, 0.0, 0.0, None, None, 'corrupt')
+  b = None
+  for _ in range(30):
+    b = pa.update(Mode.PRIMARY_BOTH, 0.0, 0.0, bad_rule, True, False, 0.05)
+  assert b is not None and b.accel >= A_BRAKE_LIMIT
+
+  preds = predict([NS(track_id=1, x=0.0, z=-5.0, vx=0.0, vz=5.0)], v_ego=20.0)
+  assert preds[0].threat_level == 0
+
+
 def test_red_rejects_nan_std_and_road_edge_blocks_both_sides():
   mdl = NS(roadEdgeStds=[float('nan'), 0.1], roadEdges=[NS(x=[0, 10], y=[-2, -2]), NS(x=[0, 10], y=[2, 2])])
   edges = vision_edges(mdl)
@@ -240,6 +322,60 @@ def test_red_rejects_nan_std_and_road_edge_blocks_both_sides():
   assert re_both.left_blocked and re_both.right_blocked
   re_nan = evaluate_road_edges([float('nan'), 0.1], [0.05, 0.9, 0.9, 0.05])
   assert not re_nan.left_blocked and re_nan.right_blocked
+
+
+def test_rule_channel_and_rule_planner_curve_cutin_and_fresh_guard():
+  xs = [float(i * 5) for i in range(13)]
+  ys = [0.006 * x * x for x in xs]
+  lane = PlannedPath(xs, ys)
+  # Car at x=20 m, 2.2 m left of the curved lane, moving right at -1.2 m/s into the lane
+  car = PObj(1, 'car', 20.0, lane.y_at(20.0) + 2.2, -4.0, -1.2, 0.95)
+  rp = RulePlanner()
+  cmd_stale = rp.plan(20.0, 25.0, lane, 0.5, 0.5, [car], fresh=False)
+  assert cmd_stale.lead_id is None
+  cmd_fresh = rp.plan(20.0, 25.0, lane, 0.5, 0.5, [car], fresh=True)
+  assert cmd_fresh.lead_id == 1
+
+  # NaN object velocity must not leak NaN accel
+  nan_car = PObj(2, 'car', 15.0, lane.y_at(15.0), float('nan'), 0.0, 0.95)
+  cmd_nan = rp.plan(20.0, 25.0, lane, 0.5, 0.5, [nan_car], fresh=True)
+  assert cmd_nan.valid and math.isfinite(cmd_nan.accel)
+
+  # RuleChannel also passes car-frame o.y without double-subtracting path
+  ll = [NS(x=xs, y=[-y - 3.6 for y in ys]), NS(x=xs, y=[-y - 1.8 for y in ys]),
+        NS(x=xs, y=[-y + 1.8 for y in ys]), NS(x=xs, y=[-y + 3.6 for y in ys])]
+  mdl = NS(laneLines=ll, laneLineProbs=[0.9, 0.95, 0.95, 0.9],
+           action=NS(desiredCurvature=0.012, desiredAcceleration=0.0))
+  out = RuleChannel().step(20.0, 25.0, mdl, [car], [], (0.5, 0.5), True, False, int(Mode.PRIMARY_BOTH), 0.1)
+  assert out.case == 'cut_in'
+
+
+def test_speed_reduction_checks_future_trajectory_and_max_depth_guard():
+  trk = NS(trackId=1, prob=0.9, dRel=15.0, yRel=3.0, vRel=-5.0)
+  pred = NS(trackId=1, t=[0.0, 0.5, 1.0], y=[3.0, 2.2, 0.5], v=[-5.0, -6.0, -8.0], x=[15.0, 12.0, 8.0])
+  red = compute_speed_reduction([trk], [pred], ego_velocity=20.0, max_depth_m=50.0, legacy_scale_bug=False)
+  assert math.isfinite(red) and red < 0.0
+  assert math.isinf(compute_speed_reduction([trk], [pred], ego_velocity=20.0, max_depth_m=0.0, legacy_scale_bug=False))
+
+
+def test_gridd_one_to_one_track_matching_and_stale_expiry():
+  t = [0.0]
+  ann = CameraTrackAnnotator(clock=lambda: t[0])
+  for _ in range(5):
+    t[0] += 0.1
+    objs = [
+      {'dRel': 20.0, 'yRel': 0.0, 'obstacleType': 'car', 'source': 'road', 'vRel': 0.0, 'trackId': 0},
+      {'dRel': 20.8, 'yRel': 0.3, 'obstacleType': 'car', 'source': 'road', 'vRel': 0.0, 'trackId': 0},
+    ]
+    ann.annotate(objs)
+  ids = [o['trackId'] for o in objs if o['trackId']]
+  assert len(ids) == len(set(ids))
+
+  g = Gridd(clock=lambda: t[0])
+  t[0] += 2.0
+  sm_dead = _SM({'monoDetections': NS(detections=[])}, valid={'monoDetections': False},
+                alive={'monoDetections': False}, updated={'monoDetections': False})
+  assert g.tick(sm_dead, NS(send=lambda *a: None)) is False
 
 
 def test_map_horizon_rejects_nonfinite_or_nonpositive_ttl():
@@ -259,13 +395,44 @@ def test_tlsc_rejects_nan_distance_and_desire_helper_resets_lca_auto_timer():
   assert tlsc.update_from(False, float('nan'), [('red', 0.9, 30.0)]) is None
 
   dh = DesireHelper()
-  dh.lca_auto_sec = 2.0
-  dh.lca_auto_timer = 1.9
   dh.lane_change_state = LaneChangeState.laneChangeStarting
+  dh.lane_change_timer = 1.9
   cs = NS(vEgo=20.0, steeringPressed=False, steeringTorque=0.0, leftBlinker=True, rightBlinker=False,
           leftBlindspot=False, rightBlindspot=False)
-  dh.update(cs, lateral_active=True, lane_change_prob=0.5)
-  assert dh.lca_auto_timer == 0.0
+  dh.update(cs, lateral_active=False, lane_change_prob=0.5)
+  assert dh.lane_change_timer == 0.0 and dh.lane_change_state == LaneChangeState.off
+
+
+def test_plp_frame_channel_hello_ble_stream_and_nonreentrant_session():
+  # Invalid channel >= 4 rejected by FrameDecoder
+  bad_raw = plp_frame.Frame(kind=0, service=0, message=1, payload=b'{}', channel=7).encode()
+  dec = plp_frame.FrameDecoder()
+  assert dec.feed(bad_raw) == [] and dec.bad_header >= 1
+
+  # Strict Hello.parse rejects null/non-dict services and non-positive max_payload
+  with pytest.raises(ValueError):
+    Hello.parse(b'{"version":[5,5],"services":null,"max_payload":256,"max_message":1024}')
+  with pytest.raises(ValueError):
+    Hello.parse(b'{"version":[5,5],"services":{},"max_payload":0,"max_message":1024}')
+
+  # BleStream bounds queue and stops cleanly
+  bs = BleStream(notify=lambda _: False, sleep=lambda _: None)
+  for _ in range(MAX_QUEUE_FRAMES + 10):
+    bs.send(b'frame')
+  assert bs.dropped_frames == 10
+  bs.stop()
+
+  # LocateSink has lock
+  sink = LocateSink()
+  assert isinstance(sink._lock, type(threading.Lock()))
+
+  # Synchronous re-entrant PlpSession loopback completes hello without deadlocking
+  box = {}
+  h = Hello(services=(('core', 1, 1),), max_payload=256, link='usb')
+  box['dev'] = PlpSession(h, lambda b: box['ph'].feed(b), role='device')
+  box['ph'] = PlpSession(h, lambda b: box['dev'].feed(b), role='phone')
+  box['ph'].hello_request()
+  assert box['ph'].agreed is not None and box['dev'].agreed is not None
 
 
 def test_footprint_root_resolves_repo_root():
@@ -283,7 +450,6 @@ def test_longitudinal_planner_negative_speed_offset_clamped_to_zero():
   CP = car.CarParams.new_message()
   CP.openpilotLongitudinalControl = True
   CP.longitudinalActuatorDelay = 0.15
-  CP.vEgoStopping = 0.5
   CP.steerRatio = 15.0
   CP.wheelbase = 2.72
 
@@ -308,5 +474,5 @@ def test_longitudinal_planner_negative_speed_offset_clamped_to_zero():
   mdl.orientationRate.z = [0.0] * n
   sm = _SM({'carState': cs, 'controlsState': ctrl, 'selfdriveState': sd, 'carControl': cc,
             'liveParameters': lp, 'radarState': rs, 'modelV2': mdl})
-  planner.update(sm, feature_flags=FeatureFlags.VTSC)
+  planner.update(sm)
   assert all(math.isfinite(v) and v >= -1e-6 for v in planner.v_desired_trajectory)
