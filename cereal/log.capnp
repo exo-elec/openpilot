@@ -1,7 +1,7 @@
-using Cxx = import "./include/c++.capnp";
+using Cxx = import "/include/c++.capnp";
 $Cxx.namespace("cereal");
 
-using Car = import "car.capnp";
+using Car = import "/car.capnp";
 using Legacy = import "legacy.capnp";
 using Custom = import "custom.capnp";
 
@@ -130,6 +130,18 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     userBookmark @95;
     excessiveActuation @96;
     audioFeedback @97;
+    # Ordinals 98-108 match dev/EOP10 so logs stay readable across branches; capnp enums have no gaps.
+    reserved98DEPRECATED @98;
+    reserved99DEPRECATED @99;
+    bigModelLoading @100;
+    reserved101DEPRECATED @101;
+    bigModelFailed @102;
+    lkasEnable @103;
+    lkasDisable @104;
+    manualSteeringRequired @105;
+    controlsMismatchLateral @106;
+    greenLightAlert @107;
+    leadDepartingAlert @108;
 
     soundsUnavailableDEPRECATED @47;
   }
@@ -467,6 +479,10 @@ struct CanData {
 struct DeviceState @0xa4d8b5af2aa492eb {
   deviceType @45 :InitData.DeviceType;
 
+  # usb / chestnut eGPU
+  chestnutPresent @50 :Bool;
+  usbState @51 :UsbState;
+
   networkType @22 :NetworkType;
   networkInfo @31 :NetworkInfo;
   networkStrength @24 :NetworkStrength;
@@ -550,6 +566,29 @@ struct DeviceState @0xa4d8b5af2aa492eb {
     wwanRx @1 :Int64;
   }
 
+  struct UsbState {
+    devices @0 :List(Device);
+    connected @1 :Bool;
+
+    struct Device {
+      busnum @0 :UInt8;
+      devnum @1 :UInt8;
+      vendorId @2 :UInt16;
+      productId @3 :UInt16;
+      speedMbps @4 :UInt16;
+      manufacturer @6 :Text;
+      product @5 :Text;
+      linkErrorCount @7 :UInt16;
+      usb3Lane @8 :Usb3Lane;
+
+      enum Usb3Lane {
+        unknown @0;
+        a @1;
+        b @2;
+      }
+    }
+  }
+
   # deprecated
   cpu0DEPRECATED @0 :UInt16;
   cpu1DEPRECATED @1 :UInt16;
@@ -570,6 +609,20 @@ struct DeviceState @0xa4d8b5af2aa492eb {
   usbOnlineDEPRECATED @12 :Bool;
   ambientTempCDEPRECATED @30 :Float32;
   nvmeTempCDEPRECATED @35 :List(Float32);
+}
+
+struct ChestnutState {
+  tempC @0 :Float32;
+  memoryTempC @1 :Float32;
+  powerDrawW @2 :Float32;
+  powerLimitW @3 :Float32;
+  gpuUsagePercent @4 :UInt8;
+  gpuClockMhz @5 :UInt16;
+  fanSpeedRpm @6 :UInt16;
+  pcieLtssm @7 :UInt8;
+  supplyVoltage @8 :UInt16;  # mV
+  supplyCurrent @9 :Int16;   # mA
+  supplyFault @10 :Bool;
 }
 
 struct PandaState @0xa7649e2575e4591e {
@@ -865,6 +918,12 @@ struct ControlsState @0x97ff69c53601abf1 {
   curvature @37 :Float32;  # path curvature from vehicle model
   desiredCurvature @61 :Float32;  # lag adjusted curvatures used by lateral controllers
   forceDecel @51 :Bool;
+  alccActive @67 :Bool;
+
+  # DLAT: Dynamic Lateral Profile -- automatic Laneful/Laneless confidence
+  # arbitration. Always-on behavior of this branch; no user-selectable mode.
+  dlatUseLaneless @68 :Bool;    # resolved laneless state actually in effect
+  dlatLaneConfidence @69 :Float32;
 
   lateralControlState :union {
     pidState @53 :LateralPIDState;
@@ -1024,6 +1083,9 @@ struct DrivingModelData {
 
   path @5 :PolyPath;
 
+  # the model that produced this frame is the big one (Springbok on the Chestnut eGPU); upstream v1.0's ordinal
+  big @8 :Bool;
+
   struct PolyPath {
     xCoefficients @0 :List(Float32);
     yCoefficients @1 :List(Float32);
@@ -1089,6 +1151,9 @@ struct ModelDataV2 {
 
   # e2e lateral planner
   action @26: Action;
+  # the model that produced this frame is the big one (the phone over
+  # USB); upstream's ordinal and name
+  big @27 :Bool;
 
   gpuExecutionTimeDEPRECATED @17 :Float32;
   navEnabledDEPRECATED @22 :Bool;
@@ -1251,7 +1316,25 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
   shouldStop @37: Bool;
   allowThrottle @38: Bool;
   allowBrake @39: Bool;
+  dlonMode @40 :Text;  # DEPRECATED: free-form string, use dlonModeKind; remove after one release
+  dlonE2EEnabled @41 :Bool;
+  dlonForceStop @42 :Bool;
+  tjaActive @43 :Bool;
+  tjaCutIn @44 :Bool;
+  tjaDesiredGap @45 :Float32;
 
+  # BRSC: Bumpy Road Speed Controller (vertical-IMU roughness policy, shared via exopilot/selfdrive/controls/lib)
+  brscActive @46 :Bool;
+  brscSpeed @47 :Float32;
+  brscRoughness @48 :Float32;
+
+  dlonModeKind @49 :DlonModeKind;
+  enum DlonModeKind {
+    disabled @0;
+    chill @1;
+    experimental @2;
+    auto @3;
+  }
 
   solverExecutionTime @35 :Float32;
 
@@ -2500,6 +2583,74 @@ struct Touch {
   value @4 :Int32;
 }
 
+# Fused camera objects (same structs and ids as EOP10). EOP10's gridd publishes them; on NGP10 `gridd` does
+# (exopilot/selfdrive/gridd/gridd.py), tracking monod's detections so pathd reads the same message everywhere.
+struct CameraObject @0xf3d1e4a9b2c5d6e7 {
+  trackId @0 :UInt64;
+  dRel @1 :Float32;
+  yRel @2 :Float32;
+  vRel @3 :Float32;
+  prob @4 :Float32;
+  x @5 :List(Float32);
+  y @6 :List(Float32);
+  v @7 :List(Float32);
+  xStd @8 :Float32;
+  yStd @9 :Float32;
+  vStd @10 :Float32;
+  depthSource @11 :DepthSource = unknown;  # How depth was computed
+  obstacleType @12 :ObstacleType = unknown;   # Type of obstacle (for control strategy)
+  trafficLightState @13 :TrafficLightState = unknown;  # Classified signal color (if traffic light)
+  trafficLightConfidence @14 :Float32;  # Confidence for the classified traffic light state
+  aRel @15 :Float32;  # Longitudinal relative acceleration (m/s^2), negative = braking; fused from radar4d
+
+  enum DepthSource {
+    bboxCenter @0;          # Fallback: depth from bbox center (legacy, less accurate for overlapping objects)
+    maskMedian @1;          # Preferred: median depth from segmentation mask pixels (accurate for overlapping objects)
+    stereoTriangulation @2; # Future: direct triangulation from dual stereo views
+    unknown @3;             # Unspecified depth source (legacy / not set)
+  }
+
+  enum ObstacleType {
+    unknown @0;       # Unknown/unclassified obstacle
+    vehicle @1;       # Vehicle (car, truck, bus, van)
+    motorcycle @2;    # Motorcycle, scooter, bicycle
+    person @3;        # Person, pedestrian, cyclist
+    animal @4;        # Dog, cat, cow, buffalo, elephant (common in Thailand)
+    bump @5;          # Small bump on road (< 15cm height from depth)
+    speedBump @6;     # Speed bump (long + wide geometry)
+    debris @7;        # Small debris/object on road
+    cone @8;          # Traffic cone, barrier, construction marker
+    tollGate @9;      # Highway toll gate/barrier (vertical obstacle from voxel, height > 1.5m)
+    trafficLight @10; # Traffic signal head detected via stereo YOLO + classifier
+  }
+
+  enum TrafficLightState {
+    unknown @0;   # Not classified / not a traffic signal
+    red @1;       # Red light lit
+    yellow @2;    # Yellow/amber light lit
+    green @3;     # Green light lit
+  }
+
+  enum LaneZone {
+    unknown       @0;
+    ego           @1;
+    adjLeft       @2;
+    adjRight      @3;
+    farLeft       @4;
+    farRight      @5;
+    shoulderLeft  @6;
+    shoulderRight @7;
+  }
+  laneZone @16 :LaneZone = unknown;
+  vyRel @17 :Float32; # Lateral relative speed (m/s), left positive; gridd's Kalman track of camera objects (0 = unknown)
+  className @18 :Text; # Original detector class; empty on legacy/radar-only objects
+}
+
+struct StereoObjects @0xa1b2c3d4e5f67890 {
+  # Objects from stereo pair (left+right front cameras with depth)
+  objects @0 :List(CameraObject);
+}
+
 struct Event {
   logMonoTime @0 :UInt64;  # nanoseconds
   valid @67 :Bool = true;
@@ -2598,6 +2749,13 @@ struct Event {
     userBookmark @93 :UserBookmark;
     bookmarkButton @148 :UserBookmark;
     audioFeedback @149 :AudioFeedback;
+    removedService150DEPRECATED @150 :Void;
+    monoDetections @151 :Custom.MonoDetections;   # EOP10 has this at @218
+    pathAdjust @152 :Custom.PathAdjust;           # ExoPilot pathd add-on (publish-only)
+    stereoObjects @153 :StereoObjects;            # fused camera objects (EOP10: gridd @155)
+    removedService154DEPRECATED @154 :Void;       # former Python mapd (replaced by third_party/mapd)
+    chestnutState @155 :ChestnutState;
+    chestnutGpuState @156 :ChestnutState;
 
     # *********** debug ***********
     testJoystick @52 :Joystick;
@@ -2639,9 +2797,9 @@ struct Event {
     customReserved14 @140 :Custom.CustomReserved14;
     customReserved15 @141 :Custom.CustomReserved15;
     customReserved16 @142 :Custom.CustomReserved16;
-    customReserved17 @143 :Custom.CustomReserved17;
-    customReserved18 @144 :Custom.CustomReserved18;
-    customReserved19 @145 :Custom.CustomReserved19;
+    mapdExtendedOut @143 :Custom.MapdExtendedOut;
+    mapdIn @144 :Custom.MapdIn;
+    mapdOut @145 :Custom.MapdOut;
 
     # *********** legacy + deprecated ***********
     model @9 :Legacy.ModelData; # TODO: rename modelV2 and mark this as deprecated

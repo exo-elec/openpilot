@@ -22,12 +22,20 @@ _services: dict[str, tuple] = {
   "temperatureSensor2": (True, 2., 200),
   "gpsNMEA": (True, 9.),
   "deviceState": (True, 2., 1),
+  "chestnutState": (True, 10., 1),
+  "chestnutGpuState": (False, 10.),
   "touch": (True, 20., 1),
   "can": (True, 100., 2053),  # decimation gives ~3 msgs in a full segment
   "controlsState": (True, 100., 10),
   "selfdriveState": (True, 100., 10),
   "pandaStates": (True, 10., 1),
   "peripheralState": (True, 2., 1),
+  "mapdOut": (True, 20., 20),           # offline OSM mapd (third_party/mapd): limits, curve speeds, road
+  "mapdExtendedOut": (False, 1.),       # mapd: download progress, path, settings
+  "mapdIn": (False, 0.),                # to mapd: downloads, settings
+  "stereoObjects": (True, 20., 5),     # fused camera objects (gridd / gridd)
+  "pathAdjust": (True, 20., 5),         # exopilot pathd add-on
+  "monoDetections": (True, 20., 5),    # road-camera YOLO detections (exopilot monod)
   "radarState": (True, 20., 5),
   "roadEncodeIdx": (False, 20., 1),
   "liveTracks": (True, 20.),
