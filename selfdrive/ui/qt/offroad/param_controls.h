@@ -8,18 +8,17 @@
 #include <string>
 
 #include <QDoubleSpinBox>
-#include <QSignalBlocker>
 #include <QSpinBox>
 
-#include "selfdrive/ui/qt/widgets/controls.h"
 #include "selfdrive/ui/qt/palette.h"
+#include "selfdrive/ui/qt/widgets/controls.h"
 
 class ParamSpinBoxControl : public AbstractControl {
   Q_OBJECT
 public:
   ParamSpinBoxControl(const QString &param, const QString &title, const QString &desc, const QString &icon,
                       int min, int max, int step, const QString &suffix = "", const QString &placeholder = "",
-                      int default_value = 0) : AbstractControl(title, desc, icon), default_val(default_value) {
+                      int default_value = 0) : AbstractControl(title, desc, icon) {
     key = param.toStdString();
     spin = new QSpinBox(this);
     spin->setRange(min, max);
@@ -27,10 +26,13 @@ public:
     spin->setSuffix(suffix);
     spin->setSpecialValueText(placeholder);
     spin->setAlignment(Qt::AlignRight);
-    spin->setStyleSheet(theme::spinBoxStyle("QSpinBox", 10, 32));
+    spin->setStyleSheet(theme::spinBoxStyle("QSpinBox", 12, 32));
     hlayout->addWidget(spin);
 
-    refresh();
+    default_val = default_value;
+    std::string param_val = params.get(key);
+    int value = param_val.empty() ? default_val : atoi(param_val.c_str());
+    spin->setValue(std::clamp(value, min, max));
 
     QObject::connect(spin, QOverload<int>::of(&QSpinBox::valueChanged), [=](int v) {
       params.put(key, std::to_string(v));
@@ -40,7 +42,6 @@ public:
   void refresh() {
     std::string param_val = params.get(key);
     int value = param_val.empty() ? default_val : atoi(param_val.c_str());
-    const QSignalBlocker blocker(spin);
     spin->setValue(std::clamp(value, spin->minimum(), spin->maximum()));
   }
 
@@ -50,9 +51,9 @@ public:
 
 private:
   std::string key;
-  int default_val;
   Params params;
   QSpinBox *spin;
+  int default_val = 0;
 };
 
 class ParamDoubleSpinBoxControl : public AbstractControl {
@@ -60,7 +61,7 @@ class ParamDoubleSpinBoxControl : public AbstractControl {
 public:
   ParamDoubleSpinBoxControl(const QString &param, const QString &title, const QString &desc, const QString &icon,
                             double min, double max, double step, const QString &suffix = "", const QString &placeholder = "",
-                            double default_value = 0.0) : AbstractControl(title, desc, icon), default_val(default_value) {
+                            double default_value = 0.0) : AbstractControl(title, desc, icon) {
     key = param.toStdString();
     spin = new QDoubleSpinBox(this);
     spin->setRange(min, max);
@@ -69,10 +70,13 @@ public:
     spin->setDecimals(1);
     spin->setSpecialValueText(placeholder);
     spin->setAlignment(Qt::AlignRight);
-    spin->setStyleSheet(theme::spinBoxStyle("QDoubleSpinBox", 10, 32));
+    spin->setStyleSheet(theme::spinBoxStyle("QDoubleSpinBox", 12, 32));
     hlayout->addWidget(spin);
 
-    refresh();
+    default_val = default_value;
+    std::string param_val = params.get(key);
+    double value = param_val.empty() ? default_val : atof(param_val.c_str());
+    spin->setValue(std::clamp(value, min, max));
 
     QObject::connect(spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [=](double v) {
       params.put(key, QString::number(v, 'f', 1).toStdString());
@@ -82,7 +86,6 @@ public:
   void refresh() {
     std::string param_val = params.get(key);
     double value = param_val.empty() ? default_val : atof(param_val.c_str());
-    const QSignalBlocker blocker(spin);
     spin->setValue(std::clamp(value, spin->minimum(), spin->maximum()));
   }
 
@@ -92,34 +95,7 @@ public:
 
 private:
   std::string key;
-  double default_val;
   Params params;
   QDoubleSpinBox *spin;
-};
-
-class DefaultButtonParamControl : public ButtonParamControl {
-  Q_OBJECT
-public:
-  DefaultButtonParamControl(const QString &param, const QString &title, const QString &desc, const QString &icon,
-                            const std::vector<QString> &button_texts, int default_id = 0, const int minimum_button_width = 225)
-      : ButtonParamControl(param, title, desc, icon, button_texts, minimum_button_width),
-        default_key(param.toStdString()), default_idx(default_id) {
-    applyDefaultIfEmpty();
-  }
-
-  void showEvent(QShowEvent *event) override {
-    ButtonParamControl::showEvent(event);
-    applyDefaultIfEmpty();
-  }
-
-private:
-  void applyDefaultIfEmpty() {
-    if (default_params.get(default_key).empty()) {
-      setCheckedButton(default_idx);
-    }
-  }
-
-  std::string default_key;
-  Params default_params;
-  int default_idx;
+  double default_val = 0.0;
 };

@@ -12,19 +12,19 @@
 #include "selfdrive/ui/qt/offroad/settings.h"
 #include "selfdrive/ui/qt/qt_window.h"
 #include "selfdrive/ui/qt/palette.h"
-#include "selfdrive/ui/qt/widgets/prime.h"
 #include "selfdrive/ui/qt/widgets/scrollview.h"
 #include "selfdrive/ui/qt/offroad/developer_panel.h"
-#include "selfdrive/ui/qt/offroad/firehose.h"
-#include "selfdrive/ui/qt/offroad/features_panel.h"
+#include "selfdrive/ui/qt/offroad/exopilot_panel.h"
+#include "selfdrive/ui/qt/widgets/bluetooth.h"
+#include "selfdrive/ui/qt/network/bluetooth_manager.h"
 
 TogglesPanel::TogglesPanel(SettingsWindow *parent) : ListWidget(parent) {
   // param, title, desc, icon, restart needed
   std::vector<std::tuple<QString, QString, QString, QString, bool>> toggle_defs{
     {
       "OpenpilotEnabledToggle",
-      tr("Enable openpilot"),
-      tr("Use the openpilot system for adaptive cruise control and lane keep driver assistance. Your attention is required at all times to use this feature."),
+      tr("Enable ExoPilot"),
+      tr("Adaptive cruise control and lane keep assist. Pay attention at all times."),
       "../assets/icons/chffr_wheel.png",
       true,
     },
@@ -37,22 +37,22 @@ TogglesPanel::TogglesPanel(SettingsWindow *parent) : ListWidget(parent) {
     },
     {
       "DisengageOnAccelerator",
-      tr("Disengage on Accelerator Pedal"),
-      tr("When enabled, pressing the accelerator pedal will disengage openpilot."),
+      tr("Disengage on Accelerator"),
+      tr("Pressing the accelerator will disengage openpilot."),
       "../assets/icons/disengage_on_accelerator.svg",
       false,
     },
     {
       "IsLdwEnabled",
-      tr("Enable Lane Departure Warnings"),
-      tr("Receive alerts to steer back into the lane when your vehicle drifts over a detected lane line without a turn signal activated while driving over 31 mph (50 km/h)."),
+      tr("Lane Departure Warnings"),
+      tr("Alert when drifting over a lane line without turn signal above 50 km/h."),
       "../assets/icons/warning.png",
       false,
     },
     {
       "RecordAudio",
-      tr("Record and Upload Microphone Audio"),
-      tr("Record and store microphone audio while driving. The audio will be included in the dashcam video in comma connect."),
+      tr("Record Microphone Audio"),
+      tr("Include audio in dashcam recording."),
       "../assets/icons/microphone.png",
       true,
     },
@@ -65,12 +65,9 @@ TogglesPanel::TogglesPanel(SettingsWindow *parent) : ListWidget(parent) {
     },
   };
 
-
   std::vector<QString> longi_button_texts{tr("Aggressive"), tr("Standard"), tr("Relaxed")};
   long_personality_setting = new ButtonParamControl("LongitudinalPersonality", tr("Driving Personality"),
-                                          tr("Standard is recommended. In aggressive mode, openpilot will follow lead cars closer and be more aggressive with the gas and brake. "
-                                             "In relaxed mode openpilot will stay further away from lead cars. On supported cars, you can cycle through these personalities with "
-                                             "your steering wheel distance button."),
+                                          tr("How closely ExoPilot follows lead cars. Standard recommended."),
                                           "../assets/icons/speed_limit.png",
                                           longi_button_texts);
 
@@ -84,7 +81,7 @@ TogglesPanel::TogglesPanel(SettingsWindow *parent) : ListWidget(parent) {
     toggle->setEnabled(!locked);
 
     if (needs_restart && !locked) {
-      toggle->setDescription(toggle->getDescription() + tr(" Changing this setting will restart openpilot if the car is powered on."));
+      toggle->setDescription(toggle->getDescription() + tr(" Changing this setting will restart ExoPilot if the car is powered on."));
 
       QObject::connect(uiState(), &UIState::engagedChanged, [toggle](bool engaged) {
         toggle->setEnabled(!engaged);
@@ -140,20 +137,10 @@ void TogglesPanel::showEvent(QShowEvent *event) {
 
 void TogglesPanel::updateToggles() {
   auto experimental_mode_toggle = toggles["ExperimentalMode"];
-  const QString e2e_description = QString("%1<br>"
-                                          "<h4>%2</h4><br>"
-                                          "%3<br>"
-                                          "<h4>%4</h4><br>"
-                                          "%5<br>")
-                                  .arg(tr("openpilot defaults to driving in <b>chill mode</b>. Experimental mode enables <b>alpha-level features</b> that aren't ready for chill mode. Experimental features are listed below:"))
-                                  .arg(tr("End-to-End Longitudinal Control"))
-                                  .arg(tr("Let the driving model control the gas and brakes. openpilot will drive as it thinks a human would, including stopping for red lights and stop signs. "
-                                          "Since the driving model decides the speed to drive, the set speed will only act as an upper bound. This is an alpha quality feature; "
-                                          "mistakes should be expected."))
-                                  .arg(tr("New Driving Visualization"))
-                                  .arg(tr("The driving visualization will transition to the road-facing wide-angle camera at low speeds to better show some turns. The Experimental mode logo will also be shown in the top right corner."));
+  const QString e2e_description =
+      tr("Alpha features: E2E longitudinal (model controls gas/brake, stops for lights) "
+         "and wide-angle low-speed visualization. Mistakes should be expected.");
 
-  const bool is_release = params.getBool("IsReleaseBranch");
   auto cp_bytes = params.get("CarParamsPersistent");
   if (!cp_bytes.empty()) {
     AlignedBuffer aligned_buf;
@@ -171,18 +158,8 @@ void TogglesPanel::updateToggles() {
       long_personality_setting->setEnabled(false);
       params.remove("ExperimentalMode");
 
-      const QString unavailable = tr("Experimental mode is currently unavailable on this car since the car's stock ACC is used for longitudinal control.");
-
-      QString long_desc = unavailable + " " + \
-                          tr("openpilot longitudinal control may come in a future update.");
-      if (CP.getAlphaLongitudinalAvailable()) {
-        if (is_release) {
-          long_desc = unavailable + " " + tr("An alpha version of openpilot longitudinal control can be tested, along with Experimental mode, on non-release branches.");
-        } else {
-          long_desc = tr("Enable the openpilot longitudinal control (alpha) toggle to allow Experimental mode.");
-        }
-      }
-      experimental_mode_toggle->setDescription("<b>" + long_desc + "</b><br><br>" + e2e_description);
+      const QString unavailable = tr("Experimental mode unavailable — car uses stock ACC for longitudinal control.");
+      experimental_mode_toggle->setDescription(unavailable + " " + e2e_description);
     }
 
     experimental_mode_toggle->refresh();
@@ -196,15 +173,8 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
   addItem(new LabelControl(tr("Dongle ID"), getDongleId().value_or(tr("N/A"))));
   addItem(new LabelControl(tr("Serial"), params.get("HardwareSerial").c_str()));
 
-  pair_device = new ButtonControl(tr("Pair Device"), tr("PAIR"),
-                                  tr("Pair your device with comma connect (connect.comma.ai) and claim your comma prime offer."));
-  connect(pair_device, &ButtonControl::clicked, [=]() {
-    PairingPopup popup(this);
-    popup.exec();
-  });
-  addItem(pair_device);
-
   // offroad-only buttons
+
 
   resetCalibBtn = new ButtonControl(tr("Reset Calibration"), tr("RESET"), "");
   connect(resetCalibBtn, &ButtonControl::showDescriptionEvent, this, &DevicePanel::updateCalibDescription);
@@ -228,7 +198,7 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
   });
   addItem(resetCalibBtn);
 
-  auto retrainingBtn = new ButtonControl(tr("Review Training Guide"), tr("REVIEW"), tr("Review the rules, features, and limitations of openpilot"));
+  auto retrainingBtn = new ButtonControl(tr("Review Training Guide"), tr("REVIEW"), "");
   connect(retrainingBtn, &ButtonControl::clicked, [=]() {
     if (ConfirmationDialog::confirm(tr("Are you sure you want to review the training guide?"), tr("Review"), this)) {
       emit reviewTrainingGuide();
@@ -236,34 +206,33 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
   });
   addItem(retrainingBtn);
 
-  if (Hardware::TICI()) {
-    auto regulatoryBtn = new ButtonControl(tr("Regulatory"), tr("VIEW"), "");
-    connect(regulatoryBtn, &ButtonControl::clicked, [=]() {
-      const std::string txt = util::read_file("../assets/offroad/fcc.html");
-      ConfirmationDialog::rich(QString::fromStdString(txt), this);
-    });
-    addItem(regulatoryBtn);
-  }
-
   auto translateBtn = new ButtonControl(tr("Change Language"), tr("CHANGE"), "");
   connect(translateBtn, &ButtonControl::clicked, [=]() {
     QMap<QString, QString> langs = getSupportedLanguages();
     QString selection = MultiOptionDialog::getSelection(tr("Select a language"), langs.keys(), langs.key(uiState()->language), this);
     if (!selection.isEmpty()) {
-      // put language setting, exit Qt UI, and trigger fast restart
-      params.put("LanguageSetting", langs[selection].toStdString());
+      // Sync Language (2-letter TTS code) with UI language selection.
+      // Mapping: main_xx[-YY] → 2-letter code; zh-CHS/CHT both → "zh"
+      static const QMap<QString, QString> langToApp = {
+        {"main_en", "en"}, {"main_de", "de"}, {"main_fr", "fr"},
+        {"main_pt-BR", "pt"}, {"main_es", "es"}, {"main_tr", "tr"},
+        {"main_ar", "ar"}, {"main_nl", "nl"}, {"main_pl", "pl"},
+        {"main_zh-CHS", "zh"}, {"main_zh-CHT", "zh"},
+        {"main_ja", "ja"}, {"main_ko", "ko"}, {"main_th", "th"},
+      };
+      QString langFile = langs[selection];
+      QString appLang = langToApp.value(langFile, "en");
+      params.put("Language", appLang.toStdString());
+      params.put("LanguageSetting", langFile.toStdString());
       qApp->exit(18);
       watchdog_kick(0);
     }
   });
   addItem(translateBtn);
 
-  QObject::connect(uiState()->prime_state, &PrimeState::changed, [this] (PrimeState::Type type) {
-    pair_device->setVisible(type == PrimeState::PRIME_TYPE_UNPAIRED);
-  });
   QObject::connect(uiState(), &UIState::offroadTransition, [=](bool offroad) {
     for (auto btn : findChildren<ButtonControl *>()) {
-      if (btn != pair_device && btn != resetCalibBtn) {
+      if (btn != resetCalibBtn) {
         btn->setEnabled(offroad);
       }
     }
@@ -288,18 +257,18 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
   }
 
   setStyleSheet(QString(R"(
-    #reboot_btn { height: 120px; border-radius: 15px; color: %1; background-color: %2; border: 1px solid %3; }
-    #reboot_btn:pressed { background-color: %4; }
-    #poweroff_btn { height: 120px; border-radius: 15px; color: %5; background-color: %6; }
-    #poweroff_btn:pressed { background-color: %7; }
-  )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::BORDER),
+    #reboot_btn { height: 60px; border-radius: %1px; color: %2; background-color: %3; border: 1px solid %4; }
+    #reboot_btn:pressed { background-color: %5; }
+    #poweroff_btn { height: 60px; border-radius: %1px; color: %6; background-color: %7; }
+    #poweroff_btn:pressed { background-color: %8; }
+  )").arg(12).arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::BORDER),
           theme::css(theme::SURFACE_PRESSED), theme::css(theme::TEXT_ON_ACCENT), theme::css(theme::DANGER),
           theme::css(theme::DANGER_PRESSED)));
   addItem(power_layout);
 }
 
 void DevicePanel::updateCalibDescription() {
-  QString desc = tr("openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down.");
+  QString desc = tr("ExoPilot requires the device to be mounted within 4° left or right and within 5° up or 9° down.");
   std::string calib_bytes = params.get("CalibrationParams");
   if (!calib_bytes.empty()) {
     try {
@@ -356,8 +325,7 @@ void DevicePanel::updateCalibDescription() {
   }
 
   desc += "\n\n";
-  desc += tr("openpilot is continuously calibrating, resetting is rarely required. "
-             "Resetting calibration will restart openpilot if the car is powered on.");
+  desc += tr("Calibration resets rarely needed. Will restart ExoPilot if car is on.");
   resetCalibBtn->setDescription(desc);
 }
 
@@ -406,6 +374,17 @@ void SettingsWindow::setCurrentPanel(int index, const QString &param) {
         }
       }
     } else {
+      // A toggle param name (not a "*Panel" name) always means "go to the
+      // Toggles panel and scroll to this entry" -- resolve the index by
+      // name instead of trusting the caller's raw `index`, so inserting or
+      // reordering a panel here (e.g. Bluetooth) can't silently misroute an
+      // openSettings(<stale index>, "SomeToggle") caller to the wrong panel.
+      for (int i = 0; i < nav_btns->buttons().size(); i++) {
+        if (nav_btns->buttons()[i]->text() == tr("Toggles")) {
+          index = i;
+          break;
+        }
+      }
       emit expandToggleDescription(param);
       emit scrollToToggle(param);
     }
@@ -426,9 +405,9 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   QPushButton *close_btn = new QPushButton(tr("×"));
   close_btn->setStyleSheet(QString(R"(
     QPushButton {
-      font-size: 140px;
-      padding-bottom: 20px;
-      border-radius: 100px;
+      font-size: 32px;
+      padding-bottom: 4px;
+      border-radius: 35px;
       color: %1;
       background-color: %2;
       font-weight: 400;
@@ -437,8 +416,8 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
       background-color: %3;
     }
   )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::SURFACE_PRESSED)));
-  close_btn->setFixedSize(200, 200);
-  sidebar_layout->addSpacing(45);
+  close_btn->setFixedSize(70, 70);
+  sidebar_layout->addSpacing(25);
   sidebar_layout->addWidget(close_btn, 0, Qt::AlignCenter);
   QObject::connect(close_btn, &QPushButton::clicked, this, &SettingsWindow::closeSettings);
 
@@ -451,16 +430,18 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   QObject::connect(this, &SettingsWindow::scrollToToggle, toggles, &TogglesPanel::scrollToToggle);
 
   auto networking = new Networking(this);
-  QObject::connect(uiState()->prime_state, &PrimeState::changed, networking, &Networking::setPrimeType);
+
+  auto bt_manager = new BluetoothManager(this);
+  auto bluetooth_ui = new BluetoothUI(this, bt_manager);
 
   QList<QPair<QString, QWidget *>> panels = {
     {tr("Device"), device},
-    {tr("Network"), networking},
+    {tr("WiFi"), networking},
+    {tr("Bluetooth"), bluetooth_ui},
     {tr("Toggles"), toggles},
     {tr("Software"), new SoftwarePanel(this)},
-    {tr("Firehose"), new FirehosePanel(this)},
     {tr("Developer"), new DeveloperPanel(this)},
-    {tr("Features"), new FeaturesPanel(this)},
+    {tr("ExoPilot"), new ExoPilotPanel(this)},
   };
 
   nav_btns = new QButtonGroup(this);
@@ -473,7 +454,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
         color: %1;
         border: none;
         background: none;
-        font-size: 65px;
+        font-size: 22px;
         font-weight: 500;
       }
       QPushButton:checked {
@@ -488,7 +469,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
     nav_btns->addButton(btn);
     sidebar_layout->addWidget(btn, 0, Qt::AlignRight);
 
-    const int lr_margin = name != tr("Network") ? 50 : 0;  // Network panel handles its own margins
+    const int lr_margin = (name == tr("WiFi") || name == tr("Bluetooth")) ? 0 : 50;
     panel->setContentsMargins(lr_margin, 25, lr_margin, 25);
 
     ScrollView *panel_frame = new ScrollView(panel, this);
@@ -499,26 +480,26 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
       panel_widget->setCurrentWidget(w);
     });
   }
-  sidebar_layout->setContentsMargins(50, 50, 100, 50);
+  sidebar_layout->setContentsMargins(25, 25, 50, 25);
 
   // main settings layout, sidebar + main panel
   QHBoxLayout *main_layout = new QHBoxLayout(this);
 
-  sidebar_widget->setFixedWidth(500);
+  sidebar_widget->setFixedWidth(210);
   main_layout->addWidget(sidebar_widget);
   main_layout->addWidget(panel_widget);
 
   setStyleSheet(QString(R"(
     * {
       color: %1;
-      font-size: 50px;
+      font-size: 24px;
     }
     SettingsWindow {
       background-color: %2;
     }
     QStackedWidget, ScrollView {
       background-color: %3;
-      border-radius: 30px;
+      border-radius: 18px;
     }
   )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::CANVAS), theme::css(theme::SURFACE)));
 }

@@ -11,8 +11,8 @@
 #include <QPushButton>
 
 #include "common/params.h"
-#include "selfdrive/ui/qt/widgets/input.h"
 #include "selfdrive/ui/qt/palette.h"
+#include "selfdrive/ui/qt/widgets/input.h"
 #include "selfdrive/ui/qt/widgets/toggle.h"
 
 class ElidedLabel : public QLabel {
@@ -120,7 +120,7 @@ class ToggleControl : public AbstractControl {
 
 public:
   ToggleControl(const QString &title, const QString &desc = "", const QString &icon = "", const bool state = false, QWidget *parent = nullptr) : AbstractControl(title, desc, icon, parent) {
-    toggle.setFixedSize(150, 100);
+    toggle.setFixedSize(110, 55);
     if (state) {
       toggle.togglePosition();
     }
@@ -188,8 +188,8 @@ class MultiButtonControl : public AbstractControl {
   Q_OBJECT
 public:
   MultiButtonControl(const QString &title, const QString &desc, const QString &icon,
-                     const std::vector<QString> &button_texts, const int minimum_button_width = 225) : AbstractControl(title, desc, icon) {
-    const QString style = theme::segmentStyle(50, 40, 100);
+                     const std::vector<QString> &button_texts, const int minimum_button_width = 100) : AbstractControl(title, desc, icon) {
+    const QString style = theme::segmentStyle(12, 20, 44);
 
     button_group = new QButtonGroup(this);
     button_group->setExclusive(true);
@@ -227,7 +227,7 @@ class ButtonParamControl : public MultiButtonControl {
   Q_OBJECT
 public:
   ButtonParamControl(const QString &param, const QString &title, const QString &desc, const QString &icon,
-                     const std::vector<QString> &button_texts, const int minimum_button_width = 225) : MultiButtonControl(title, desc, icon,
+                     const std::vector<QString> &button_texts, const int minimum_button_width = 100) : MultiButtonControl(title, desc, icon,
                                                                                                                           button_texts, minimum_button_width) {
     key = param.toStdString();
     int value = atoi(params.get(key).c_str());

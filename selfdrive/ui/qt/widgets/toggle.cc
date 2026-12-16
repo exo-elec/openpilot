@@ -4,8 +4,8 @@
 #include "selfdrive/ui/qt/palette.h"
 
 Toggle::Toggle(QWidget *parent) : QAbstractButton(parent),
-_height(80),
-_height_rect(60),
+_height(55),
+_height_rect(40),
 on(false),
 _anim(new QPropertyAnimation(this, "offset_circle", this))
 {
