@@ -1,36 +1,38 @@
 ## Neural networks in openpilot
 To view the architecture of the ONNX networks, you can use [netron](https://netron.app/)
 
-## Driving Model (vision model + temporal policy model)
-### Vision inputs (Full size: 799906 x float32)
-* **image stream**
-  * Two consecutive images (256 * 512 * 3 in RGB) recorded at 20 Hz : 393216 = 2 * 6 * 128 * 256
-    * Each 256 * 512 image is represented in YUV420 with 6 channels : 6 * 128 * 256
-      * Channels 0,1,2,3 represent the full-res Y channel and are represented in numpy as Y[::2, ::2], Y[::2, 1::2], Y[1::2, ::2], and Y[1::2, 1::2]
-      * Channel 4 represents the half-res U channel
-      * Channel 5 represents the half-res V channel
-* **wide image stream**
-  * Two consecutive images (256 * 512 * 3 in RGB) recorded at 20 Hz : 393216 = 2 * 6 * 128 * 256
-    * Each 256 * 512 image is represented in YUV420 with 6 channels : 6 * 128 * 256
-      * Channels 0,1,2,3 represent the full-res Y channel and are represented in numpy as Y[::2, ::2], Y[::2, 1::2], Y[1::2, ::2], and Y[1::2, 1::2]
-      * Channel 4 represents the half-res U channel
-      * Channel 5 represents the half-res V channel
-### Policy inputs
-* **desire**
-  * one-hot encoded buffer to command model to execute certain actions, bit needs to be sent for the past 5 seconds (at 20FPS) : 100 * 8
-* **traffic convention**
-  * one-hot encoded vector to tell model whether traffic is right-hand or left-hand traffic : 2
-* **lateral control params**
-  * speed and steering delay for predicting the desired curvature: 2
-* **previous desired curvatures**
-  * vector of previously predicted desired curvatures: 100 * 1
-* **feature buffer**
-  * a buffer of intermediate features including the current feature to form a 5 seconds temporal context (at 20FPS) : 100 * 512
+## Driving model: openpilot 1.0 (commaai/openpilot tag `v1.0`, 2026-12-15)
+One network with recurrent state replaces the 0.10 vision + policy pair. Two sizes:
 
+| | Scarab (small) | Springbok (big) |
+|---|---|---|
+| Runs on | the device: tinygrad on the comma 3 (`driving_tinygrad.pkl`, built by SConscript from `driving_supercombo.onnx`), RKNN on the Rockchip boards | the Chestnut AMD eGPU only |
+| Encoder | FastViT-T12, 7.1 M params | ConvNeXt-XL, 349 M params |
+| Ships as | `driving_supercombo.onnx` (LFS, 69.7 MB, sha256 `962396e7…`) | `big_driving_tinygrad.pkl` (765 MB) and `big_driving_warp_*_tinygrad.pkl`, compiled by comma, no ONNX; `python3 selfdrive/modeld/fetch_big_model.py` installs them |
 
-### Driving Model output format (Full size: XXX x float32)
-Refer to **slice_outputs** and **parse_vision_outputs/parse_policy_outputs** in modeld.
+Both are built for the tinygrad that `tinygrad_repo` pins (upstream v1.0's, `9ae5c0bd3d`).
 
+### Inputs
+* **new_img** `[2, 6, 128, 256]` uint8: the newest warped frame of the road camera (`img`) then the wide camera (`big_img`).
+  Each 256 x 512 frame is YUV420 in 6 channels: Y[0::2, 0::2], Y[1::2, 0::2], Y[0::2, 1::2], Y[1::2, 1::2], U, V
+  modeld uploads the raw NV12 camera frames and warps them on the model's device with
+  `driving_warp_{w}x{h}_tinygrad.pkl` (SConscript, tinygrad_repo's compile_warp.py), as upstream does.
+* **desire** `[8]`: one-hot desire, sent only on its rising edge (the model decides when it is done)
+* **traffic_convention** `[1, 2]`: one-hot, [left-hand drive, right-hand drive]
+* **action_t** `[1, 2]`: lateral and longitudinal action lookahead in seconds (actuator delay + frame and action delay)
+* **state_img_q** `[2, 5, 6, 128, 256]`, **state_desire_q** `[132, 1, 8]`, **state_feat_q** `[128, 1, 512]` (Springbok: `[128, 1, 16384]`):
+  recurrent state. Start at zero, then feed back the `next_state_*` outputs of the previous frame.
+
+### Outputs
+* **outputs** `[1, 2580]` (Springbok `[1, 18452]`), sliced by the ONNX metadata `output_slices`:
+  lane lines, road edges, meta (incl. hard-brake probabilities), desire prediction, pose, calibration,
+  plan (33 points over 10 s), lead (probability and 2 s-step forecasts), desire state,
+  **action** (lateral and longitudinal acceleration in m/s², end to end) and the hidden state.
+* **next_state_img_q**, **next_state_desire_q**, **next_state_feat_q**: the state for the next frame.
+
+`modeld.py` is upstream v1.0's: the state stays on the model's device and every host input goes up
+in one copy (one USB transfer to the Chestnut). `exopilot/tests/test_modeld_v1.py` checks it against
+ONNX Runtime with an independent numpy warp.
 
 ## Driver Monitoring Model
 * .onnx model can be run with onnx runtimes
