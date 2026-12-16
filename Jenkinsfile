@@ -9,6 +9,11 @@ def retryWithDelay(int maxRetries, int delay, Closure body) {
   throw Exception("Failed after ${maxRetries} retries")
 }
 
+// The ExoPilot board this branch is built for: common/build_profile.py's DEFAULT_SOC
+// (every branch carries both adapters; checked by system/hardware/tests/
+// test_board_derived_defaults.py). 02M sets rk3576.
+TARGET_BOARD = "rk3588"
+
 def device(String ip, String step_label, String cmd) {
   withCredentials([file(credentialsId: 'id_rsa', variable: 'key_file')]) {
     def ssh_cmd = """
@@ -271,6 +276,21 @@ node {
           // TODO: enable once new AGNOS is available
           // step("test esim", "pytest system/hardware/tici/tests/test_esim.py"),
           step("test qcomgpsd", "pytest system/qcomgpsd/tests/test_qcomgpsd.py", [diffPaths: ["system/qcomgpsd/"]]),
+        ])
+      },
+      // EOP: this branch's ExoPilot board. TARGET_BOARD is declared once at the
+      // top and is the only line that differs between branches -- naming the
+      // board here meant dev/02M ran its code on 01M hardware, which is the
+      // one thing the one-board-per-branch split exists to prevent.
+      // The Jenkins lockable-resource label "<board>-needs-can" must exist,
+      // same convention as tici-needs-can.
+      "${TARGET_BOARD} tests": {
+        deviceStage(TARGET_BOARD, "${TARGET_BOARD}-needs-can", ["UNSAFE=1"], [
+          step("build openpilot", "cd system/manager && ./build.py"),
+          step("check dirty", "release/check-dirty.sh"),
+          step("test socketd", "pytest system/socketd/tests/ -s", [diffPaths: ["system/socketd/"]]),
+          step("test v4l2d", "pytest system/v4l2d/tests/ -s", [diffPaths: ["system/v4l2d/"]]),
+          step("test pigeond", "pytest system/ubloxd/tests/test_pigeond.py", [diffPaths: ["system/ubloxd/"]]),
         ])
       },
 
