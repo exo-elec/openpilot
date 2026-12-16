@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
 import math
+import time
 from numbers import Number
 
 from cereal import car, log
 import cereal.messaging as messaging
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
-from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
+from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper, DT_CTRL
 from openpilot.common.swaglog import cloudlog
 
 from opendbc.car.car_helpers import interfaces
-from opendbc.car.vehicle_model import VehicleModel
+from exopilot.selfdrive.controls.lib.vehicle_model import VehicleModel
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
+from exopilot.selfdrive.controls.lib.dlat import DLAT, DLATSuggestion
+from exopilot.selfdrive.controls.lib.cat import CAT
+from exopilot.selfdrive.controls.lib.red import RED, curvature_nudge
+from exopilot.selfdrive.controls.lib.blinker_pause import BlinkerPause
+from exopilot.selfdrive.controls.lib.driver_activity import monitoring_force_decel
+from exopilot.selfdrive.controls.lib.arbiter import Proposal, arbitrate, lane_room
+from exopilot.selfdrive.controls.lib.soc import BIAS_PER_METER, SOC, SOCInput, threats_from
+from exopilot.selfdrive.controls.lib.alcc import ALCCInput, ALCC, BrakeMode
+from exopilot.selfdrive.controls.lib.lateral_authorization import lateral_authorized
+from exopilot.selfdrive.controls.lib.steering_policy import SteeringResumeRamp
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
 from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, STEER_ANGLE_SATURATION_THRESHOLD
@@ -22,6 +33,8 @@ from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
 State = log.SelfdriveState.OpenpilotState
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
+ButtonType = car.CarState.ButtonEvent.Type
+ALCC_ENGAGE_BUTTONS = (ButtonType.lkas, ButtonType.setCruise, ButtonType.resumeCruise)
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
@@ -37,12 +50,13 @@ class Controls:
 
     self.sm = messaging.SubMaster(['liveParameters', 'liveTorqueParameters', 'modelV2', 'selfdriveState',
                                    'liveCalibration', 'livePose', 'longitudinalPlan', 'carState', 'carOutput',
-                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance'], poll='selfdriveState')
+                                   'driverMonitoringState', 'onroadEvents', 'driverAssistance', 'pandaStates'], poll='selfdriveState')
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
 
     self.steer_limited_by_safety = False
     self.curvature = 0.0
     self.desired_curvature = 0.0
+    self.steering_resume_ramp = SteeringResumeRamp()
 
     self.pose_calibrator = PoseCalibrator()
     self.calibrated_pose: Pose | None = None
@@ -56,6 +70,32 @@ class Controls:
       self.LaC = LatControlPID(self.CP, self.CI)
     elif self.CP.lateralTuning.which() == 'torque':
       self.LaC = LatControlTorque(self.CP, self.CI)
+
+    self.alcc_enabled = self.params.get_bool("LatALCC")
+    # Blinker pause (BlinkerPauseLateralSpeed, 0 = off): no lateral assistance with a signal on below this speed
+    pause_mph = self.params.get("BlinkerPauseLateralSpeed", return_default=True)
+    self.blinker_pause = BlinkerPause(float(pause_mph) * CV.MPH_TO_MS) if pause_mph else None
+    # SOC (SOCControllerEnabled, default off): small slow offset away from a vehicle beside you on the highway
+    self.soc = SOC() if self.params.get_bool("SOCControllerEnabled") else None
+    # RED (RedControllerEnabled, default off, re-read every 2 s): push away from a close road edge in laneless mode
+    self.red = RED(self.params.get_bool)
+    # CAT: smoothed/validated steer ratio and stiffness (CATEnabled, default off; re-read every 5 s), manual
+    # steer-ratio override (CATManualSR), seed saved per fingerprint (CATPersist)
+    self.cat = CAT(self.CP)
+    self.alcc_active = False
+    self.alcc = ALCC(BrakeMode.from_param(self.params.get("ALCCBrakeMode", return_default=True)))
+
+    # DLAT: advisory Laneful/Laneless confidence arbitration (non-controlling
+    # in the curvature/steering sense). Always automatic -- a default behavior
+    # of this branch, no user-selectable mode and no panel control for the
+    # mode itself. DLP curve assist (DLPCurvesEnabled) is a separate,
+    # panel-exposed pre-emptive override on top of that arbitration.
+    self.dlat = DLAT()
+    self.dlat_use_laneless = False
+    self.dlat_lane_confidence = 1.0
+    self.dlp_curves_enabled = self.params.get_bool("DLPCurvesEnabled")
+    self._red_nudge = 0.0
+    self._soc_proposal = None
 
   def update(self):
     self.sm.update(15)
@@ -72,6 +112,9 @@ class Controls:
     lp = self.sm['liveParameters']
     x = max(lp.stiffnessFactor, 0.1)
     sr = max(lp.steerRatio, 0.1)
+    cat_status = self.cat.update(self.sm)
+    if cat_status.adaptive:  # held between liveParameters updates so the model does not flicker
+      x, sr = max(cat_status.stiffness_factor, 0.1), max(cat_status.steer_ratio, 0.1)
     self.VM.update_params(x, sr)
 
     steer_angle_without_offset = math.radians(CS.steeringAngleDeg - lp.angleOffsetDeg)
@@ -92,8 +135,35 @@ class Controls:
 
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
-    CC.latActive = self.sm['selfdriveState'].active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
+    calibrated = self.sm['liveCalibration'].calStatus == log.LiveCalibrationData.Status.calibrated
+    gear_ok = CS.gearShifter not in (car.CarState.GearShifter.park,
+                                     car.CarState.GearShifter.neutral,
+                                     car.CarState.GearShifter.reverse)
+    safety_ok = not (CS.steerFaultTemporary or CS.steerFaultPermanent or
+                     CS.seatbeltUnlatched or CS.doorOpen)
+    alcc_status = self.alcc.update(ALCCInput(
+      feature_enabled=self.alcc_enabled,
+      engage_request=CS.cruiseState.available,
+      user_disable=not CS.cruiseState.available,
+      immediate_disable=not safety_ok,
+      soft_disable=self.sm['selfdriveState'].state == State.softDisabling,
+      pause_condition=standstill and not self.CP.steerAtStandstill,
+      steering_override=abs(CS.steeringTorque) > 1.0,
+      calibrated=calibrated,
+      gear_ok=gear_ok,
+      safety_ok=safety_ok,
+      brake_pressed=CS.brakePressed,
+      engage_button=any(be.pressed and be.type in ALCC_ENGAGE_BUTTONS for be in CS.buttonEvents),
+    ))
+    authorized = lateral_authorized(self.sm['pandaStates'], self.CP.safetyConfigs, self.CP.alternativeExperience,
+                                    self.sm.valid['pandaStates'] and self.sm.alive['pandaStates']
+                                    and time.monotonic() - self.sm.recv_time['pandaStates'] < 0.5)
+    self.alcc_active = alcc_status.active_suggestion and alcc_status.available and authorized
+    lat_active = self.sm['selfdriveState'].active or self.alcc_active
+    CC.latActive = lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                    (not standstill or self.CP.steerAtStandstill)
+    if self.blinker_pause is not None and self.blinker_pause.update(CS.vEgo, CS.leftBlinker, CS.rightBlinker):
+      CC.latActive = False
     CC.longActive = CC.enabled and not any(e.overrideLongitudinal for e in self.sm['onroadEvents']) and self.CP.openpilotLongitudinalControl
 
     actuators = CC.actuators
@@ -113,9 +183,37 @@ class Controls:
     pid_accel_limits = self.CI.get_pid_accel_limits(self.CP, CS.vEgo, CS.vCruise * CV.KPH_TO_MS)
     actuators.accel = float(self.LoC.update(CC.longActive, CS, long_plan.aTarget, long_plan.shouldStop, pid_accel_limits))
 
+    # DLAT: automatic Laneful/Laneless confidence arbitration (20 Hz model cadence).
+    model_updated = bool(self.sm.updated['modelV2'])
+    if model_updated:
+      dlat_result = self.dlat.update_model(model_v2, v_ego=CS.vEgo, curve_assist_enabled=self.dlp_curves_enabled)
+      self.dlat_lane_confidence = dlat_result.lane_confidence
+      self.dlat_use_laneless = dlat_result.suggestion is DLATSuggestion.LANELESS
+
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
     new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    if CC.latActive:
+      if model_updated:
+        self._red_nudge = curvature_nudge(self.red.update(model_v2, (0.0, 0.0), CS.vEgo, [], self.dlat_use_laneless))
+      new_desired_curvature += self._red_nudge
+    else:
+      self._red_nudge = 0.0
+    # Lateral add-ons (SOC) are merged by the tighten-only arbiter inside the lane room
+    # (exopilot/selfdrive/controls/lib/arbiter.py). pathd/DPP rule-channel starts on dev/EOP10.
+    proposals = []
+    if self.soc is not None and CC.latActive:
+      if model_updated:
+        left, right = threats_from(CS, model_v2)
+        lines = tuple(tuple(line.y) for line in model_v2.laneLines)
+        soc_res = self.soc.update(SOCInput(CS.vEgo, left, right, lines, tuple(model_v2.laneLineProbs), tuple(model_v2.laneLineStds)))
+        self._soc_proposal = Proposal('soc', soc_res.offset_m) if soc_res.active_suggestion else None
+      if self._soc_proposal is not None:
+        proposals.append(self._soc_proposal)
+    else:
+      self._soc_proposal = None
+    if proposals:
+      new_desired_curvature += arbitrate(proposals, *lane_room(model_v2)).offset_m * BIAS_PER_METER
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
 
     actuators.curvature = self.desired_curvature
@@ -124,6 +222,8 @@ class Controls:
                                                        curvature_limited)  # TODO what if not available
     actuators.torque = float(steer)
     actuators.steeringAngleDeg = float(steeringAngleDeg)
+    actuators.torque, actuators.steeringAngleDeg = self.steering_resume_ramp.update(
+      CC.latActive, actuators.torque, actuators.steeringAngleDeg, CS.steeringAngleDeg, time.monotonic())
     # Ensure no NaNs/Infs
     for p in ACTUATOR_FIELDS:
       attr = getattr(actuators, p)
@@ -188,8 +288,11 @@ class Controls:
     cs.upAccelCmd = float(self.LoC.pid.p)
     cs.uiAccelCmd = float(self.LoC.pid.i)
     cs.ufAccelCmd = float(self.LoC.pid.f)
-    cs.forceDecel = bool((self.sm['driverMonitoringState'].awarenessStatus < 0.) or
-                         (self.sm['selfdriveState'].state == State.softDisabling))
+    cs.forceDecel = monitoring_force_decel(self.sm['driverMonitoringState'].awarenessStatus,
+                                         self.sm['selfdriveState'].state == State.softDisabling)
+    cs.alccActive = bool(self.alcc_active)
+    cs.dlatUseLaneless = bool(self.dlat_use_laneless)
+    cs.dlatLaneConfidence = float(self.dlat_lane_confidence)
 
     lat_tuning = self.CP.lateralTuning.which()
     if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
