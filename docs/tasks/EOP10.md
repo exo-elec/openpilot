@@ -28,16 +28,56 @@ authority (`controls.json`, parked-only & confirmation guards, disengage never r
 | 10 | openpilot 1.0 driving model on the NPU (2026-12-16): Scarab on RKNN, KA2 fallback, Springbok on the Chestnut eGPU | done (host-tested; no RKNN build run on a board, no Chestnut) | `modeld.py` keeps upstream v1.0's structure with three model states: `ScarabModelState` (RKNN via `runners/supercombo_runner.py`, host-side recurrent state), `Ka2ModelState` (the split pair, blip guard kept), `BigModelState` (Springbok, upstream's packed upload). CPU warp `warp.py` (matches upstream's compiled tinygrad warp). `tools/supercombo_to_rknn.py` prepares (image tensors flattened to 2-D; `check` = 0 difference), converts and validates per SoC. Chestnut restored upstream-style (USB, firmware flashing, `chestnutState` @308 / `chestnutGpuState` @309, offroad alerts, selfdrived gate; this also defines the `settling` selfdrived used undefined). Removed: the `commonmodel_pyx.py` stub, which fed KA2 raw unwarped frames. Tests: `selfdrive/modeld/tests/test_scarab_model.py` (modeld vs ONNX Runtime over 4 stateful frames). Bench: `supercombo_to_rknn.py convert/validate` on x86-64 with rknn-toolkit2, frame time on RK3588/RK3576, Springbok on the Chestnut |
 | 11 | Nothing published `deviceState` on EOP10 (found 2026-12-16, also on the pre-1.0 backups) | done (host-tested; not run on a board) | The manager goes onroad from `deviceState.started`, but no daemon sent it, so a real board never went onroad; MetaDrive publishes it, which hid this. `exopilot/system/hardwared` now publishes it at 2 Hz as upstream's hardwared does: `started` = `IgnitionOn` and not cycling (`OnroadCycleRequested`, 1 s) and no excessive-actuation lockout and not uninstalling; `deviceType`, free space, memory, per-core CPU, `chestnutPresent`/`usbState`. selfdrived reads `deviceState.chestnutPresent` as upstream. Test: `system/hardware/tests/test_hardwared_rails.py::test_device_state_follows_ignition_and_onroad_cycle`. No process writes `IgnitionOn` and it defaults to `1`, so a board goes onroad at power-up, the same assumption the process list's ignition gating already makes (unit power switched with ignition). Bench: wire a real ignition source (GPIO or CAN) into `IgnitionOn` |
 
-## Handoff (2026-12-13)
+## Handoff (2026-12-16): openpilot 1.0 model port, for the next agent
 
-- **Done (host + MetaDrive 3D verified, not run on physical hardware):**
-  - Strictly linear lineage `dev/NGP10 -> dev/EOP10 -> dev/01M -> dev/02M` (`0` merges, `0` `.github/workflows/`).
-  - All driving/perception/BLE/PLP v5 code lives in `dev/NGP10` (Comma-3 add-ons + Chestnut) and `dev/EOP10` (RKNN `monod`/`gridd`/`surfaced`/`pathd`/DPP, stereo `AEB`/`SQSC`/`RCSC`/`LHLC`, `BSD`, `AdaptD`, `SafetyManager`, `PlpSession`); `dev/01M` and `dev/02M` are 100% UX/UI-only.
-  - Full `exopilot/tests/` + `monod` + `gridd` + `pathd` + `bluetoothd` host test suite passes with `0` failures, plus **8/8** MetaDrive 3D tests (`test_eop10_metadrive_loop.py` + `test_hal_brownpanda_metadrive_loop.py`), `scons ui_snapshot -Werror`, `lineage.py 58/58`, `footprint.py --check`, `qt5_ui_lint.py` 0 errors.
-- **Next (physical bench on RK3588 `01M` / RK3576 `02M`):**
-  1. Single-adapter BLE coexistence soak: `NavPilot` (PLP v5 peripheral) + `CornerPilot` (`IWR6843+EFR32` central) + BLE ELM327 `OBD2` (central).
-  2. BYD BLE ELM327 mode-01 read-only bench (`ATZ`, `ATE0`, `0100`, `010D`).
-  3. On-board RKNN `monod` + stereo `gridd`/`AEB` latency & calibration bench (`validate_ranging.py`).
+**State of the lineage** (history rewritten from v0.10.0 as short purpose commits; no git LFS, files stored directly):
+
+| Branch | Remote tip | Local tip | Backup of the pre-rewrite history |
+|---|---|---|---|
+| `dev/NGP10` | `c1042e172` | same | `backup/NGP10-pre-restory-20261216` = `e3cf0a884` |
+| `dev/EOP10` | `ae5730e98` | `88d5efb65` (deviceState publisher + this handoff; push it if not yet pushed) | `backup/EOP10-pre-restory-20261216` = `736dfffca`, `backup/EOP10-pre-op1.0-20261216` = `3ba16557d` |
+| `dev/01M` | `2bdb2dfe6` (on `ae5730e98`) | same | `backup/01M-pre-restory-20261216` = `e90282134` |
+| `dev/02M` | `46a02a71c` (local name `story/02M`) | same | `backup/02M-pre-restory-20261216` = `522b045a0` |
+
+EOP10 worktree: `/mnt/c/Wsl/Pilot/.worktrees/openpilot-eop10`. The main checkout `/mnt/c/Wsl/Pilot/openpilot`
+is still on the **old** local `dev/02M` (`522b045a0`) with three untracked files the owner keeps
+(`exopilot/tests/test_chestnut.py`, `exopilot/tests/test_ngp10_closed_loop.py`, `system/manager/process_config.py`):
+do not touch them; to move it, the owner sets them aside then runs `git fetch && git checkout -B dev/02M origin/dev/02M`.
+
+**Done (host-tested only; nothing has run on a comma 3, a Chestnut, or an RK3588/RK3576):**
+- Rows 10 and 11 above. Scarab (`selfdrive/modeld/models/driving_supercombo.onnx`, 69.7 MB, stored directly)
+  through `modeld` equals onnxruntime; the numpy warp equals upstream's tinygrad warp; KA2 fallback keeps 0.1 s
+  lateral smoothing; Springbok (765 MB pkl) stays a `fetch_big_model.py` download (over GitHub's 100 MB limit).
+- hardwared publishes `deviceState` (`started` from `IgnitionOn`, onroad cycle, lockout, uninstall).
+- Per-commit audit of all 31 rewritten commits: no syntax/undefined-name errors, no merge markers, no LFS pointers,
+  no file over 100 MB. `exopilot/tools/lineage.py` passes NGP10→EOP10→01M→02M.
+- Host suite in a scratch build: the remaining 10 failures + 3 errors are the same set as the pre-port baseline
+  (environment: no `.git`, MPC/params_pyx not built), not regressions.
+
+**Open, in order:**
+1. **Push EOP10** `88d5efb65`: `git push --force-with-lease=dev/EOP10:ae5730e981 origin dev/EOP10` (fast-forward).
+2. **Carry EOP10's new commits to 01M and 02M.** 01M = 3 commits on `ae5730e98`, 02M = 4 commits on 01M.
+   git here is 2.34 (no `git replay`): `git rebase --onto dev/EOP10 ae5730e981 dev/01M` in a worktree, then 02M
+   onto the new 01M (`git rebase --onto <new 01M> 2bdb2dfe6 <02M>`). Re-run `lineage.py` for each pair, push with
+   `--force-with-lease=<branch>:<old sha>` (never plain `--force`).
+3. **Unguarded `std::stoi`** (linter warnings): only `selfdrive/ui/installer/installer.cc:124/127` remains unguarded
+   (present from NGP10, so fix it on NGP10 and let it flow down). `home.cc` `safeStoi`, `exopilot_panel.cc`
+   and `drive_stats.cc` are already inside try/catch: the linter flags them anyway, no change needed.
+4. **RKNN builds of Scarab** (`tools/supercombo_to_rknn.py prepare | check | convert --target rk3588|rk3576 | validate`).
+   `rknn-toolkit2` is **not installed**: two `uv pip install rknn-toolkit2` runs in a scratch venv collided on uv's
+   cache lock. Install it alone (x86-64, Python 3.10–3.12; CPU-only torch is enough). `prepare` already wrote the
+   untracked sidecar `selfdrive/modeld/models/driving_supercombo_rk.json`: commit it together with the two `.rknn`
+   files (each must be < 100 MB; `.gitignore` already lets them in). Unverified until a board runs it: RKNN's
+   data_format for the 3-D state inputs (the tool flattens the image tensors to 2-D for this reason).
+5. **MetaDrive harness**: `/mnt/c/Wsl/Pilot/MetaDrive` has an uncommitted change to
+   `development/metadrive_host/sim/ngp10_suite.py` (from the 1.0 port). Review, commit, push (`origin` = exo-elec/MetaDrive).
+6. **Bench, on hardware**: Scarab/KA2 FPS on the NPU; Springbok on a Chestnut; who writes `IgnitionOn` on the car
+   (nothing does; default `1` = unit power follows ignition); the earlier bench items (BLE coexistence soak,
+   BYD OBD2 mode-01, on-board `monod`/stereo `gridd`/`AEB` latency).
+
+Scratch helpers (may be wiped by a reboot): `/tmp/claude-1000/s/351898406234/story/` (`group.py`, `build.py`,
+`overlay.py` 3-way branch overlay, `audit.py` per-commit audit) and `/tmp/claude-1000/s/351898406234/scratchpad/`
+(`eop10build` scratch tree + `sync_eop.sh`, `eop10base` pre-port baseline).
 
 Not here: layout and visual redesign (`dev/01M`, `dev/02M`), Tinygrad YOLO (retired).
 Verification is host-compiled + pytest + MetaDrive 3D simulation only; nothing has run on a physical board or dongle.
