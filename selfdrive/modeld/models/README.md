@@ -34,6 +34,15 @@ Both are built for the tinygrad that `tinygrad_repo` pins (upstream v1.0's, `9ae
 in one copy (one USB transfer to the Chestnut). `exopilot/tests/test_modeld_v1.py` checks it against
 ONNX Runtime with an independent numpy warp.
 
+### On the Rockchip boards (EOP10 and below)
+* **Scarab** runs on the NPU: `driving_supercombo_rk3588.rknn` / `driving_supercombo_rk3576.rknn`, built from
+  `driving_supercombo.onnx` by `tools/supercombo_to_rknn.py`. The build flattens the image tensors at the model
+  boundary to 2-D (`driving_supercombo_rk.json` gives the input order, shapes and output slices) and is float16.
+* The recurrent state (`state_*` in, `next_state_*` out) is kept on the host by modeld.
+* Frames are warped on the CPU (`selfdrive/modeld/warp.py`, the same warp as upstream's compiled one).
+* Without a Scarab build, modeld runs KA2 (Bukapilot's split vision + policy pair, `models/rknn/`).
+* All of these files are stored in git here, without LFS.
+
 ## Driver Monitoring Model
 * .onnx model can be run with onnx runtimes
 * .dlc file is a pre-quantized model and only runs on qualcomm DSPs

@@ -1,9 +1,9 @@
 <div align="center" style="text-align: center;">
 
-<h1>ExoPilot NGP10 🧭</h1>
+<h1>ExoPilot EOP10 🚀</h1>
 
 <p>
-  <b>Comma 3 / 3X openpilot v0.10.0 foundation with upstream Chestnut eGPU support and proven Comma-3 ADAS add-ons (DLON, DLAT, ALCC, SAM, VTSC, MTSC, MSLC/NSLC, BRSC, DDSC, TJA, offline mapd) — the portable controls core for EOP10, 01M, and 02M.</b>
+  <b>Advanced ADAS for Rockchip RK3588 / RK3576 built on openpilot v0.10.0 + NGP10 portable controls, RKNN multi-camera & stereo perception, stereo-verified AEB, DPP path planning, BrownPanda gateway, and BLE-only PLP v5 companion ecosystem.</b>
 </p>
 
 <h3>
@@ -25,24 +25,24 @@
 </h3>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Branch](https://img.shields.io/badge/Branch-dev%2FNGP10-blue)](https://github.com/exo-elec/openpilot/tree/dev/NGP10)
-[![Hardware](https://img.shields.io/badge/Hardware-comma%203%20%2F%203X%20%2B%20Chestnut-0a7ea4)](docs/BRANCH_PURPOSES.md)
-[![Display](https://img.shields.io/badge/UI-Stock%20Light%202160%C3%971080-brightgreen)](docs/tasks/NGP10.md)
-[![Latest commit](https://img.shields.io/github/last-commit/exo-elec/openpilot/dev%2FNGP10?label=Latest%20commit)](https://github.com/exo-elec/openpilot/commits/dev/NGP10)
+[![Branch](https://img.shields.io/badge/Branch-dev%2FEOP10-blue)](https://github.com/exo-elec/openpilot/tree/dev/EOP10)
+[![Hardware](https://img.shields.io/badge/Hardware-RK3588%20%2F%20RK3576-0a7ea4)](docs/eop/SHARED_PIPELINE.md)
+[![Display](https://img.shields.io/badge/UI-Stock%20Light%201024%C3%97600-brightgreen)](docs/BRANCH_PURPOSES.md)
+[![Latest commit](https://img.shields.io/github/last-commit/exo-elec/openpilot/dev%2FEOP10?label=Latest%20commit)](https://github.com/exo-elec/openpilot/commits/dev/EOP10)
 [![Issues](https://img.shields.io/github/issues/exo-elec/openpilot?label=Issues)](https://github.com/exo-elec/openpilot/issues)
 
 </div>
 
 ---
 
-## Using ExoPilot NGP10 in a car
+## Using ExoPilot EOP10 in a car
 
-To use **ExoPilot NGP10** in a car, you need four things:
+To use **ExoPilot EOP10** in a car, you need four things:
 
-1. **Device:** a **comma 3 / 3X** (Snapdragon 845), optionally paired with a **USB-C Chestnut eGPU** (`USB+AMD:LLVM`).
-2. **Software:** `dev/NGP10` — portable ExoPilot controls foundation built on **openpilot v0.10.0** (`c085b8af19`).
-3. **Car:** a supported car (see [docs/CARS.md](docs/CARS.md)).
-4. **Harness:** matching comma vehicle harness.
+1. **Device:** an **ExoPilot 01M (RK3588) or 02M (RK3576) device** with stereo forward cameras, rear / rear blind-spot L/R cameras, and optional CornerPilot / OBD2 / forward radar accessories.
+2. **Software:** `dev/EOP10` (Rockchip ADAS base with stock `1024×600` light UI), or the UX/UI-redesigned `dev/01M` (`1024×600`) / `dev/02M` (`1600×600`) branches.
+3. **Car:** a supported car via the **BrownPanda** gateway (`socketd`). See [docs/CARS.md](docs/CARS.md).
+4. **Harness:** matching vehicle harness connecting the device and gateway to the car.
 
 ExoPilot is in active development and has not been road-certified on a real vehicle. Read [docs/SAFETY.md](docs/SAFETY.md) before driving.
 
@@ -52,7 +52,7 @@ ExoPilot is in active development and has not been road-certified on a real vehi
 
 ## Feature Comparison: openpilot → EDP10 → NGP10 → EOP10 → 01M → 02M
 
-**Reviewed:** 2026-12-13 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Branch rules:** [`docs/BRANCH_PURPOSES.md`](docs/BRANCH_PURPOSES.md) · **Tasks:** [`docs/tasks/NGP10.md`](docs/tasks/NGP10.md) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**58 portable Python files** flow byte-identical `NGP10 → EOP10 → 01M → 02M`)
+**Reviewed:** 2026-12-13 · **Reference:** openpilot v0.10.0 (`c085b8af19`) · **Branch rules:** [`docs/BRANCH_PURPOSES.md`](docs/BRANCH_PURPOSES.md) · **Tasks:** [`docs/tasks/EOP10.md`](docs/tasks/EOP10.md) · **Lineage gate:** [`exopilot/tools/lineage.py`](exopilot/tools/lineage.py) (**58 portable Python files** match `dev/NGP10` byte-for-byte; `dev/01M` and `dev/02M` inherit **100% of EOP10 ADAS/daemons/BLE/PLP** with zero driving diffs)
 
 ```mermaid
 flowchart LR
@@ -64,44 +64,46 @@ flowchart LR
   M1 --> M2["02M · RK3576 1600×600 (Wide Light Ambidextrous UX/UI only)"]
 ```
 
-> **Sensor & compute boundary (`NGP10` vs `EOP10`):** `NGP10` proves every feature that runs reliably on **comma 3 / 3X** (road + wide cameras + IMU + offline OSM `mapd` + Chestnut eGPU). **Tinygrad YOLO is retired**, and **RKNN `monod`/`gridd`/`surfaced`/`pathd`/DPP**, **stereo-verified `AEB`** (mono camera depth is unreliable for emergency braking), **`TLSC`**, **`RCSC`**, **`SQSC`**, **`BSD`**, **`LHLC`**, **`AdaptD`**, **`SafetyManager`**, and **BLE PLP v5** all start on **`dev/EOP10`**.
+### Platform, Hardware, Companion & Display
 
-### Platform, Hardware & Display
-
-| Capability | openpilot v0.10.0 | EDP10 | NGP10 (this branch) | EOP10 | 01M | 02M |
+| Capability | openpilot v0.10.0 | EDP10 | NGP10 | EOP10 (this branch) | 01M | 02M |
 |---|---|---|---|---|---|---|
-| Platform / SoC | comma 3/3X | comma 3/3X | **comma 3 / 3X (Snapdragon 845)** | Rockchip RK3588 / RK3576 HAL | RK3588 (`8 GB`) | RK3576 (`8 GB`) |
-| Vehicle interface | `card` + OpenDBC | `card` + BYD/Chery Panda | **`card` + pinned OpenDBC** | `socketd` + Tesla DBC + BrownPanda | Carried | Carried |
-| UI layout & theme | Native C++ Qt (`2160×1080`) | DragonPilot C++ Qt | **Stock C++ Qt (`2160×1080`, light `palette.h`, `features_panel` + `MapdAreaRows`)** | Stock C++ Qt (`1024×600` light) | Ambidextrous Light Android UX (`1024×600`) | Wide Ambidextrous Light UX (`1600×600`) |
-| Driving inference | Tinygrad (QCOM) | Tinygrad (QCOM) | **Tinygrad (QCOM) + Direct Upstream Chestnut eGPU** (`USB+AMD:LLVM` + warm fallback + `ChestnutStatus`) | Split RKNN + ONNX PC | Carried | Carried (RK3576 RKNN) |
-| Cameras & perception | Road + Wide | Road + Wide | **Road + Wide only** (no Tinygrad YOLO / no `monod`) | Stereo + Rear/BSD L/R + RKNN `monod`/`gridd`/`segd`/`pathd` | Carried | Carried (+ telephoto) |
-| Companion & BLE PLP v5 | ❌ | ❌ | ❌ (no BLE / no PLP on comma 3/3X) | BLE-only PLP v5 (`NavPilot`, `CornerPilot`, `OBD2`) | Carried | Carried |
+| Platform / SoC | comma 3/3X | comma 3/3X | comma 3/3X | **Rockchip RK3588 / RK3576 HAL** | RK3588 (`8 GB`) | RK3576 (`8 GB`) |
+| Vehicle interface | `card` + OpenDBC | `card` + BYD/Chery Panda | `card` + pinned OpenDBC | **`socketd` + Tesla DBC + BrownPanda gateway** | Carried | Carried |
+| UI layout & theme | Native C++ Qt (`2160×1080`) | DragonPilot C++ Qt | Stock C++ Qt (`2160×1080`, light `palette.h`) | **Stock C++ Qt (`1024×600` light, `exopilot_panel` + `MapdAreaRows`)** | Ambidextrous Light Android UX (`1024×600`, zero sidebars) | Wide Ambidextrous Light UX (`1600×600`, `1080+520 px` dock) |
+| Driving inference | Tinygrad (QCOM) | Tinygrad (QCOM) | Tinygrad + **Chestnut eGPU** (`USB+AMD:LLVM`) | **Split RKNN (`driving_vision` + `driving_policy`) + ONNX PC** | Carried | Carried (RK3576 RKNN) |
+| Cameras & perception NPU | Road + Wide | Road + Wide | Road + Wide (no Tinygrad YOLO / no `monod`) | **Stereo forward + Rear & Rear Blind-Spot L/R; RKNN `monod` (20 Hz) + Hailo-8/DX-M1M `segd`** | Carried | Carried (+ telephoto road) |
+| Companion & accessories | ❌ | ❌ | ❌ (no BLE / no PLP on comma 3/3X) | **BLE-only PLP v5 GATT (`PlpSession` / `plp_gatt`)**: **NavPilot** (control & nav), **CornerPilot** (IWR6843+EFR32 rear radar), **OBD2** (`obd2d`) | Carried | Carried |
 
 ### Cruise, Braking & Speed Add-Ons
 
-| Feature | openpilot v0.10.0 | EDP10 | NGP10 (this branch) | EOP10 / 01M / 02M | Proven Reference / Design |
-|---|---|---|---|---|---|
-| Longitudinal foundation | Stock ACC / EXP | DragonPilot `ACM` + `AEM` | **Adaptive `DLON`** (Highway / Urban / Dynamic ACC↔E2E + force-stop) | Carried byte-identical | FrogPilot CEM / Sunnypilot |
-| `DriveMode`, profiles & `TJA` | Stock personalities | Stock DP | **Eco / Normal / Sport / Custom + `adaptive_follow_gap` + `speed_zones` + `TJA`** | Carried + NavPilot sync | FrogPilot / ExoPilot |
-| **VTSC** (Vision Turn Speed) | ❌ | ❌ | ✅ **`vtsc.py`** (0–250 m vision curvature + comfort buckets) | Carried + learned comfort | Sunnypilot SCC-V + FrogPilot |
-| **MTSC** (Map Turn Speed) | ❌ | ❌ | ✅ **`mtsc.py` + `blend_mtsc_vtsc`** (150–500 m OSM curves, 3.0 s hold) | Carried + `cslb` learned speeds | `pfeiferj/openpilot-mapd` |
-| **MSLC / NSLC** (Speed Limits) | ❌ | ❌ | ✅ **`mslc.py` + `SpeedLimitPolicy` (`LOWEST`) + `SLCOffset1..7`** | Carried + `navd` voice | FrogPilot SLC + offline `mapd` |
-| **Offline OSM `mapd`** | ❌ | ❌ | ✅ **Vendored `third_party/mapd/` v2.4.0** + `MapdAreaRows` downloader | Carried | `pfeiferj/openpilot-mapd` |
-| **BRSC** (Bumpy Road Speed) | ❌ | ❌ | ✅ **`brsc.py`** (comma 3 `-v[0]` vertical IMU + finite & dropout guards) | Carried + `SQSC` DB | ExoPilot shared policy |
-| **DDSC** (Driver Distraction Speed) | ❌ | ❌ | ✅ **`ddsc.py`** (SAM-driven gentle slowdown + instant steering recovery) | Carried byte-identical | ExoPilot SAM |
-| **GreenLight & LeadDeparture** | ❌ | ❌ | ✅ **`green_light.py` + `lead_departure.py`** (standstill launch alerts) | Carried byte-identical | FrogPilot / ExoPilot |
-| **TLSC / RCSC / SQSC / CutIn / AEB / LHLC** | ❌ (FCW only) | ❌ | ❌ (requires RKNN `monod` / stereo / `surfaced` / `radar3d`) | ✅ Active on `dev/EOP10`+ | ExoPilot Rockchip stack |
+| Feature | openpilot v0.10.0 | EDP10 | NGP10 | EOP10 (this branch) | 01M / 02M | Proven Reference / Design |
+|---|---|---|---|---|---|---|
+| Longitudinal foundation | Stock ACC / EXP | `ACM` + `AEM` | **Adaptive `DLON`** (ACC↔E2E + force-stop) | **Carried byte-identical** + EOP planner wiring | Carried | FrogPilot CEM / Sunnypilot |
+| `DriveMode`, profiles & `TJA` | Stock personalities | Stock DP | Eco/Normal/Sport/Custom + `adaptive_follow_gap` + `TJA` | **Carried** (`tja.py`) + `DriverPrefs` + NavPilot sync | Carried | FrogPilot / ExoPilot |
+| **VTSC** (Vision Turn Speed) | ❌ | ❌ | ✅ `vtsc.py` (0–250 m curvature) | **Carried** + learned comfort (`TSCTargetLatAccel*`) | Carried | Sunnypilot SCC-V + FrogPilot |
+| **MTSC** (Map Turn Speed) | ❌ | ❌ | ✅ `mtsc.py` + `blend_mtsc_vtsc` + `mapd` | **Carried** + `cslb` learned curve speeds + offline `mapd` | Carried | `pfeiferj/openpilot-mapd` |
+| **MSLC / NSLC** (Speed Limits) | ❌ | ❌ | ✅ `SpeedLimitPolicy` (`LOWEST`) + `SLCOffset1..7` | **Carried** + `navd` + spoken pre-announce | Carried | FrogPilot SLC + offline `mapd` |
+| **BRSC** (Bumpy Road Speed) | ❌ | ❌ | ✅ `brsc.py` (`-v[0]` vertical IMU + dropout guards) | **Carried** + **SQSC** surface-quality DB (`Paths.persist_root()`) | Carried | ExoPilot shared policy |
+| **DDSC** (Driver Distraction Speed) | ❌ | ❌ | ✅ `ddsc.py` (SAM-driven) | **Carried byte-identical** | Carried | ExoPilot SAM |
+| **GreenLight & LeadDeparture** | ❌ | ❌ | ✅ `green_light.py` + `lead_departure.py` | **Carried byte-identical** | Carried | FrogPilot / ExoPilot |
+| **TLSC** (Traffic Light Stop) | ❌ | ❌ | ❌ (needs RKNN `monod` + `gridd`) | ✅ **RKNN `monod` road YOLO + HSV lamp → `gridd` → `tlsc.py` MPC stop-line (`3.0 m` hold)** | Carried | CarrotPilot / FrogPilot MPC |
+| **RCSC** (Road Condition Speed) | ❌ | ❌ | ❌ (needs `surfaced` / `segd`) | ✅ **`rcsc.py` + `surfaced` wet/snow/ice slowdown** (`RCSCEnabled`) | Carried | ExoPilot |
+| **CutInSpeed** (Adjacent Cut-In) | ❌ | ❌ | ❌ (needs `gridd` / `monod`) | ✅ **`cutin_adapter.py` + stereo/radar cut-in accel clamp** | Carried | ExoPilot |
+| **RSS AEB** (Emergency Braking) | FCW only | FCW only | ❌ (mono camera unreliable for AEB) | ✅ **Stereo-camera + forward UART `radar3d` RSS AEB → latched `HOLD` + steering override cancel** | Carried | Mobileye RSS / ExoPilot |
+| **LHLC** (Long-Horizon Lookahead) | ❌ | ❌ | ❌ (needs `pathd` / tele) | ✅ **500 m `pathd` long-horizon lookahead speed control** | Carried | ExoPilot |
 
-### Steering, Lateral, Monitoring & Services
+### Steering, Lateral, Monitoring & Safety
 
-| Feature | openpilot v0.10.0 | EDP10 | NGP10 (this branch) | EOP10 / 01M / 02M | Proven Reference / Design |
-|---|---|---|---|---|---|
-| Lateral foundation | Stock LKAS | `ALKA` + DP `RED` | **Adaptive `DLAT` + `ALCC`** (Always-on Lane Centering, 3 brake modes) | Carried byte-identical | Sunnypilot MADS / DLP |
-| **RED / SOC / CAT / TurnDesire** | Basic LCA | DP `RED` | ✅ **`road_edge.py` + `soc.py` + `cat.py` + `turn_desire.py`** | Carried + surround inputs | DragonPilot / Sunnypilot / ExoPilot |
-| **BlinkerPause & Resume Ramp** | ❌ | ❌ | ✅ **`blinker_pause.py` + `steering_policy.py`** | Carried byte-identical | Sunnypilot |
-| **LCA Gap/Width & Lead Handoff** | ❌ | ❌ | ✅ **`lane_gap.py` + `lc_lead_handoff.py`** | Carried + CornerPilot BSD | ExoPilot |
-| **Driver Monitoring** | Camera DM | Camera DM | **SAM** (`driveractivityd` 20 Hz, no camera DM) | Carried byte-identical | ExoPilot SAM |
-| **TripD & LocationD** | Basic | Basic | ✅ **`tripd` + `locationd` (`LaneFilter`, GNSS cross-check helpers)** | Carried | ExoPilot |
+| Feature | openpilot v0.10.0 | EDP10 | NGP10 | EOP10 (this branch) | 01M / 02M | Proven Reference / Design |
+|---|---|---|---|---|---|---|
+| Lateral foundation | Stock LKAS | `ALKA` + DP `RED` | **Adaptive `DLAT` + `ALCC`** | **Carried byte-identical** + `DesireHelper` live gates | Carried | Sunnypilot MADS / DLP |
+| **RED / SOC / CAT / TurnDesire** | Basic LCA | DP `RED` | `road_edge` + `soc` + `cat` + `turn_desire` + `lane_gap` + `lc_lead_handoff` | **Carried** + surround rear-blind-spot & radar inputs | Carried | DragonPilot / Sunnypilot |
+| **BlinkerPause & Resume Ramp** | ❌ | ❌ | ✅ `blinker_pause.py` + `steering_policy.py` | **Carried byte-identical** | Carried | Sunnypilot |
+| **Driver Monitoring** | Camera DM | Camera DM | **SAM** (`driveractivityd` 20 Hz, no camera DM) | **Carried byte-identical** | Carried | ExoPilot SAM |
+| **BSD & CornerPilot Radar** | OEM BSM | OEM BSM | OEM BSM only | ✅ **CornerPilot BLE `radar4d`/`radar2d` + Rear Blind-Spot L/R (`sided`) + silent-radar LCA block (`radarUnknown`)** | Carried | ExoPilot CornerPilot |
+| **MonoD / GridD / SegD / PathD · DPP** | ❌ | ❌ | ❌ (moved cleanly to EOP10) | ✅ **RKNN `monod` (no Tinygrad YOLO) + Stereo BEV `gridd` (`leadsV3` + `DrivableFusion`) + `segd` + `pathd`/DPP** | Carried | ExoPilot |
+| **AdaptD & SafetyManager** | Panda safety | Panda safety | Panda safety | ✅ **`adaptd` thermal/runtime derating + `SafetyManager` Layer-1 software gate + BrownPanda Layer-2 hardware gateway** | Carried | ExoPilot |
 
 ---
 
@@ -109,12 +111,12 @@ flowchart LR
 
 | | Feature | Behavior |
 |---|---|---|
-| ⚡ | **Direct Upstream Chestnut eGPU Support** | Runs upstream openpilot Chestnut big models over USB-C (`USB+AMD:LLVM` / Tinygrad) on comma 3 / 3X with warm small-model fallback and `ChestnutStatus` alerts — zero phone tether or custom transport needed |
-| 🧠 | **Adaptive `DLON` + `DLAT` + `ALCC` + `DriveMode`** | Highway/Urban/Dynamic ACC↔E2E longitudinal arbitration paired with laneful↔laneless lateral control, Eco/Normal/Sport/Custom profiles, `TJA`, and Always-on Lane Centering |
-| 🗺️ | **Full Comma-3 Speed Add-On Suite + Offline `mapd`** | `VTSC` (vision curves), `MTSC` (OSM map curves with 150–500 m lookahead), `MSLC`/`NSLC` (speed-limit buckets & confirmation), `BRSC` (vertical `-v[0]` IMU bump control), `DDSC` (SAM distraction decay), `GreenLight`, and `LeadDeparture` |
-| 🛡️ | **Safe Lane-Change & Road-Edge Ergonomics** | `RED` (road-edge blocking & warning), `SOC` (smart lane offset), `CAT` (bounded steer-ratio/stiffness adaptation), `TurnDesire`, `BlinkerPause` + smooth `SteeringResumeRamp`, `LCAGap`/`LCALaneWidth`, and `LCLeadHandoff` |
-| 🧭 | **SAM (`driveractivityd`) + Clean Upstream Footprint** | 20 Hz steering/pedal activity monitoring replaces camera DM while keeping the upstream openpilot diff minimal (`+634/-166` lines) so upstream merges stay painless |
-| 🧬 | **Portable Core for EOP10 → 01M → 02M (`58/58`)** | Every portable policy in `exopilot/` flows byte-identical down the linear rebase chain (`lineage.py` verified) — prove it once on comma 3, inherit it automatically on ExoPilot hardware |
+| 🧠 | **Shared NGP10 Core (`lineage.py` 58/58)** | Adaptive `DLON`, `DLAT`, `ALCC`, `SAM`, `VTSC`, `MTSC`, `MSLC`/`NSLC`, `BRSC`, `DDSC`, `TJA`, `DriveMode`, `TurnDesire`, `RED`, `SOC`, `CAT`, `BlinkerPause`, `GreenLight`, `LeadDeparture`, `LCLeadHandoff`, `mapd`, `tripd`, and `locationd` flow byte-identical from `dev/NGP10` |
+| 👁️ | **RKNN Detects, Stereo Measures, Card Segments** | RKNN YOLOv8 (`monod/rknn.py`, zero Tinygrad YOLO) runs across road/tele/rear cameras at 20 Hz; stereo forward depth feeds `gridd` (`leadsV3` + `stereoObjects`); optional Hailo-8 / DX-M1M runs `segd` drivable segmentation into `gridd` `DrivableFusion` and degrades gracefully if absent |
+| 🛑 | **Stereo-Verified RSS AEB & End-to-End TLSC** | AEB is gated on stereo camera depth + optional 77 GHz UART `radar3d` (never mono-only) and brakes into latched `HOLD` with steering-override release; TLSC fuses RKNN road YOLO + HSV lamp state → `gridd` → `LongitudinalPlanner` virtual stop-line MPC (`3.0 m` stop hold + green/gas release) |
+| 🛣️ | **Rule-Based `pathd` & DPP Lateral/Longitudinal Nudge** | `monod` → `gridd` → `pathd` (Deterministic Path Planner) computes safe encroachment avoidance nudges (`LatNudge` / `LonNudge`) with symmetric conflict cancellation, `CutInSpeed`, `SQSC`, `RCSC`, and 500 m `LHLC` |
+| 📡 | **BLE-Only PLP v5 Companion Ecosystem (`PlpSession`)** | Single BLE GATT `plp_gatt` stack (`PlpSession`, zero legacy NCP or USB cable transports) connects **NavPilot** (bidirectional remote `device.setting_set` cockpit controls + navigation + `radarUnknown` HUD), **CornerPilot** (IWR6843+EFR32 rear blind-spot radar + silent-radar LCA protection), and **OBD2** (`obd2d` telemetry) |
+| 🛡️ | **Dual-Layer Vehicle Safety & Rockchip HAL** | `socketd` Tesla-DBC adapter + `SafetyManager` (Layer 1) + `adaptd` derating backed by BrownPanda hardware gateway (Layer 2), with independent `RK3588Hardware` & `RK3576Hardware` adapters and exact DT/core affinity |
 
 ---
 
@@ -122,13 +124,17 @@ flowchart LR
 
 ## 🧪 Verification & MetaDrive 3D (2026-12-13)
 
+Full telemetry & `/scrutinize` bug log: [`exopilot/tests/METADRIVE_VERIFICATION_LOG.md`](exopilot/tests/METADRIVE_VERIFICATION_LOG.md)
+
 Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU EGL + PoCL OpenCL):
-- **Host Unit, Boundary & Footprint Suites**: **`365 passed, 0 failed`** across `exopilot/tests/` (`test_boundaries.py` PASS, `test_upstream_footprint.py` PASS with `+634/-166` upstream diff; `features_panel.o` builds cleanly with `-Werror`).
-- **MetaDrive 3D Closed-Loop (`test_ngp10_metadrive_loop.py` — 4/4 PASS)**:
-  - **VTSC + DLON + DLAT + Camera Pipeline**: R=60 m curve slowdown & straight exit recovery, `320/320` on-lane tracking, DLAT laneful↔laneless switching, GPU EGL → PoCL OpenCL NV12 → VisionIPC frames.
-  - **MSLC/NSLC + BRSC + SAM/DDSC**: `SpeedLimitPolicy.LOWEST`, BRSC vertical `-v[0]` washboard slowdown with `v[2]` rejection & IMU dropout reset, SAM → DDSC speed decay & immediate `steeringPressed` recovery.
-  - **3D Traffic (`MTSC` / `TJA` / `ALCC` / `RED` / `CAT` / `LCLeadHandoff` / `SOC`)**: real 3D stop-and-go (`TJA`), `MTSC → VTSC` handover, `ALCC` 3 brake modes, `RED` warning/nudge, `CAT` bounded adaptation, 3D adjacent-car LCA lead handoff & `SOC`.
-  - **`DriveMode` + `locationd` GNSS / `LaneFilter`**: strictly ordered 3D exit speeds (`eco < normal < sport`) with `custom` preservation, GNSS `phone_fix`/`lever_arm`/`crosscheck` + `BadFix` guard, and `LaneFilter` 3D lane-change tracking.
+- **Host Unit & Boundary Suites**: **`790 passed, 28 skipped, 0 failed`** across `exopilot/tests/`, `monod/tests/`, `gridd/tests/`, `pathd/test/`, and `system/bluetoothd/` (`test_boundaries.py` incl. `test_no_legacy_ncp_names_in_code` PASS; `test_upstream_footprint.py` PASS; `exopilot/tools/lineage.py --parent dev/NGP10` **`58/58`** match).
+- **UI Build & Lint**: `scons -j8 cereal common selfdrive/ui/tests/ui_snapshot` clean with `-Werror`; `qt5_ui_lint.py` **0 errors**; `1024×600` stock light UI snapshot rendered cleanly.
+- **EOP10 MetaDrive 3D Closed-Loop (`test_eop10_metadrive_loop.py` + `test_hal_brownpanda_metadrive_loop.py` — 8/8 PASS)**:
+  - **VTSC + DLON + DLAT + `CameraSim` (`v4l2d`)**: R=60 m curve slowdown & straight exit recovery, `320/320` on-lane, OpenCL NV12 VisionIPC frames.
+  - **TLSC P0 + MSLC/NSLC + BRSC + Live Tesla CAN + `GridD`**: red-light virtual stop-line hold + green release, `SpeedPolicy.LOWEST`, BRSC vertical `-v[0]` axis & dropout reset, Tesla CAN checksums, `GridD` `leadsV3` & `DrivableFusion`.
+  - **Stereo/Radar RSS AEB, BSD, SQSC, RCSC, LHLC, SAM/DDSC, `SideD`, `AdaptD`, `SafetyManager`**: RSS AEB stops into `HOLD` & cancels on steering override; pixel-to-brake TLSC; `SideD` BEV + `Radar2D` → `RadarZoneMonitor` BSD/LCA; `AdaptD` derating & `SafetyManager` TX blocking.
+  - **Moved `monod` / `gridd` / `pathd` / DPP + `CutInSpeed` (`test_eop10_moved_monod_gridd_pathd_dpp`)**: RKNN `monod` → `gridd` → `pathd`/DPP physically nudges ego away from a 3D road-edge encroacher, clamps cut-in acceleration (`measurement_sigma` fix verified), and enforces zero Tinygrad YOLO.
+  - **ExoPilot HAL / BrownPanda / CornerPilot `SideUnits` / `PlpSession` (`4/4 PASS`)**: `SideRearCalibration` → `sensors_tf.yaml` → `hal_geometry()` (`0.0000 m` error), UART `Radar3D` + BLE `Radar4D` → `GridD` + `AEB` `HOLD`, BrownPanda CAN `SafetyManager` RX/TX enforcement, and `SideUnits` handover + silent-radar LCA blocking + `PlpSession` `radarUnknown` loop.
 
 ---
 
@@ -137,18 +143,22 @@ Verified on Linux host PC (Ryzen 7 7840HS + NVIDIA RTX 4050 Laptop GPU EGL + PoC
 | Branch | Install | Description | Recommended For |
 |---|---|---|---|
 | `dev/EDP10` | `git clone -b dev/EDP10` | Untouched DragonPilot 0.10.0 + `opendbc`/Panda car protocol ports ONLY (BYD Atto 3 & Chery/Omoda/iCaur/JAECOO) | Stable car-protocol & Panda safety verification on comma 3 |
-| `dev/NGP10` **(this branch)** | `git clone -b dev/NGP10` | Comma 3 / 3X Chestnut eGPU + Comma-3 ADAS add-ons (`DLON`/`DLAT`/`ALCC`/`SAM`/`VTSC`/`MTSC`/`MSLC`/`BRSC`) | comma 3 / 3X ExoPilot users |
-| `dev/EOP10` | `git clone -b dev/EOP10` | Rockchip RK3588/RK3576 ADAS base (RKNN `monod`, stereo `AEB`/`gridd`/`pathd`/DPP, `TLSC`/`RCSC`/`SQSC`/`BSD`, BLE PLP v5, stock `1024×600` light UI) | ExoPilot platform & ADAS developers |
+| `dev/NGP10` | `git clone -b dev/NGP10` | Comma 3 / 3X Chestnut eGPU + Comma-3 ADAS add-ons (`DLON`/`DLAT`/`ALCC`/`SAM`/`VTSC`/`MTSC`/`MSLC`/`BRSC`) | comma 3 / 3X ExoPilot users |
+| `dev/EOP10` **(this branch)** | `git clone -b dev/EOP10` | Rockchip RK3588/RK3576 ADAS base (RKNN `monod`, stereo `AEB`/`gridd`/`pathd`/DPP, `TLSC`/`RCSC`/`SQSC`/`BSD`, BLE PLP v5, stock `1024×600` light UI) | ExoPilot platform & ADAS developers |
 | `dev/01M` | `git clone -b dev/01M` | **UX/UI-only** ambidextrous Android-style `1024×600` light Qt UI on RK3588 (100% EOP10 ADAS byte-identical) | ExoPilot 01M (`7"`) owners |
 | `dev/02M` | `git clone -b dev/02M` | **UX/UI-only** wide ambidextrous `1600×600` light Qt UI (`1080+520 px` dock) on RK3576 (100% EOP10 ADAS byte-identical) | ExoPilot 02M (`9.1"`) owners |
+
+`dev/EOP10`, `dev/01M`, and `dev/02M` share one driving/perception/BLE runtime tree; `common/build_profile.py` selects the default SoC and display geometry. See [`docs/eop/SHARED_PIPELINE.md`](docs/eop/SHARED_PIPELINE.md).
 
 ---
 
 ## 🧰 How to Install
 
 ```bash
-git clone -b dev/NGP10 https://github.com/exo-elec/openpilot.git
+git clone -b dev/EOP10 https://github.com/exo-elec/openpilot.git
 ```
+
+Install the ExoPilot BSP on real RK3588 hardware first (`sudo ~/pilot/exopilot/scripts/install/setup_rk3588.sh && sudo reboot`).
 
 ---
 
@@ -160,17 +170,17 @@ Open an issue on **[GitHub](https://github.com/exo-elec/openpilot/issues)** with
 
 ## 📋 Credits & Proven References
 
-- **[commaai/openpilot](https://github.com/commaai/openpilot)**: baseline openpilot v0.10.0 & upstream Chestnut eGPU support (MIT)
-- **[sunnypilot](https://github.com/sunnypilot/sunnypilot)**: reference concepts for vision turn speed (`SCC-V`), blinker pause lateral, and dynamic lane-confidence LCA gating
-- **[FrogPilot](https://github.com/FrogAi/FrogPilot)**: reference concepts for curve comfort buckets, speed-limit bucket offsets/confirmation (`SLC`), adaptive acceleration profiles, conditional experimental switching, and README feature-table layout
-- **[CarrotPilot](https://github.com/sunnyhaibin/carrotpilot)**: community longitudinal tuning & BYD protocol references
-- **[DragonPilot](https://github.com/dragonpilot-community/dragonpilot)**: reference concepts for conservative road-edge and lane-change ergonomics
-- **[pfeiferj/openpilot-mapd](https://github.com/pfeiferj/openpilot-mapd)**: vendored offline OSM `mapd` v2.4.0 binary & download menu
+- **[commaai/openpilot](https://github.com/commaai/openpilot)**: openpilot v0.10.0 foundation (MIT)
+- **[DragonPilot](https://github.com/dragonpilot-community/dragonpilot)**: road-edge & ergonomics concepts
+- **[sunnypilot](https://github.com/sunnypilot/sunnypilot)**: SCC-V vision curve control, MADS/DLP lateral patterns, blinker-pause, frame conventions
+- **[FrogPilot](https://github.com/FrogAi/FrogPilot)**: CEM/DLON dynamic profiles, speed-limit offsets & confirmation, adaptive following gap, lead departure notice, and README feature-table layout
+- **[CarrotPilot](https://github.com/sunnyhaibin/carrotpilot)**: virtual stop-line lead MPC pattern for traffic-light stopping
+- **[pfeiferj/openpilot-mapd](https://github.com/pfeiferj/openpilot-mapd)**: offline OSM map data daemon (`third_party/mapd/`)
 
 ---
 
-## ⚖️ Safety & Legal
+## ⚖️ Safety and Legal
 
-- **ExoPilot** is a modified version of **openpilot v0.10.0** under the MIT license (see [LICENSE](LICENSE)). Not affiliated with or endorsed by comma.ai.
-- Camera-based driver monitoring is replaced by **SAM** (`driveractivityd`), which monitors driver steering/pedal input availability (not gaze or sleep) and never switches off on its own. Always watch the road and stay ready to take over.
+- **ExoPilot** is a modified version of **openpilot v0.10.0** by comma.ai (MIT license, see [LICENSE](LICENSE)). It is not made, endorsed, or supported by comma.ai.
+- **There is no camera-based driver monitoring on NGP10/EOP10/01M/02M.** SAM (`driveractivityd`) only monitors steering/pedal input; always watch the road and keep hands ready to take over.
 - See [docs/SAFETY.md](docs/SAFETY.md). **ALPHA RESEARCH SOFTWARE — NOT ROAD-CERTIFIED. NO WARRANTY EXPRESSED OR IMPLIED.**

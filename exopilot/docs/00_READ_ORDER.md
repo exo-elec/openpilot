@@ -1,4 +1,6 @@
-# NGP10 read order
+# ExoPilot (`dev/EOP10+`) read order
+
+> Authoritative branch limits and task trackers: [`docs/BRANCH_PURPOSES.md`](../../docs/BRANCH_PURPOSES.md) and [`docs/tasks/`](../../docs/tasks/). BLE-only PLP v5 protocol: [`PLP_V5_SPEC.md`](PLP_V5_SPEC.md).
 
 ## 1. Product and runtime
 
