@@ -1,0 +1,257 @@
+{
+ "controls_version": 1,
+ "status": "active",
+ "note": "Device-side authority list for PLP device.setting_set and 01M/02M settings screens. Disengage is never refused.",
+ "controls": [
+  {
+   "id": "driving_profile",
+   "label": "Driving profile",
+   "kind": "choice",
+   "parked_only": false,
+   "confirm": false,
+   "choices": [
+    "eco",
+    "normal",
+    "sport",
+    "adaptive"
+   ]
+  },
+  {
+   "id": "dlon_mode",
+   "label": "Drive mode",
+   "kind": "choice",
+   "parked_only": false,
+   "confirm": false,
+   "choices": [
+    "highway",
+    "urban",
+    "dynamic"
+   ]
+  },
+  {
+   "id": "wide_dock_card",
+   "label": "Side dock card",
+   "kind": "choice",
+   "parked_only": false,
+   "confirm": false,
+   "choices": [
+    "next_turn",
+    "surround",
+    "trip"
+   ]
+  },
+  {
+   "id": "camera_view",
+   "label": "Camera view",
+   "note": "No forward left/right cameras: side_left/side_right are rear blind-spot left/right cameras.",
+   "kind": "choice",
+   "parked_only": false,
+   "confirm": false,
+   "choices": [
+    "road",
+    "wide",
+    "side_left",
+    "side_right",
+    "rear"
+   ]
+  },
+  {
+   "id": "bev",
+   "label": "Surround view",
+   "kind": "toggle",
+   "parked_only": false,
+   "confirm": false
+  },
+  {
+   "id": "brightness",
+   "label": "Brightness",
+   "kind": "slider",
+   "parked_only": false,
+   "confirm": false,
+   "min": 0,
+   "max": 100,
+   "step": 5
+  },
+  {
+   "id": "volume",
+   "label": "Volume",
+   "kind": "slider",
+   "parked_only": false,
+   "confirm": false,
+   "min": 0,
+   "max": 100,
+   "step": 5
+  },
+  {
+   "id": "mute",
+   "label": "Mute",
+   "kind": "toggle",
+   "parked_only": false,
+   "confirm": false
+  },
+  {
+   "id": "engage",
+   "label": "Engage",
+   "kind": "action",
+   "parked_only": false,
+   "confirm": true
+  },
+  {
+   "id": "disengage",
+   "label": "Disengage",
+   "kind": "action",
+   "parked_only": false,
+   "confirm": false
+  },
+  {
+   "id": "set_speed",
+   "label": "Set speed",
+   "kind": "slider",
+   "parked_only": false,
+   "confirm": true,
+   "min": 0,
+   "max": 200,
+   "step": 1
+  },
+  {
+   "id": "pair_radar",
+   "label": "Pair or forget CornerPilot",
+   "kind": "action",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "pair_phone",
+   "label": "Pair or forget NavPilot",
+   "kind": "action",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "obd_setup",
+   "label": "OBD2 dongle",
+   "kind": "action",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "calibration_reset",
+   "label": "Reset calibration",
+   "kind": "action",
+   "parked_only": true,
+   "confirm": true
+  },
+  {
+   "id": "software_update",
+   "label": "Software update",
+   "kind": "action",
+   "parked_only": true,
+   "confirm": true
+  },
+  {
+   "id": "reboot",
+   "label": "Reboot",
+   "kind": "action",
+   "parked_only": true,
+   "confirm": true
+  },
+  {
+   "id": "power_off",
+   "label": "Power off",
+   "kind": "action",
+   "parked_only": true,
+   "confirm": true
+  },
+  {
+   "id": "network",
+   "label": "Wi-Fi and network",
+   "kind": "action",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "model_selection",
+   "label": "Driving model",
+   "kind": "choice",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "vtsc_enabled",
+   "label": "Curve speed control (vision)",
+   "kind": "toggle",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "mtsc_enabled",
+   "label": "Curve speed control (map)",
+   "kind": "toggle",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "mslc_enabled",
+   "label": "Speed limit control",
+   "kind": "toggle",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "brsc_enabled",
+   "label": "Bumpy road speed control",
+   "kind": "toggle",
+   "parked_only": true,
+   "confirm": false
+  },
+  {
+   "id": "aeb_enabled",
+   "label": "Emergency braking (AEB)",
+   "kind": "toggle",
+   "parked_only": true,
+   "confirm": true
+  },
+  {
+   "id": "bsd_enabled",
+   "label": "Blind-spot alerts",
+   "kind": "toggle",
+   "parked_only": true,
+   "confirm": true
+  },
+  {
+   "id": "speed_limit_offset",
+   "label": "Speed limit offset (km/h)",
+   "kind": "slider",
+   "parked_only": true,
+   "confirm": false,
+   "min": -30,
+   "max": 30,
+   "step": 1
+  },
+  {
+   "id": "safety_thresholds",
+   "label": "Safety thresholds",
+   "kind": "group",
+   "parked_only": true,
+   "confirm": true
+  },
+  {
+   "id": "driver_side",
+   "label": "Driver side",
+   "kind": "choice",
+   "parked_only": true,
+   "confirm": false,
+   "choices": [
+    "left",
+    "right"
+   ]
+  },
+  {
+   "id": "advanced",
+   "label": "Advanced",
+   "kind": "group",
+   "parked_only": true,
+   "confirm": false
+  }
+ ]
+}
