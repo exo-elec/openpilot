@@ -68,13 +68,21 @@ static void update_state(UIState *s) {
 void ui_update_params(UIState *s) {
   auto params = Params();
   s->scene.is_metric = params.getBool("IsMetric");
+  s->scene.hide_hud_speed_kph = std::clamp(std::atoi(params.get("UIHideHudSpeedKph").c_str()), 0, 120);
+  s->scene.ui_brightness = std::clamp(std::atoi(params.get("UIBrightness").c_str()), 0, 100);
 }
 
 void UIState::updateStatus() {
+  if (sm->updated("controlsState")) {
+    scene.alcc_active = (*sm)["controlsState"].getControlsState().getAlccActive();
+  }
+
   if (scene.started && sm->updated("selfdriveState")) {
     auto ss = (*sm)["selfdriveState"].getSelfdriveState();
     auto state = ss.getState();
-    if (state == cereal::SelfdriveState::OpenpilotState::PRE_ENABLED || state == cereal::SelfdriveState::OpenpilotState::OVERRIDING) {
+    if (scene.alcc_active && !ss.getEnabled()) {
+      status = STATUS_ALCC;
+    } else if (state == cereal::SelfdriveState::OpenpilotState::PRE_ENABLED || state == cereal::SelfdriveState::OpenpilotState::OVERRIDING) {
       status = STATUS_OVERRIDE;
     } else {
       status = ss.getEnabled() ? STATUS_ENGAGED : STATUS_DISENGAGED;
@@ -100,8 +108,9 @@ void UIState::updateStatus() {
 UIState::UIState(QObject *parent) : QObject(parent) {
   sm = std::make_unique<SubMaster>(std::vector<const char*>{
     "modelV2", "controlsState", "liveCalibration", "radarState", "deviceState",
-    "pandaStates", "carParams", "driverMonitoringState", "carState", "driverStateV2",
+    "pandaStates", "carParams", "driverMonitoringState", "carState",
     "wideRoadCameraState", "managerState", "selfdriveState", "longitudinalPlan",
+    "gpsLocation", "gpsLocationExternal", "navInstruction",
   });
   prime_state = new PrimeState(this);
   language = QString::fromStdString(Params().get("LanguageSetting"));
@@ -167,6 +176,7 @@ void Device::updateBrightness(const UIState &s) {
     clipped_brightness = std::clamp(100.0f * clipped_brightness, 10.0f, 100.0f);
   }
 
+  if (s.scene.ui_brightness > 0) clipped_brightness = s.scene.ui_brightness;
   int brightness = brightness_filter.update(clipped_brightness);
   if (!awake) {
     brightness = 0;

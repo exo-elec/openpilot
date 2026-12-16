@@ -19,6 +19,7 @@ BACKLIGHT_OFFROAD = 50
 
 class UIStatus(Enum):
   DISENGAGED = "disengaged"
+  ALCC = "alcc"
   ENGAGED = "engaged"
   OVERRIDE = "override"
 
@@ -45,7 +46,6 @@ class UIState:
         "carParams",
         "driverMonitoringState",
         "carState",
-        "driverStateV2",
         "roadCameraState",
         "wideRoadCameraState",
         "managerState",
@@ -61,6 +61,7 @@ class UIState:
     self.started_frame: int = 0
     self._engaged_prev: bool = False
     self._started_prev: bool = False
+    self._offroad_transition_callbacks: list[Callable[[], None]] = []
 
     # Core state variables
     self.is_metric: bool = self.params.get_bool("IsMetric")
@@ -81,6 +82,9 @@ class UIState:
 
   def is_offroad(self) -> bool:
     return not self.started
+
+  def add_offroad_transition_callback(self, callback: Callable[[], None]):
+    self._offroad_transition_callbacks.append(callback)
 
   def update(self) -> None:
     self.sm.update(0)
@@ -120,7 +124,9 @@ class UIState:
       ss = self.sm["selfdriveState"]
       state = ss.state
 
-      if state in (log.SelfdriveState.OpenpilotState.preEnabled, log.SelfdriveState.OpenpilotState.overriding):
+      if self.sm["controlsState"].alccActive and not ss.enabled:
+        self.status = UIStatus.ALCC
+      elif state in (log.SelfdriveState.OpenpilotState.preEnabled, log.SelfdriveState.OpenpilotState.overriding):
         self.status = UIStatus.OVERRIDE
       else:
         self.status = UIStatus.ENGAGED if ss.enabled else UIStatus.DISENGAGED
@@ -134,6 +140,9 @@ class UIState:
       if self.started:
         self.status = UIStatus.DISENGAGED
         self.started_frame = self.sm.frame
+
+      for callback in self._offroad_transition_callbacks:
+        callback()
 
       self._started_prev = self.started
 

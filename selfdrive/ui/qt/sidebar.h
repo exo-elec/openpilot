@@ -7,6 +7,7 @@
 
 #include "selfdrive/ui/ui.h"
 #include "selfdrive/ui/qt/network/networking.h"
+#include "selfdrive/ui/qt/palette.h"
 
 typedef QPair<QPair<QString, QString>, QColor> ItemStatus;
 Q_DECLARE_METATYPE(ItemStatus);
@@ -52,9 +53,9 @@ protected:
   const QRect home_btn = QRect(60, 860, 180, 180);
   const QRect settings_btn = QRect(50, 35, 200, 117);
   const QRect mic_indicator_btn = QRect(158, 252, 75, 40);
-  const QColor good_color = QColor(255, 255, 255);
-  const QColor warning_color = QColor(218, 202, 37);
-  const QColor danger_color = QColor(201, 34, 49);
+  const QColor good_color = theme::GOOD;
+  const QColor warning_color = theme::WARNING;
+  const QColor danger_color = theme::DANGER;
 
   ItemStatus connect_status, panda_status, temp_status;
   QString net_type;

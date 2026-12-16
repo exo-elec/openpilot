@@ -1,6 +1,7 @@
 #include "selfdrive/ui/qt/widgets/toggle.h"
 
 #include <QPainter>
+#include "selfdrive/ui/qt/palette.h"
 
 Toggle::Toggle(QWidget *parent) : QAbstractButton(parent),
 _height(80),
@@ -12,8 +13,8 @@ _anim(new QPropertyAnimation(this, "offset_circle", this))
   _x_circle = _radius;
   _y_circle = _radius;
   _y_rect = (_height - _height_rect)/2;
-  circleColor = QColor(0xffffff); // placeholder
-  green = QColor(0xffffff); // placeholder
+  circleColor = theme::SURFACE;
+  green = theme::PRIMARY;
   setEnabled(true);
 }
 
@@ -28,7 +29,7 @@ void Toggle::paintEvent(QPaintEvent *e) {
   p.drawRoundedRect(QRect(0, _y_rect, _x_circle + _radius, _height_rect), _height_rect/2, _height_rect/2);
 
   // Draw toggle background right
-  p.setBrush(QColor(0x393939));
+  p.setBrush(theme::TEXT_MUTED);  // off track: >= 3:1 against SURFACE
   p.drawRoundedRect(QRect(_x_circle - _radius, _y_rect, width() - (_x_circle - _radius), _height_rect), _height_rect/2, _height_rect/2);
 
   // Draw toggle circle
@@ -74,10 +75,10 @@ bool Toggle::getEnabled() {
 void Toggle::setEnabled(bool value) {
   enabled = value;
   if (value) {
-    circleColor.setRgb(0xfafafa);
-    green.setRgb(0x33ab4c);
+    circleColor = theme::SURFACE;
+    green = theme::PRIMARY;
   } else {
-    circleColor.setRgb(0x888888);
-    green.setRgb(0x227722);
+    circleColor = theme::SURFACE_ELEVATED;
+    green = theme::PRIMARY_DISABLED;
   }
 }

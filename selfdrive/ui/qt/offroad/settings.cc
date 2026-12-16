@@ -11,10 +11,12 @@
 #include "selfdrive/ui/qt/network/networking.h"
 #include "selfdrive/ui/qt/offroad/settings.h"
 #include "selfdrive/ui/qt/qt_window.h"
+#include "selfdrive/ui/qt/palette.h"
 #include "selfdrive/ui/qt/widgets/prime.h"
 #include "selfdrive/ui/qt/widgets/scrollview.h"
 #include "selfdrive/ui/qt/offroad/developer_panel.h"
 #include "selfdrive/ui/qt/offroad/firehose.h"
+#include "selfdrive/ui/qt/offroad/features_panel.h"
 
 TogglesPanel::TogglesPanel(SettingsWindow *parent) : ListWidget(parent) {
   // param, title, desc, icon, restart needed
@@ -46,20 +48,6 @@ TogglesPanel::TogglesPanel(SettingsWindow *parent) : ListWidget(parent) {
       tr("Receive alerts to steer back into the lane when your vehicle drifts over a detected lane line without a turn signal activated while driving over 31 mph (50 km/h)."),
       "../assets/icons/warning.png",
       false,
-    },
-    {
-      "AlwaysOnDM",
-      tr("Always-On Driver Monitoring"),
-      tr("Enable driver monitoring even when openpilot is not engaged."),
-      "../assets/icons/monitoring.png",
-      false,
-    },
-    {
-      "RecordFront",
-      tr("Record and Upload Driver Camera"),
-      tr("Upload data from the driver facing camera and help improve the driver monitoring algorithm."),
-      "../assets/icons/monitoring.png",
-      true,
     },
     {
       "RecordAudio",
@@ -218,11 +206,6 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
 
   // offroad-only buttons
 
-  auto dcamBtn = new ButtonControl(tr("Driver Camera"), tr("PREVIEW"),
-                                   tr("Preview the driver facing camera to ensure that driver monitoring has good visibility. (vehicle must be off)"));
-  connect(dcamBtn, &ButtonControl::clicked, [=]() { emit showDriverView(); });
-  addItem(dcamBtn);
-
   resetCalibBtn = new ButtonControl(tr("Reset Calibration"), tr("RESET"), "");
   connect(resetCalibBtn, &ButtonControl::showDescriptionEvent, this, &DevicePanel::updateCalibDescription);
   connect(resetCalibBtn, &ButtonControl::clicked, [&]() {
@@ -304,12 +287,14 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
     connect(uiState(), &UIState::offroadTransition, poweroff_btn, &QPushButton::setVisible);
   }
 
-  setStyleSheet(R"(
-    #reboot_btn { height: 120px; border-radius: 15px; background-color: #393939; }
-    #reboot_btn:pressed { background-color: #4a4a4a; }
-    #poweroff_btn { height: 120px; border-radius: 15px; background-color: #E22C2C; }
-    #poweroff_btn:pressed { background-color: #FF2424; }
-  )");
+  setStyleSheet(QString(R"(
+    #reboot_btn { height: 120px; border-radius: 15px; color: %1; background-color: %2; border: 1px solid %3; }
+    #reboot_btn:pressed { background-color: %4; }
+    #poweroff_btn { height: 120px; border-radius: 15px; color: %5; background-color: %6; }
+    #poweroff_btn:pressed { background-color: %7; }
+  )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::BORDER),
+          theme::css(theme::SURFACE_PRESSED), theme::css(theme::TEXT_ON_ACCENT), theme::css(theme::DANGER),
+          theme::css(theme::DANGER_PRESSED)));
   addItem(power_layout);
 }
 
@@ -439,18 +424,19 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
 
   // close button
   QPushButton *close_btn = new QPushButton(tr("×"));
-  close_btn->setStyleSheet(R"(
+  close_btn->setStyleSheet(QString(R"(
     QPushButton {
       font-size: 140px;
       padding-bottom: 20px;
       border-radius: 100px;
-      background-color: #292929;
+      color: %1;
+      background-color: %2;
       font-weight: 400;
     }
     QPushButton:pressed {
-      background-color: #3B3B3B;
+      background-color: %3;
     }
-  )");
+  )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::SURFACE_PRESSED)));
   close_btn->setFixedSize(200, 200);
   sidebar_layout->addSpacing(45);
   sidebar_layout->addWidget(close_btn, 0, Qt::AlignCenter);
@@ -459,7 +445,6 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   // setup panels
   DevicePanel *device = new DevicePanel(this);
   QObject::connect(device, &DevicePanel::reviewTrainingGuide, this, &SettingsWindow::reviewTrainingGuide);
-  QObject::connect(device, &DevicePanel::showDriverView, this, &SettingsWindow::showDriverView);
 
   TogglesPanel *toggles = new TogglesPanel(this);
   QObject::connect(this, &SettingsWindow::expandToggleDescription, toggles, &TogglesPanel::expandToggleDescription);
@@ -475,6 +460,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
     {tr("Software"), new SoftwarePanel(this)},
     {tr("Firehose"), new FirehosePanel(this)},
     {tr("Developer"), new DeveloperPanel(this)},
+    {tr("Features"), new FeaturesPanel(this)},
   };
 
   nav_btns = new QButtonGroup(this);
@@ -482,21 +468,22 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
     QPushButton *btn = new QPushButton(name);
     btn->setCheckable(true);
     btn->setChecked(nav_btns->buttons().size() == 0);
-    btn->setStyleSheet(R"(
+    btn->setStyleSheet(QString(R"(
       QPushButton {
-        color: grey;
+        color: %1;
         border: none;
         background: none;
         font-size: 65px;
         font-weight: 500;
       }
       QPushButton:checked {
-        color: white;
+        color: %2;
+        font-weight: 700;
       }
       QPushButton:pressed {
-        color: #ADADAD;
+        color: %3;
       }
-    )");
+    )").arg(theme::css(theme::TEXT_MUTED), theme::css(theme::PRIMARY), theme::css(theme::TEXT_SECONDARY)));
     btn->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     nav_btns->addButton(btn);
     sidebar_layout->addWidget(btn, 0, Qt::AlignRight);
@@ -521,17 +508,17 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   main_layout->addWidget(sidebar_widget);
   main_layout->addWidget(panel_widget);
 
-  setStyleSheet(R"(
+  setStyleSheet(QString(R"(
     * {
-      color: white;
+      color: %1;
       font-size: 50px;
     }
     SettingsWindow {
-      background-color: black;
+      background-color: %2;
     }
     QStackedWidget, ScrollView {
-      background-color: #292929;
+      background-color: %3;
       border-radius: 30px;
     }
-  )");
+  )").arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::CANVAS), theme::css(theme::SURFACE)));
 }
