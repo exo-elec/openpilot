@@ -28,16 +28,20 @@ authority (`controls.json`, parked-only & confirmation guards, disengage never r
 | 10 | openpilot 1.0 driving model on the NPU (2026-12-16): Scarab on RKNN, KA2 fallback, Springbok on the Chestnut eGPU | done (host-tested; no RKNN build run on a board, no Chestnut) | `modeld.py` keeps upstream v1.0's structure with three model states: `ScarabModelState` (RKNN via `runners/supercombo_runner.py`, host-side recurrent state), `Ka2ModelState` (the split pair, blip guard kept), `BigModelState` (Springbok, upstream's packed upload). CPU warp `warp.py` (matches upstream's compiled tinygrad warp). `tools/supercombo_to_rknn.py` prepares (image tensors flattened to 2-D; `check` = 0 difference), converts and validates per SoC. Chestnut restored upstream-style (USB, firmware flashing, `chestnutState` @308 / `chestnutGpuState` @309, offroad alerts, selfdrived gate; this also defines the `settling` selfdrived used undefined). Removed: the `commonmodel_pyx.py` stub, which fed KA2 raw unwarped frames. Tests: `selfdrive/modeld/tests/test_scarab_model.py` (modeld vs ONNX Runtime over 4 stateful frames). Bench: `supercombo_to_rknn.py convert/validate` on x86-64 with rknn-toolkit2, frame time on RK3588/RK3576, Springbok on the Chestnut |
 | 11 | Nothing published `deviceState` on EOP10 (found 2026-12-16, also on the pre-1.0 backups) | done (host-tested; not run on a board) | The manager goes onroad from `deviceState.started`, but no daemon sent it, so a real board never went onroad; MetaDrive publishes it, which hid this. `exopilot/system/hardwared` now publishes it at 2 Hz as upstream's hardwared does: `started` = `IgnitionOn` and not cycling (`OnroadCycleRequested`, 1 s) and no excessive-actuation lockout and not uninstalling; `deviceType`, free space, memory, per-core CPU, `chestnutPresent`/`usbState`. selfdrived reads `deviceState.chestnutPresent` as upstream. Test: `system/hardware/tests/test_hardwared_rails.py::test_device_state_follows_ignition_and_onroad_cycle`. No process writes `IgnitionOn` and it defaults to `1`, so a board goes onroad at power-up, the same assumption the process list's ignition gating already makes (unit power switched with ignition). Bench: wire a real ignition source (GPIO or CAN) into `IgnitionOn` |
 
-## Handoff (2026-12-16): openpilot 1.0 model port, for the next agent
+## Handoff (2026-12-16, updated 2026-12-17): openpilot 1.0 model port, for the next agent
+
+**Start here:** all four branches are pushed and in lineage. What is left is item 6 (Scarab drifts in the
+MetaDrive loop, test is xfail), item 5 (everything on hardware), and the BYD steer-type check in item 7.
+The NGP10 worktree has another agent's uncommitted work (controls lib, services, param migration): ask before touching it.
 
 **State of the lineage** (history rewritten from v0.10.0 as short purpose commits; no git LFS, files stored directly):
 
 | Branch | Remote tip | Local tip | Backup of the pre-rewrite history |
 |---|---|---|---|
-| `dev/NGP10` | `c1042e172` | same (its worktree has someone else's uncommitted edits: cereal/services.py, param_migration.py, alcc.py) | `backup/NGP10-pre-restory-20261216` = `e3cf0a884` |
+| `dev/NGP10` | `c1042e172` | same, plus another agent's uncommitted edits in its worktree (services.py, param_migration.py, controls/lib) | `backup/NGP10-pre-restory-20261216` = `e3cf0a884` |
 | `dev/EOP10` | see `git log`; 2026-12-17 adds RKNN builds, 1.0 single-camera warp, CurveSpeed/AccelBoost, MetaDrive model loop | same | `backup/EOP10-pre-restory-20261216` = `736dfffca`, `backup/EOP10-pre-op1.0-20261216` = `3ba16557d` |
-| `dev/01M` | `0f3214a4f` (on EOP10 `b1ce0a09d`) | same | `backup/01M-pre-restory-20261216` = `e90282134` |
-| `dev/02M` | `37f949b19` (local name `story/02M`) | same | `backup/02M-pre-restory-20261216` = `522b045a0` |
+| `dev/01M` | 3 UX commits on top of `dev/EOP10` (`git log origin/dev/EOP10..origin/dev/01M`) | same | `backup/01M-pre-restory-20261216` = `e90282134` |
+| `dev/02M` | 4 commits on top of `dev/01M` (local name `story/02M`) | same | `backup/02M-pre-restory-20261216` = `522b045a0` |
 
 EOP10 worktree: `/mnt/c/Wsl/Pilot/.worktrees/openpilot-eop10`. The main checkout `/mnt/c/Wsl/Pilot/openpilot`
 is still on the **old** local `dev/02M` (`522b045a0`) with three untracked files the owner keeps
@@ -55,7 +59,7 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
   (environment: no `.git`, MPC/params_pyx not built), not regressions.
 
 **Open, in order:**
-1. (done 2026-12-17, again after the later EOP10 commits: 01M `0f3214a4f`, 02M `37f949b19`, no conflicts, lineage passes)
+1. (done 2026-12-17, repeated after every EOP10 commit that day: no conflicts, lineage passes)
    **Carry EOP10's new commits to 01M and 02M.** 01M = 3 commits on `ae5730e98`, 02M = 4 commits on 01M.
    git here is 2.34 (no `git replay`): `git rebase --onto dev/EOP10 ae5730e981 dev/01M` in a worktree, then 02M
    onto the new 01M (`git rebase --onto <new 01M> 2bdb2dfe6 <02M>`). Re-run `lineage.py` for each pair, push with
@@ -90,7 +94,7 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    decode, smoothing, action_t, desire pulse, output parsing). Ported: 1.0's single-camera warp (big_img uses the road
    lens when there is no wide camera). Ported to EOP10's planner as on NGP10: 1.0's CurveSpeed and AccelBoost on the
    model's acceleration when DLON picks the model. Not ported: 1.0's separate cruise candidate (it replaces the
-   MPC's cruise handling that DLON/VTSC/TLSC build on) Not ported: 1.0's torque lateral controller (jerk lookahead using the lateral
+   MPC's cruise handling that DLON/VTSC/TLSC build on). Not ported: 1.0's torque lateral controller (jerk lookahead using the lateral
    delay): the Tesla port steers by angle; check the BYD port's steer type before porting it.
 5. **Bench, on hardware**: Scarab/KA2 FPS on the NPU; Springbok on a Chestnut; who writes `IgnitionOn` on the car
    (nothing does; default `1` = unit power follows ignition); the earlier bench items (BLE coexistence soak,
