@@ -28,6 +28,152 @@ authority (`controls.json`, parked-only & confirmation guards, disengage never r
 | 10 | openpilot 1.0 driving model on the NPU (2026-12-16): Scarab on RKNN, KA2 fallback, Springbok on the Chestnut eGPU | done (host-tested; no RKNN build run on a board, no Chestnut) | `modeld.py` keeps upstream v1.0's structure with three model states: `ScarabModelState` (RKNN via `runners/supercombo_runner.py`, host-side recurrent state), `Ka2ModelState` (the split pair, blip guard kept), `BigModelState` (Springbok, upstream's packed upload). CPU warp `warp.py` (matches upstream's compiled tinygrad warp). `tools/supercombo_to_rknn.py` prepares (image tensors flattened to 2-D; `check` = 0 difference), converts and validates per SoC. Chestnut restored upstream-style (USB, firmware flashing, `chestnutState` @308 / `chestnutGpuState` @309, offroad alerts, selfdrived gate; this also defines the `settling` selfdrived used undefined). Removed: the `commonmodel_pyx.py` stub, which fed KA2 raw unwarped frames. Tests: `selfdrive/modeld/tests/test_scarab_model.py` (modeld vs ONNX Runtime over 4 stateful frames). Bench: `supercombo_to_rknn.py convert/validate` on x86-64 with rknn-toolkit2, frame time on RK3588/RK3576, Springbok on the Chestnut |
 | 11 | Nothing published `deviceState` on EOP10 (found 2026-12-16, also on the pre-1.0 backups) | done (host-tested; not run on a board) | The manager goes onroad from `deviceState.started`, but no daemon sent it, so a real board never went onroad; MetaDrive publishes it, which hid this. `exopilot/system/hardwared` now publishes it at 2 Hz as upstream's hardwared does: `started` = `IgnitionOn` and not cycling (`OnroadCycleRequested`, 1 s) and no excessive-actuation lockout and not uninstalling; `deviceType`, free space, memory, per-core CPU, `chestnutPresent`/`usbState`. selfdrived reads `deviceState.chestnutPresent` as upstream. Test: `system/hardware/tests/test_hardwared_rails.py::test_device_state_follows_ignition_and_onroad_cycle`. No process writes `IgnitionOn` and it defaults to `1`, so a board goes onroad at power-up, the same assumption the process list's ignition gating already makes (unit power switched with ignition). Bench: wire a real ignition source (GPIO or CAN) into `IgnitionOn` |
 
+## Handoff · 2026-12-19 UTC · Native Qt review and NavPilot Drive View
+
+**Decision pending owner review.** Keep the OpenPilot UI independent. Treat Drive View as a read-only
+subscriber with its own rendering budget. No renderer was installed, no vehicle was connected and no
+application changes are included.
+
+### Source and scope
+
+The documentation topic is `docs/pilot-ui-drive-view-20261219`, based on `dev/EOP10`. The table records the
+fetched source heads, before the documentation commit. All five review worktrees were clean. No open PR was
+returned for either repository. The NGP10 → EOP10 → 01M → 02M history was linear at these heads.
+
+| Source | Reviewed head | Scope |
+|---|---|---|
+| openpilot dev/NGP10 | `c1042e1726e53f5ec392c22954e058c6a1c6e24f` | Shared logic baseline, comma 3. Source comparison only |
+| openpilot dev/EOP10 | `c180a535295cfbc9065727a30ef956e928427f73` | Review base, RK3588, stock 1024×600 layout, device-side PLP |
+| openpilot dev/01M | `89492c4c02b7fdec5a9bd2dbc4f31bd68dfeadbf` | RK3588, 1024×600 ambidextrous UI |
+| openpilot dev/02M | `e2325a9ebf724c054e9ae1e45f22a71aa6576de2` | RK3576, 1600×600 wide UI |
+| navpilot master | `387ae6527bb2e91aeecafc142b8712ada73f9ea8` | Flutter client and PLP registry, source review only |
+
+### What rendered and what failed
+
+- Compiled the native C++ Qt 5.15 Widgets sources in isolated copies on Ubuntu 24.04 x86_64. Used the branch
+  source lists and display defines in `selfdrive/ui/SConscript:20,76-82` and `common/build_profile.py`, a small
+  Make wrapper, GCC, moc, rcc, Cap'n Proto and pinned msgq `0e1ec5eb`. The build copy reordered the named `tm`
+  initializers in `common/util.cc:317` for GCC without changing their values. This was a targeted native build.
+  Full SCons, translations and deployment remain untested.
+- Settings used `selfdrive/ui/tests/ui_snapshot.cc` offscreen with synthetic telemetry. Bare invocation raised
+  a Cap'n Proto DEVICE_STATE union error. Feed a typed deviceState before first paint. For 01M and 02M Home and
+  Quick Controls the local harness seeded that event before constructing the widgets. Include
+  `selfdrive/selfdrived/alerts_offroad.json` or the sparse build can crash at
+  `qt/widgets/offroad_alerts.cc:75,114`.
+- On-road used each branch's real `OnroadWindow` with Qt/Xvfb, Mesa llvmpipe GLES 3.2, synthetic NV12 gray
+  bands through VisionIPC and in-memory cereal readers. The 02M `--wide-cockpit` option draws a road
+  placeholder at `tests/ui_snapshot.cc:81-99` and was excluded from the comparison. No camera footage, vehicle
+  logs or driver data were used.
+- Same test for each branch. Disengaged, 72 km/h, set speed 85, limit 80, straight lanes, lead at 32 m and a
+  synthetic turn in 350 m. Keep supplying the camera fixture, advance SubMaster time by two seconds without new
+  messages, and refresh the view. **All three failed the freshness check.** carState and modelV2 reported dead.
+  The lead marker disappeared, but speed, set speed, limit, lane lines and green path remained. This isolates
+  widget behavior with a fixed UI scene. It does not exercise the full process watchdog or prove what the
+  vehicle does.
+- EOP10 retains its Settings sidebar. 01M shows six categories in one column and replaces the on-road wheel
+  with a personality badge. 02M shows two columns, with a 520 px right dock on-road. In the captured 1600×600
+  frame the 30 px border leaves a 1020×540 camera area and a 520×540 dock. Speed is centered on the camera. The
+  bright dock draws the eye even without data. Rear camera chips are labels, not actions
+  (`onroad_home.cc:162-171`).
+- Keep one light palette. Against white, primary text is 15.85:1, muted text 5.41:1, action blue 5.38:1,
+  warning 3.92:1 and neutral 2.86:1 (computed from `qt/palette.h:25-47`). Use dark text with status icons,
+  especially for small warnings and unknown values. Video contrast varies. Backlight dimming cannot be inferred
+  from PNGs. The hardware call is commented out at `selfdrive/ui/ui.cc:226`. Confirm the actual HAL path,
+  sunlight, night glare and left/right-hand reach on the panels. There is one symmetric layout, no separate
+  mirrored capture.
+
+### Three changes to test in order
+
+1. **Expire by source.** Under `selfdrive/ui/qt/`, compare EOP10 `onroad/hud.cc:18,68`,
+   `onroad/model.cc:19-28,52,173` and `onroad/bev_widget.cc:34-44`. Frame since start alone does not guarantee
+   freshness. Require alive, valid, bounded age and valid geometry. Clear expired speed to a dash, hide old
+   paths and navigation, and add an explicit unavailable state. Test missing, invalid, delayed and recovered
+   messages separately. Put shared checks in the earliest branch that owns each input.
+2. **Separate engagement from personality.** The path color follows throttle permission. A green path with a
+   disengaged border and AGGR label can be misread. Reserve an unambiguous shape and short text for engagement,
+   with a neutral path while disengaged. Preserve alert priority. See `onroad/model.cc:157-181` and 01M
+   `onroad/buttons.cc:36-73`. Keep layout changes on UI branches.
+3. **Separate unknown from confirmed absent.** 01M `home.cc:597-611,1014` and 02M `home.cc:598-612,1042` can
+   show unconditional readiness. 02M `onroad/onroad_home.cc:315-375` defaults missing accessory data to not
+   installed and can retain old guidance. Use waiting, unavailable, absent and fresh states. Show no unverified
+   readiness or clearance. Reduce inactive dock contrast and distinguish labels from touch controls. Verify the
+   48 px Back control and shade gestures from both seats.
+
+### Drive View proposal · no implementation
+
+```text
+OpenPilot read-only cereal subscriber
+    -> time alignment, source health, ego-frame conversion, latest complete snapshot
+    -> bounded low-priority publisher -> PLP v5 BLE -> NavPilot session and age checks
+    -> fresh scene cache -> independent 3D surface beside the map or Canvas fallback
+```
+
+**Source inventory.** `selfdrive/modeld/fill_model_msg.py:82-117,184` and `modeld.py:685-687` provide position,
+lane and road-edge polylines, uncertainty, frame identity and camera odometry.
+`selfdrive/locationd/locationd.py:337` publishes livePose. `exopilot/system/radar4d/radar4d.py:81-106`
+publishes tracks and source coverage. Check `cereal/custom.capnp:1320-1357` for IDs, polar bearings,
+dimensions, source and confidence. `exopilot/selfdrive/gridd/occupancy.py:851-856` and
+`surfaced/surfaced.py:834` supply gridObjects and drivableArea when active. These are candidate inputs, not
+proof of live coverage. Align logMonoTime and timestampEof, account for source age, and convert positive-left
+radar bearing into forward/right metres exactly once. Validate sign, sensor pose, units, confidence scale and
+identity before fusion. Do not infer clear space from missing coverage.
+
+**Transport gap.** Both registries define device-to-phone perception.scene (5,4). EOP10
+`system/bluetoothd/bluetoothd.py:159-165` advertises perception. `plp_gatt.py:193-196` delegates to
+`exopilot/system/plp/companion.py:651-658`, which negotiates and serializes arbitrary JSON on the realtime
+channel. No periodic production caller was found. `system/bluetoothd/plp_session.py:146,184,271,295` sends
+other messages. An active registry entry and the 10–20 Hz Canvas comment establish neither live cadence nor
+payload size.
+
+NavPilot `src/lib/src/protocol/client.dart:383-385,584-588` forwards the scene.
+`perception_scene_model.dart:63-83,112-152` reads actors (id, kind, x, y, vRel, lead, alert), curvature, speed
+limit, lane probabilities and optional lead distance. Timestamp is receipt wall time, missing lane confidence
+defaults to 1 and unknown actor types can become cars. `features/cockpit/reality_view_canvas.dart:741-837`
+constructs perspective road geometry. Explicit sampled edges, coverage, source time, sequence, per-track age
+and confidence need an agreed contract. Never represent a guessed road or actor as a measurement.
+
+**Budget.** In-memory Python sender and receiving PLP session, compact JSON, payload CRC on, 512 B frame
+payload, 24 B framing per frame. The synthetic eight-actor sample used 738 B JSON and 786 B across two frames.
+Per-frame splitting at ATT MTU minus three yielded 40/5/5/3 chunks for MTU 23/185/247/517. At MTU 247 and 10 Hz
+that is 7,860 B/s PLP or 8,010 B/s with ATT headers alone. Sender thread p95 was 238 µs over 500 x86 samples
+after warm-up, excluding radio and display. A paused sender accepted 64 frames and dropped 36 of 100. Real BLE
+timing and capacity are unknown.
+
+For comparison only, negotiate a versioned compact snapshot before changing the JSON contract. Budget 32 B for
+version, epoch, sequence, time, age, coverage, scales and counts, 8 × 12 B for session-local tracked actors and
+5 × 8 × 2 B for lateral offsets on fixed forward samples (path, two boundaries, two edges). Total 208 B payload
+plus 24 B framing fits one MTU 247 notification, or 2,350 B/s including ATT at 10 Hz. Reserve invalid
+sentinels, bound quantization error, and fall back to JSON or unavailable on incompatible peers. No video, raw
+sensor data, tensors or weights.
+
+**Isolation and lifecycle.** Start at 5 Hz, evaluate 10 Hz, render independently at up to 30 fps. Use one
+replaceable complete snapshot upstream of fragmentation. Skip publishing under pressure, avoid preempting
+alerts and telemetry, and never block ADAS. Reject duplicate, partial, old or out-of-order scenes. Estimate
+clock offset with uncertainty, carry source age and track elapsed time locally. Initially test expiry after
+three source periods capped at 500 ms. Invalidate immediately on link loss, pause or permission loss. On resume
+or reconnect reset epoch and IDs, renegotiate and wait for a full fresh scene. No scene-to-control callbacks.
+
+**Renderer decision.** Keep the existing Qt5 QOpenGLWidget/GLES camera and QPainter overlays on the RK boards.
+A small mesh pass there minimizes framework changes but shares ADAS resources. Qt Quick 3D would introduce a
+separate scene graph and version/embedding work. For SM6225, evaluate native Filament Android plus glTF first
+after approval, in a Flutter platform view with a dedicated surface. Compare texture composition if map
+overlays, resizing or CarPlay surface ordering fail. Retain Canvas as fallback. Godot adds an engine lifecycle
+and integration footprint. This is semantic geometry. Tesla's [release notes as
+transcribed](https://tesla-info.com/release/2026.44.25.8) describe a generative virtual camera. A [public
+account of the model](https://www.teslarati.com/tesla-fsd-v15s-reality-drive-one-complaint-musk-solution/)
+describes a separate roughly 1B diffusion model sharing encoder features. Exact architecture, weights and
+measured end-to-end latency are unverified. Keep any learned view research offline on authorized, calibrated
+multi-camera replay.
+
+**Next gate.** Review the schema and stale-state policy before implementation. Compare identical read-only
+replay with display disabled, Canvas, candidate native surface, then map and CarPlay together. Confirm SM6225
+SKU, Adreno driver and clocks on the unit. At up to 720p test a 33.3 ms frame budget, p95/p99 frame pacing,
+missed frames, scene-to-pixel age, CPU/GPU, peak RAM, thermal throttling and reconnect behavior. Repeat
+baseline and load tests with CornerPilot and OBD2 sharing the adapter, recording notification counts, loss,
+jitter and alert delay. Compare RK3588/G610 and RK3576/G52 with and without rendering for ADAS latency and
+deadline misses. Reject retained stale geometry, increased deadline misses or interference with alerts. No
+Android, Mali, RF, touch or thermal results are claimed.
+
 ## Handoff (2026-12-16, updated 2026-12-17): openpilot 1.0 model port, for the next agent
 
 **Start here:** all four branches are pushed and in lineage. What is left is item 6 (Scarab drifts in the
