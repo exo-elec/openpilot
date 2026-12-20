@@ -79,7 +79,8 @@ class RuleChannel:
     lane, lane_conf = lane_polyline(model)
     cmd = self.planner.plan(v_ego, set_speed, lane, room[0], room[1], tracks, radar_leads)
     try:
-      p_curv, p_acc = float(model.action.desiredCurvature), float(model.action.desiredAcceleration)
+      # openpilot's curvature is positive to the right; the rule channel works left positive (RuleCmd.curvature)
+      p_curv, p_acc = -float(model.action.desiredCurvature), float(model.action.desiredAcceleration)
     except AttributeError:
       p_curv = p_acc = 0.0
     d_curv, d_acc = (cmd.curvature - p_curv, cmd.accel - p_acc) if cmd.valid else (0.0, 0.0)
@@ -114,13 +115,17 @@ class RuleChannelConsumer:
 
   def curvature(self, mode: int, policy_curv: float, rule_valid: bool, rule_curv: float, fresh: bool,
                 driver_override: bool, dt: float) -> tuple[float, str]:
-    """Return (curvature, source). Unchanged unless the mode gives the rule channel lateral authority."""
+    """Return (curvature, source). Unchanged unless the mode gives the rule channel lateral authority.
+
+    `policy_curv` and the result are openpilot's desired curvature (positive to the RIGHT, as controlsd and
+    latcontrol use it); `rule_curv` is `pathAdjust.ruleCurvature`, left positive. The blend runs left positive.
+    """
     if mode not in (Mode.PRIMARY_LAT, Mode.PRIMARY_BOTH) or not math.isfinite(rule_curv):
       self.lat.reset()
       return policy_curv, 'policy'
     cmd = RuleCmd(bool(rule_valid), rule_curv, 0.0, 0.0, 0.0, None, None, 'msg')
-    b = self.lat.update(mode, policy_curv, 0.0, cmd, fresh, driver_override, dt)
-    return b.curvature, b.source
+    b = self.lat.update(mode, -policy_curv, 0.0, cmd, fresh, driver_override, dt)
+    return -b.curvature, b.source
 
   def accel(self, mode: int, policy_accel: float, rule_valid: bool, rule_accel: float, fresh: bool,
             driver_override: bool, dt: float) -> tuple[float, str]:
