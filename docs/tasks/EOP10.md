@@ -365,6 +365,11 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    the bridge's `C3_POSITION` puts the camera 1.76 m above the road (1.22 m above the car origin, which is 0.54 m
    up), and MetaDrive's steer gain is 0.275 1/m per unit. Open: whether this is MetaDrive's domain gap; next step is
    the same loop with the 0.10 models (not on this PC) or upstream's own sim bridge.
+   2026-12-20 probe (100 oracle steps, then the model steers): with the car centred the model sees its lanes
+   centred and plans a straight path, but its lateral action is a small steady left accel (+0.01 to +0.05 m/s^2);
+   the car creeps left and the command then grows. Mirroring the camera image left-right does not flip that sign,
+   so the bias does not come from the image. Next: the non-image inputs (traffic_convention, desire, action_t) and
+   the curvature-to-steer mapping. Details: `docs/handoff/2026-12-20-claude.md`.
    Run: `DISPLAY=:0 OCL_ICD_VENDORS=~/exo-sim/pocl/etc/OpenCL/vendors PYOPENCL_CTX=0 pytest -s exopilot/tests/test_eop10_metadrive_model_loop.py`
 7. **openpilot 1.0 core changes reviewed (2026-12-17)** against `v0.10.0`..`v1.0`: modeld matches 1.0 (action
    decode, smoothing, action_t, desire pulse, output parsing). Ported: 1.0's single-camera warp (big_img uses the road
