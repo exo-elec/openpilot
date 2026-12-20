@@ -1,12 +1,15 @@
-"""The phone's map horizon: the next 500 m to 1 km of the route, shared to the comma and kept fresh as the car moves.
+"""NavPilot's map horizon: the next 500 m to 1 km of the route, sent to openpilot and kept fresh as the car moves.
 
-The HD map (later from a server) lives in the phone app. The comma has OpenStreetMap (mapd, osm_localizer) and its own position, so it can always say where it is; what it
-lacks is the lane-level map and the turn commands. The phone sends a rolling window ahead, `MAP_HORIZON` (NCP 0x0621, JSON): a centreline, the lanes along it, the
-maneuvers with the lanes to be in, and speed limits, all indexed by arc length `s` along the route. The comma places itself on the window (nearest point on the centreline),
-follows the next maneuver, and asks for more before the window runs out: whenever less than `min_ahead_m` (500 m) remains and the route is not at its end.
+NavPilot (the navigation app) owns the map and the route. openpilot has OpenStreetMap (mapd, osm_localizer) and its
+own position, so it can always say where it is; what it lacks is the lane-level map and the turn commands. NavPilot
+sends a rolling window ahead, PLP `locate.map_horizon` (JSON): a centreline, the lanes along it, the maneuvers with the
+lanes to be in, and speed limits, all indexed by arc length `s` along the route. openpilot places itself on the window
+(nearest point on the centreline), follows the next maneuver, and asks for more before the window runs out: whenever
+less than `min_ahead_m` (500 m) remains and the route is not at its end.
 
-Everything here is pure and works on the comma's clock. The window is advice: it never overrides the comma's own position or the driver. A missing, old or off-route window
-reads as no guidance and the comma falls back to its OSM navigation. Standard library only.
+Everything here is pure and works on openpilot's clock. The window is advice: it never overrides openpilot's own
+position or the driver. A missing, old or off-route window reads as no guidance and openpilot falls back to its OSM
+navigation. Standard library only.
 """
 from __future__ import annotations
 
@@ -108,7 +111,10 @@ class MapHorizon:
                ttl_s, bool(d.get('end_of_route', False)), received_at)
 
   def locate(self, lat: float, lon: float, near_s: float | None = None) -> tuple[float, float]:
-    """(s, cross-track metres): the nearest point on the centreline. With `near_s` only segments within 300 m of it are tried (a loop-back road must not snap to its far side)."""
+    """(s, cross-track metres): the nearest point on the centreline.
+
+    With `near_s` only segments within 300 m of it are tried, so a road that loops back does not snap to its far side.
+    """
     m_lat, m_lon = lever_arm.metres_per_degree(lat)
     best = (self.start_s, float('inf'))
     for i in range(len(self.points) - 1):
