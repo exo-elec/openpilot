@@ -28,6 +28,122 @@ authority (`controls.json`, parked-only & confirmation guards, disengage never r
 | 10 | openpilot 1.0 driving model on the NPU (2026-12-16): Scarab on RKNN, KA2 fallback, Springbok on the Chestnut eGPU | done (host-tested; no RKNN build run on a board, no Chestnut) | `modeld.py` keeps upstream v1.0's structure with three model states: `ScarabModelState` (RKNN via `runners/supercombo_runner.py`, host-side recurrent state), `Ka2ModelState` (the split pair, blip guard kept), `BigModelState` (Springbok, upstream's packed upload). CPU warp `warp.py` (matches upstream's compiled tinygrad warp). `tools/supercombo_to_rknn.py` prepares (image tensors flattened to 2-D; `check` = 0 difference), converts and validates per SoC. Chestnut restored upstream-style (USB, firmware flashing, `chestnutState` @308 / `chestnutGpuState` @309, offroad alerts, selfdrived gate; this also defines the `settling` selfdrived used undefined). Removed: the `commonmodel_pyx.py` stub, which fed KA2 raw unwarped frames. Tests: `selfdrive/modeld/tests/test_scarab_model.py` (modeld vs ONNX Runtime over 4 stateful frames). Bench: `supercombo_to_rknn.py convert/validate` on x86-64 with rknn-toolkit2, frame time on RK3588/RK3576, Springbok on the Chestnut |
 | 11 | Nothing published `deviceState` on EOP10 (found 2026-12-16, also on the pre-1.0 backups) | done (host-tested; not run on a board) | The manager goes onroad from `deviceState.started`, but no daemon sent it, so a real board never went onroad; MetaDrive publishes it, which hid this. `exopilot/system/hardwared` now publishes it at 2 Hz as upstream's hardwared does: `started` = `IgnitionOn` and not cycling (`OnroadCycleRequested`, 1 s) and no excessive-actuation lockout and not uninstalling; `deviceType`, free space, memory, per-core CPU, `chestnutPresent`/`usbState`. selfdrived reads `deviceState.chestnutPresent` as upstream. Test: `system/hardware/tests/test_hardwared_rails.py::test_device_state_follows_ignition_and_onroad_cycle`. No process writes `IgnitionOn` and it defaults to `1`, so a board goes onroad at power-up, the same assumption the process list's ignition gating already makes (unit power switched with ignition). Bench: wire a real ignition source (GPIO or CAN) into `IgnitionOn` |
 
+## Handoff · 2026-12-20 UTC · Offline UI changes and reference captures
+
+**Scope.** The application changes are local, uncommitted worktrees. Only this Markdown update belongs
+on `docs/pilot-ui-drive-view-20261219`. Its previous head is `d6d66f003d530401e5ff74a11308424cb484fad2`
+and its branch base is `c180a535295cfbc9065727a30ef956e928427f73`. Use the commit containing this
+section as the document head. The 19 December review below describes the earlier UI.
+
+### OpenPilot · local working copies
+
+No open PRs were returned for openpilot, navpilot or nagasware at the last check. The NGP10 shared base
+remained `c1042e1726e53f5ec392c22954e058c6a1c6e24f`. Only the three UI worktrees changed.
+The application HEADs below are the actual bases, before local edits. No application commits were made.
+
+| Upstream | Local worktree branch | Base and HEAD | Device target | Local patch SHA-256 prefix |
+|---|---|---|---|---|
+| dev/EOP10 | local/ui-expiry-EOP10 | `c180a535295cfbc9065727a30ef956e928427f73` | RK3588 1024×600 | `c54afd48ded0` |
+| dev/01M | local/ui-expiry-01M | `89492c4c02b7fdec5a9bd2dbc4f31bd68dfeadbf` | RK3588 1024×600 | `e45dfa1876b2` |
+| dev/02M | local/ui-expiry-02M | `e2325a9ebf724c054e9ae1e45f22a71aa6576de2` | RK3576 1600×600 | `f3aece26a217` |
+
+Local work is in `/workspace/Pilot/changes/<branch>`. The corresponding complete patches are
+`changes/patches/OpenPilot-<branch>-<base8>-local.patch`. Each applies independently to the given base.
+The earlier freshness-only snapshots are intermediate versions. Do not stack them. Checked the patches
+against clean copies of the changed files from each Git head, verified byte equality after applying and
+checked reverse application in each worktree. Changes stay under `selfdrive/ui`.
+
+- The EOP10 display helper gates by start frame, validity, liveness and local receipt age. Car and
+  selfdrive status expire at 100 ms, model and radar at 500 ms. The HUD uses dashes for lost speed.
+  Expired model geometry and its lead projection disappear. Radar loss leaves a fresh, unshortened path.
+  The disengaged path is neutral, with an explicit badge separate from the personality control. Status loss
+  clears green engagement styling. Replayed source timestamps need a shared clock for true end-to-end age.
+- 01M and 02M Home use the last accessory report. Missing or malformed status is unknown. An explicit
+  absent radar report needs zero installed and zero reporting. A partial count cannot identify a corner.
+  The current publisher writes on change, so these labels are not a live heartbeat. No unconditional
+  readiness claim remains. The old 02M card is still tested independently of the on-road screen.
+- EOP10 retains its existing camera layout. No new side-view feature was added there. On 01M the matching
+  side stream replaces the front video inside the 964×540 road area, without projecting front lanes over it.
+  On 02M the 1540×540 road area remains centered at x=800. A 400×225 window sits at x=50 or 1150, y=337
+  on the 1600×600 panel. It clears the turn HUD. The old fixed 520 px tab strip is no longer mounted on
+  the road surface. Trip, accessory and maneuver data providers remain intact. Alerts render above video.
+- The two UI branches read the existing `SideCamerasEnabled` preference on show. With a fresh single
+  blinker, subscribe only to the matching `uvcd` BGR stream. A worker keeps one image. It checks the
+  current selection, frame ID, format and monotonic timestamps. Expire at 250 ms, reject old frames after
+  switching and keep front video with a no-video label on loss. Both blinkers, cancellation and stale car
+  data return to the front view. Reverse retains the existing rear path. These are local display choices.
+  The UI never enables cameras on a device. There is no NavPilot Reality View on any OpenPilot display.
+
+### OpenPilot · test evidence and reproduction
+
+Used an isolated Ubuntu 24.04 x86_64 container without networking, Qt 5.15, Xvfb and Mesa software GLES.
+The test runs the branch OnroadWindow, synthetic cereal readers and VisionIPC servers. Gray bands are
+the forward fixture, blue is left and magenta is right. No camera footage or vehicle logs were used.
+The real source lists were compiled through the targeted Make wrapper described below. The unchanged
+build-copy workaround for common/util.cc is still required here. Full SCons, translations, Android
+deployment and target timing were not tested.
+
+- EOP10 passed 15 on-road captures. 01M and 02M each passed 28 on-road captures plus two Home views.
+  The 02M test also saved six standalone report-widget PNGs. Pixel checks cover car/model independence,
+  invalid messages, radar loss, recovery, navigation, the engagement border, a synthetic full alert,
+  left to right switching, stream loss, an old timestamp, recovery, both signals, stale car input,
+  cancellation, disabled cameras and full alert priority over side video. Boundary checks cover 100/500 ms.
+- In the prepared Pilot workspace, run `bash review/update-build.sh EOP10` and
+  `bash review/buildside.sh 01M 02M`. From each local worktree run
+  `python3 selfdrive/ui/tests/verify_ui_expiry.py <capture-dir> <width>` with the proper native width.
+  Capture directories are under `/workspace/Pilot/review/native/after/EOP10` and
+  `/workspace/Pilot/review/native/side/{01M,02M}`. The optional SCons target is
+  `selfdrive/ui/tests/ui_expiry_snapshot`. Run only on a disconnected host under Xvfb with a temporary
+  HOME and a dedicated `OPENPILOT_PREFIX=ui-expiry-<name>`. The fixture writes isolated Params.
+- Selected Library PNGs use `OpenPilot-<branch>-<SoC>-<base8>-local-Qt-<size>-<scene>.png`.
+  Compare car-stale, model-stale, all-stale and recovered. The 01M/02M sets also include left, right,
+  drop, side-alert and home. SoC in a filename identifies the target, not the test host.
+
+### Nagasware · reference only
+
+`exo-elec/nagasware main d2deb2069392e90cb1f9c1531e91aa3ab074d0f7`. The shallow main checkout and
+tag v0.44.2 showed no tracked PyQt panel .ui assets. No history reconstruction was attempted.
+`pyqt5/main.py:190-222,448-458` lowers the road backdrop, then stacks bars and the selected center
+page, warning borders and popups. The on-road mode requests a full-height page while also showing the
+bars. `config/dark_style.qss` is referenced even though the documentation describes a light palette.
+`src/ui/views/onroad_view.py:256-320,342-426` has two paths. A content layout can get a placeholder.
+The independent panel path measured 400/600/400 px at x=100/500/1100, y=50, height 500. The YAML
+500 px columns are different. Do not treat the geometry as proof of the deployed look.
+
+The full import fails at `src/core/__init__.py:21` on hardware. The offline adapter aliases moved
+vehicle/logger modules, supplies inert repositories and missing enums, and invokes the original
+OnroadView panel setup. Missing .ui files trigger widget fallbacks. The time fallback returns before
+creating its timer. The Library PNGs `Nagasware-d2deb206-fallback-*.png` document only this path.
+Obtain the matching panel assets or a verified build before further visual matching.
+
+### NavPilot · BYD center infotainment only
+
+`exo-elec/navpilot master 387ae6527bb2e91aeecafc142b8712ada73f9ea8` (4.1.0+1). Also checked the
+newer topic `6c189d7d61576016e866b9d20de8018231f8705a` for overlapping work. Its route preview
+and capture test changes are separate. The baseline uses master. No APK, signed release, workflow
+artifact or attached SM6225 unit was available for a build match. The scene is still painted by
+`RealityViewCanvas` using CustomPaint. `OsmMapScreen` composes StatusIsland, CockpitHeroCluster
+and the split Reality view. Keep the existing navigation layout. Any future display-only renderer
+belongs inside that client surface. The map and the time-bounded perception scene have separate
+lifetimes. No new renderer, BLE traffic, control dependency or application design was introduced.
+
+Flutter 3.47.9 and Dart 3.13.7 ran master test cases 01, 02, 03, 04, 11, 18 and 19. All seven passed.
+The path package `src/packages/pgw_sdk` was missing. In an isolated archive only, used the official
+pub.dev 1.0.1 package at that path and adjusted the test-only font path to the SDK. The application
+Dart sources and pubspec.lock match master byte for byte. `flutter pub get --enforce-lockfile` passed.
+Run `bash review/mobile/capture.sh` from Pilot for the same offline Flutter tests. The location plugin
+reported MissingPluginException on the host. No location or real BLE evidence is implied. The Library
+PNGs prefixed `NavPilot-BYD-infotainment-387ae652-Flutter-fixture-` show IdleMap and Cockpit at
+1280×720 and SplitReality at 1920×720. These are RHD test viewports with generated tiles and telemetry.
+The on-screen LIVE/3D wording comes from that UI. Physical panel size and orientation remain unknown.
+
+### Next checks on an authorized bench
+
+Verify camera mapping, mirroring and field of view, left/right and reverse arbitration, disconnects,
+real frame age, reconnect and alert visibility. Measure UI p95/p99 latency, drops, thermal load and
+ADAS deadlines on each RK target. Verify the SM6225 app build, physical viewport, Android location,
+BLE concurrency and CarPlay separately. No road-readiness conclusion follows from these captures.
+
 ## Handoff · 2026-12-19 UTC · Native Qt review and NavPilot Drive View
 
 **Decision pending owner review.** Keep the OpenPilot UI independent. Treat Drive View as a read-only
