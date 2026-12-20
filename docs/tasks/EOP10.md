@@ -1,5 +1,14 @@
 # dev/EOP10 tasks
 
+## 2026-12-20 13:27 UTC · Pilot EOP10 · tested patch checkpoint
+
+- [Inert Git patch](../../docs/handoff/patches/2026-12-20/OpenPilot-EOP10-8e8a0d6b-d7724f70.patch) for `dev/EOP10` at `8e8a0d6b51207d1658f569590861a311de083338`. Local `local/ui-expiry-EOP10` head `d7724f709a771083d6769cb1a65e5330b069d16e`.
+- SHA-256 `b3a0d076bed1635ec57d3bffb51be9cad9370ac1a46d6065d02e73ee341e9b87`. Byte-matched against the local commit and reverse-checked. Review independently on its exact clean base with `git apply --check /path/to/patch`. Each branch carries its own complete delta.
+- Front view remains on left, right and hazard signals. Kept reverse PIP, buttons and icons intact. Independent car, model, radar and engagement expiry. No Naga asset included.
+- Host evidence from this head: `scripts/verify.sh` passed 34 tests, Ruff and 56 lineage files. Targeted native Qt 5 build, isolated synthetic VisionIPC under Xvfb/Mesa, `python3 selfdrive/ui/tests/verify_ui_expiry.py <captures> 1024` passed at 1024 x 600. No full system build or vehicle test.
+- touching: selfdrive/ui only inside the patch. No patch applied on this topic. No integration push. Keep the overlapping HUD reservation.
+- safe-parallel: work outside these UI files. Next: independent review, then board replay and latency checks before any integration decision.
+
 ## 2026-12-20 08:47 UTC · Paused / tested locally · UI expiry + Glance
 
 The existing local UI-expiry worktrees are still reserved. The returning Pilot session hit its usage limit before reporting a code push. Do not recreate these changes or overwrite the local diff. This checkpoint is documentation only.
