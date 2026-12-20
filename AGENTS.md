@@ -1,0 +1,66 @@
+# AGENTS.md
+
+Read by every coding agent (Claude Code, Codex, others). `CLAUDE.md` starts
+with `@AGENTS.md` and adds branch-specific notes. Keep this file short; move
+detail to `docs/`.
+
+## Project
+exo-elec/openpilot: the owner's openpilot 1.0 fork. openpilot is the actuator:
+it drives the car on the real road and reports what it sees. NavPilot (an
+Android app on the car's T-Box, its own GPS, no Google or phone services) does
+all navigation: maps, routing, search, guidance. openpilot only receives the
+route ahead from NavPilot; nothing for navigation is installed on openpilot.
+
+Four main branches, carried by merge forward `dev/NGP10 -> dev/EOP10 -> dev/01M -> dev/02M`:
+- `dev/NGP10`: base. A Chinese comma 3 clone (no driver camera; driver
+  monitoring is steering/pedal activity). Hardware-independent work lands here
+  first and is proven on the clone.
+- `dev/EOP10`: the owner's RK3588 ExoPilot 01 (1024x600).
+- `dev/01M`: v2 hardware (RK3588) and UI.
+- `dev/02M`: v2 hardware (RK3576, 1600x600) and UI.
+The four branches are intentional. Do not propose merging or reducing them.
+`dev/EDP10` is a separate, untouched DragonPilot car-protocol baseline.
+Details: `docs/BRANCH_PURPOSES.md`.
+
+## Owner
+Tee tests on real hardware and does not review code. Agents review each
+other. Ask Tee only for hardware results or decisions; record every answer
+in `docs/DECISIONS.md` so nobody asks twice.
+
+## Commands
+- Verify (must pass before every push): `scripts/verify.sh` (needs a built tree)
+- Build: `scons -j$(nproc)`
+- Tests: `python3 -m pytest <path>`; the local gate is `./test.sh` where present
+
+## Git rules (hard rules, also enforced by `.claude/hooks/guard-git.sh`)
+1. At start and on every resume: `git fetch --all` (no prune), read
+   `docs/tasks/WORKING.md` and the latest note in `docs/handoff/`, then claim
+   your files in `WORKING.md`.
+2. Work on a local working branch. Do not create new remote branches.
+3. Before push: fetch again, merge the latest `dev/<branch>` into your branch,
+   run `scripts/verify.sh`, then merge into `dev/<branch>` (fast-forward or
+   merge commit), push, and merge forward to the later branches.
+   No rebase of pushed commits.
+4. Never force-push. Never delete anything: no branch or tag deletion,
+   no `reset --hard`, no `clean -f`.
+5. Push small, at least once per work session, so the other agent sees it.
+6. Review-only work never merges or pushes.
+7. New shared code goes on `dev/NGP10` first; `exopilot/tools/lineage.py`
+   fails if a portable NGP10 file is edited on a later branch.
+
+## Review
+Before merging forward, a fresh-context reviewer (subagent `reviewer`, or
+the `peer-review` skill) checks the diff. Approve when it clearly improves
+code health; fix any blocking finding first.
+
+## Handoff (write before stopping)
+File: `docs/handoff/YYYY-MM-DD-<agent>.md`, using the `handoff` skill.
+Must list: what changed (commits), verify output, claimed files released,
+what is left, decisions needed from Tee, hardware tests for Tee.
+
+## Language
+Everything in the repo is in English: code, comments, commits, docs.
+
+## Safety
+See `docs/SAFETY.md`. Changes to safety paths need the `safety-gate` skill
+before merge forward. Never weaken driver monitoring or actuation limits.

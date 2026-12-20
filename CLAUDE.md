@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # CLAUDE.md
 
 Guidance for Claude Code when working on this openpilot fork.
@@ -51,7 +53,7 @@ lineage branches directly.
 
 Git workflow, in every exo-elec repo (owner typed "All repos merge forward", 2026-12-20):
 - **Working branches are local only.** Do not push new remote branches. Commit on your local working branch,
-  `git fetch --prune origin`, merge the latest target branch (`dev/<branch>` here, `master` in most other repos)
+  `git fetch origin` (no prune; nothing is deleted), merge the latest target branch (`dev/<branch>` here, `master` in most other repos)
   into it, test, then push the result into that branch (fast-forward or merge commit) and merge it forward
   (`NGP10 -> EOP10 -> 01M -> 02M` here). Never rebase, rewrite, force-push or delete a shared branch.
 - Fetch before you start, before you resume after a pause and again before you push: other agents work in
@@ -70,6 +72,10 @@ NavPilot architecture (owner, voice call relayed by the main channel, 2026-12-20
 - NavPilot uses its own hardware GPS; no Google or phone location services.
 - NavPilot is the brain: it plans and commands openpilot. openpilot is the actuator on the real road and
   reports the real world back to NavPilot. The direction is toward an HD map.
+- NavPilot does all navigation as an Android app on the T-Box (offline Thailand map, routing, search, guidance,
+  about 1 GB inside the APK). openpilot only receives the route ahead; nothing new is installed on openpilot.
+- Workflow files: `AGENTS.md`, `.claude/` (git guard hook, reviewer agent, handoff/merge-forward/peer-review/
+  safety-gate skills), `scripts/verify.sh`, `docs/DECISIONS.md`, `docs/handoff/`.
 
 ## Prerequisites (on real hardware)
 
