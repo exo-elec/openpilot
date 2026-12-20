@@ -64,3 +64,7 @@ Everything in the repo is in English: code, comments, commits, docs.
 ## Safety
 See `docs/SAFETY.md`. Changes to safety paths need the `safety-gate` skill
 before merge forward. Never weaken driver monitoring or actuation limits.
+Signs: modelV2 positions are y-right; every `yRel` is y-left; openpilot's desired curvature
+(`modelV2.action.desiredCurvature`, `controlsState.curvature`) is positive to the RIGHT. Convert once at the
+boundary when mixing with left-positive geometry (a 2026-12-20 mix-up made the rule channel and the MetaDrive
+test steer the wrong way).
