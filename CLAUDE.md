@@ -41,6 +41,16 @@ product; NavPilot, CornerPilot, and OBD2 are accessories, all connected to openp
 `docs/BRANCH_PURPOSES.md` for every branch's purpose and limits, and work on the
 lineage branches directly.
 
+## Working with other agents (owner, 2026-12-20)
+
+- Fetch every remote branch before you start and again before you push: other agents work in parallel.
+- Claim your work in `docs/tasks/WORKING.md` (task, branch, agent, date) and push work in progress to
+  your own branch (`claude/...`, `codex/...`); nothing stays only in a local worktree.
+- Land on `dev/*` by merging forward (`NGP10 -> EOP10 -> 01M -> 02M`); never rebase or force-push them.
+- End each session with a handoff in `docs/tasks/<branch>.md`, and record every owner decision in
+  `docs/BRANCH_PURPOSES.md` ("Owner decisions") and here, so the owner does not repeat it.
+- Base first: prove hardware-independent work on `NGP10` (comma 3 clone, no driver camera), then carry it up.
+
 ## Prerequisites (on real hardware)
 
 ExoPilot BSP must be installed first before openpilot:
@@ -134,11 +144,12 @@ Both independent board adapters are always present and inherit from
 shared across `EOP10` (stock layout), `01M` (ambidextrous Android-style `1024×600`),
 and `02M` (wide `1600×600` bar).
 
-Write shared code on NGP10 first, EOP-hardware code on EOP10, then rebase EOP10
-onto NGP10, 01M onto EOP10 and 02M onto 01M. `exopilot/tools/lineage.py` (run
+Write shared code on NGP10 first, EOP-hardware code on EOP10, then merge NGP10
+forward into EOP10, EOP10 into 01M and 01M into 02M (owner, 2026-12-20: never rebase
+or force-push a `dev/*` branch; keep lineage). `exopilot/tools/lineage.py` (run
 by `./test.sh`) fails if a shared NGP10 file is edited on an upper branch.
 Keep board measurements and vendor bring-up data in the matching HAL modules.
-Do not resolve a rebase by discarding backend fixes or deleting another
+Do not resolve a merge by discarding backend fixes or deleting another
 board's independent adapter. See SHARED_PIPELINE.md for tests and limitations.
 
 ## Daemon Naming
@@ -378,6 +389,10 @@ board's independent adapter. See SHARED_PIPELINE.md for tests and limitations.
 ## Recent Bug Fixes
 
 **`opendbc_repo` pin predated the BYD port — submodule (2026-09-21):**
+- **Superseded (2026-12-20):** EOP10 no longer has `opendbc_repo` or `panda`; socketd speaks its own
+  Tesla-party protocol. BYD on `dev/NGP10` (comma 3 clone) goes through an `exo-elec/opendbc` branch on
+  `4b203ff`, because pandas new enough for the BYD port dropped the comma 3's `dos` panda. See
+  `docs/BRANCH_PURPOSES.md` (Owner decisions, 2026-12-20).
 - The `opendbc_repo` gitlink sat at `49d4849` (2026-08-23), 56 commits behind
   `exo-elec/opendbc` master and *before* `2236aeb`, the commit that adds BYD. At that
   pin the submodule has no `opendbc/car/byd/`, no `byd_*.dbc` and no
@@ -464,4 +479,4 @@ See `docs/eop/CODE_QUALITY_LINT_CLEANUP.md` for the full report and recommended 
 ---
 
 **Last updated**: 2026-12-13  
-**Branch**: dev/01M (UX/UI only on RK3588 7" 1024×600; rebased onto dev/EOP10, carried to dev/02M by rebase)
+**Branch**: dev/01M (UX/UI only on RK3588 7" 1024×600; dev/EOP10 merged forward into it, carried to dev/02M by merging forward)
