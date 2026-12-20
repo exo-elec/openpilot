@@ -3,6 +3,9 @@
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
 ## 2026-12-20
+- Driving side: the owner said to go ahead ("just work, I give permission") when asked whether to default to
+  left-hand traffic. `IsRhdDetected` now defaults to 1 (drive on the left, as in Thailand); `driver_activityd` passes it
+  to modeld as `isRHD`, which sets the model's traffic_convention. Set it to 0 for a car driven on the right.
 - Git: working branches stay local; fetch first; commit, merge forward and push into `dev/*` without asking; no new
   remote branches; never rebase, force-push or delete. "All repos merge forward."
 - Everything written in repos is English. Agents review each other; Tee tests on hardware.
@@ -23,8 +26,6 @@ Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's word
   reduction (already declined).
 
 ## Open for Tee
-- Driving side: Thailand drives on the left. Set `IsRhdDetected` to true so the model gets left-hand traffic?
-  (`driver_activityd` now passes it through; it was always false before.)
 - Driver activity monitor: below 11 m/s (about 40 km/h) the awareness timer does not run; there is no re-engage
   lockout after repeated final warnings.
 - Brown Panda (TC275) repo: the right name or access is still needed.
