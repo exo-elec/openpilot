@@ -8,7 +8,7 @@
 
 **If quota stops a local-only edit**, record `paused / local-only` in the shared handoff when possible. The second agent must keep the affected files reserved and pick an explicitly independent item, such as NavPilot layout/fixture tests while OpenPilot's on-road Qt widget files are reserved. If the reservation is unclear, review evidence or run read-only tests from a clean checkout; do not guess or clear it just because it is old. Release the reservation only when a patch/topic is published and picked up, the owner confirms the local diff is discarded, or the user explicitly authorizes taking over.
 
-1. **Refresh before claiming, resuming or pushing.** Run `git fetch --prune origin`; read the current task ledger, branch-purpose notes, open PRs, and remote base/topic SHAs. Compare local changes and commits with the latest remote diff. If the work already landed, verify it and pick the next task instead of reimplementing it.
+1. **Refresh before claiming, resuming or pushing.** Run `git fetch origin` (no prune: nothing is deleted, owner 2026-12-20); read the current task ledger, branch-purpose notes, open PRs, and remote base/topic SHAs. Compare local changes and commits with the latest remote diff. If the work already landed, verify it and pick the next task instead of reimplementing it.
 2. **Claim or take over one slice.** Record owner, target/base SHA, topic/head SHA, affected files, and state (`active`, `paused`, `review`, or `landed`). Leave an active, overlapping slice with its owner; the other agent can review it or pick independent work. If the owner is quota-paused, continue from the published topic and record the transfer before editing. If the latest diff is only local or branch ownership is unclear, do not overwrite or reconstruct it blindly.
 3. **Review before trusting the handoff.** Compare code against the requested behavior and branch purpose; review the diff and rerun the smallest relevant tests. If both agents changed the same behavior, compare the patches and keep one coherent implementation with its tests. Record evidence for each rejected or deferred change.
 4. **Checkpoint and land.** Commit a coherent increment on your local working branch, fetch, merge the latest `dev/<branch>` in, push into `dev/<branch>` (then merge forward), and verify the remote SHA. Handoff includes base/head, a short summary, exact tests and results, artifacts, blockers, and the next safe step. Land one tested slice at a time, with the owner's authorization and branch protections, by merging forward along `dev/NGP10` → `dev/EOP10` → `dev/01M` → `dev/02M` where applicable. Never rebase or force-push `dev/*`.
@@ -338,9 +338,9 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
 **Open, in order:**
 1. (done 2026-12-17, repeated after every EOP10 commit that day: no conflicts, lineage passes)
    **Carry EOP10's new commits to 01M and 02M.** 01M = 3 commits on `ae5730e98`, 02M = 4 commits on 01M.
-   git here is 2.34 (no `git replay`): `git rebase --onto dev/EOP10 ae5730e981 dev/01M` in a worktree, then 02M
-   onto the new 01M (`git rebase --onto <new 01M> 2bdb2dfe6 <02M>`). Re-run `lineage.py` for each pair, push with
-   `--force-with-lease=<branch>:<old sha>` (never plain `--force`).
+   **Superseded 2026-12-20 (owner):** never rebase or force-push `dev/*`. Carry work forward by merging
+   `dev/NGP10` into `dev/EOP10`, `dev/EOP10` into `dev/01M` and `dev/01M` into `dev/02M`, re-run `lineage.py`
+   for each pair, and push normally (`AGENTS.md`, git rules).
 2. **Unguarded `std::stoi`** (linter warnings), decided 2026-12-17: no change. `installer.cc`'s is upstream
    openpilot's own code and only parses git's `NN%` progress lines. `home.cc` `safeStoi`, `exopilot_panel.cc`
    and `drive_stats.cc` are already inside try/catch: the linter flags them anyway, no change needed.

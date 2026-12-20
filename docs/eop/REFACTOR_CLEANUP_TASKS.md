@@ -25,6 +25,7 @@ Status keys: `[x]` done, `[~]` in progress, `[ ]` to do, `[!]` blocked (reason g
 - [x] 0.1 Dependency fix `d429d91f5` on `dev/EOP10` (pyopencl wheel, OpenCV at runtime, fresh `uv.lock`), pushed.
 - [x] 0.2 Clean rebase done locally: `dev/EOP10` -> `dev/01M` (`198ff1088`, +1) -> `dev/02M` (`b0d4b1bbe`, +1). Cherry-picked duplicates dropped, trees identical to the remote ones. Local backups: `backup/dev-0{1,2}M-before-rebase-20261109`.
 - [x] 0.3 Force-push `dev/01M`/`dev/02M` (`--force-with-lease`, owner approved): 01M `1565bdbf8...014dadb32`, 02M `64894cf9b...1b244e1ca`. `git cherry` proof: every replaced remote commit is in the new tip, except 02M's PyQt5 profile commit `c433b5732`, superseded by the cpp one. Old tips kept in local `backup/dev-0{1,2}M-before-rebase-20261109`. Remotes now use SSH (`git@github.com:exo-elec/*.git`).
+  (Since 2026-12-20 the owner's rule is never to force-push or rebase `dev/*`; 01M/02M take EOP10's work by merge forward.)
 
 ## Phase 1: cleanup (small, independent; each its own commit)
 ### Board and folders
