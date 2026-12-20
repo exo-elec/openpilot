@@ -178,6 +178,12 @@ Handlers move over one service at a time through the registry's v4 mapping. Noth
 | NCP v4.1 | Preserved as automatic fallback for unadvertised services (BLE notify holds one lock per frame). Legacy path untouched |
 | Renames | `NcpLinkManager`/`NcpLink` renamed to `PilotLinkManager`/`PilotLink`; remaining `ncp_*` legacy files stay until NCP v4.1 is retired |
 
+`vehicle.telemetry` (d2p, 10 Hz) fields: `speedMps`, `steeringAngleDeg`, `gear`, `leftTurnSignal`, `rightTurnSignal`,
+`timestamp` (wall clock ms), OBD extras, and since 2026-12-20 for NavPilot's position filter: `standstill` (bool),
+`monotonicMs` (openpilot's monotonic clock, for spacing samples), `yawRateRadps` (positive turning RIGHT, the same sense
+as a compass heading, from livePose) and `yawRateStd`. The yaw fields are left out when openpilot has no valid
+estimate: missing means unknown, never 0. All of it is data out of openpilot; nothing on the link controls the car.
+
 What "clean" means here: PLP exists beside NCP, nothing in v4.1 behaviour regressed, and every unverified hardware piece is listed above. Next milestones: (1) host-side `plpd` handlers for `nav.*`, `drive.mission`/`alert`, and `perception.scene` (`modelV2`/`radarState`/`stereoObjects`); (2) physical iPhone/Android USB & BLE bench soak on EOP10/01M/02M; (3) move remaining `auth`/`vehicle`/`system` handlers; (4) retire NCP v4.1.
 
 ## References
