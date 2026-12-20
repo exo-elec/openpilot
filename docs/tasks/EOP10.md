@@ -301,3 +301,22 @@ dash, the cleared path and the speed-limit sign within a second.
   resolve against master except those two tool/test ones. The pre-rewrite Dec 13 tree had `pt.deprecated.measured`.
 - Owner decision needed: should NGP10 drive the BYD (bump + port the upstream openpilot side, safety-relevant:
   radard, car_specific, lateral/longitudinal tuning removals), or stay on the baseline ABI with BYD only on EDP10?
+
+## Handoff · 2026-12-20 · Job 3 continued: why NGP10 cannot just take a BYD opendbc
+
+Owner said "do it on NGP10" and "merge forward, keep lineage". Findings before any change (nothing pushed to dev/*):
+- **openpilot 1.0.0 alignment:** dev/NGP10 and dev/EOP10 carry v1.0's Scarab byte for byte
+  (`driving_supercombo.onnx` sha256 962396e7) and its tinygrad pin `9ae5c0bd3d`. v1.0 pins opendbc `66b40028`
+  (comma's own BYD Atto 3, `SafetyModel.byd @35`; @36-@38 are volvo/bmw/mg there but chery/mg/gwm in exo-elec's
+  fork). Upstream master after v1.0 (1.0.1, 2026-12-19) adds the "Impala" big model and a re-exported small model.
+- **panda blocks a plain bump:** panda `3dc2138` (NGP10's pin) does not compile against exo-elec/opendbc master
+  (`opendbc/safety/can.h: redefinition of 'dlc_to_len'`). The panda that does (`dd8a5b3`, upstream's pin next to
+  opendbc `44f2987c`) builds only STM32H7 boards: panda `1ce986f` "bye bye f4" (2025-08-26) removed `dos`, the
+  comma 3's internal panda. Upstream openpilot also removed tici code (`3e2549f2b`, 2025-08-28) and rewrote pandad
+  since (multi-panda/USB removal, Python capnp helpers). This is why `557d07232` kept opendbc `4b203ff`.
+- **Ways forward (owner decides):** on a comma 3 (dos panda), backport the BYD port onto opendbc `4b203ff` as a
+  branch of exo-elec/opendbc (as EDP10 does with its vendored tree) and keep panda `3dc2138`. On a comma 3X (tres),
+  bump opendbc + panda and port pandad/controls to match (large; control-path changes).
+- Prepared but not committed: the controls side for the exo master bump keeps today's behaviour exactly
+  (torque KP 1.0 / KI 0.3 / KF 1.0 and longitudinal kf 1.0 were opendbc 4b203ff's only values; `pt.measured`
+  dropped from radard; GM standstill check `CS.brake >= 20` -> `CS.brakePressed` as upstream `5063c2055`).
