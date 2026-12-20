@@ -37,3 +37,19 @@ Moved off this branch (2026-12-13): all PLP modules, `device.setting_set` / `dev
 entire `monod` (RKNN) → `gridd` → `pathd` / DPP rule-based pipeline live on `dev/EOP10` (`docs/tasks/EOP10.md`).
 
 Not here: BLE, PLP link to NavPilot, Rockchip, layout, OBD2 dongle, `monod`/Tinygrad YOLO, `gridd`, `pathd`/DPP, `AEB`, `TLSC`, `RCSC`, `SQSC`, `BSD`, `LHLC`, `AdaptD`, `SafetyManager` (EOP10), UX/UI (01M, 02M).
+
+## Handoff (2026-12-20): BYD Atto 3 on the comma 3 clone
+
+- `opendbc_repo` now points at `exo-elec/opendbc` `b68a9485` (branch `claude/ngp10-byd-4b203ff`): the opendbc
+  NGP10 already used (`4b203ff`) plus the BYD Atto 3 port from `dev/EDP10`'s vendored opendbc. Panda stays at
+  `3dc2138`, which still builds the comma 3's STM32F4 `dos` firmware; every panda new enough for exo-elec
+  master dropped F4 (`1ce986f`, 2025-08-26).
+- **Control-path changes to test on the car:** the BYD panda safety mode (`byd.h`) allows steering only while
+  `controls_allowed`; DragonPilot's ALKA path from EDP10 is removed. BYD steers by angle (openpilot's
+  LatControlAngle), safety model `byd @35`, `SAFETY_BYD 35U`. Startup firmware query +0.1 s.
+- Host checks: opendbc BYD tests 37 passed; opendbc safety/car/can suites pass (misra not run); NGP10's 84
+  opendbc imports resolve as before; panda `3dc2138` builds `panda.bin` and `panda_h7.bin`.
+- Bench: flash the clone's panda (pandad does it on signature change), fingerprint the Atto 3, check the
+  steering-angle limits and that steering stops when openpilot disengages.
+- Driver monitoring (checked 2026-12-20): no driver camera; `driveractivityd` drives `driverMonitoringState`.
+  Open for the owner: no countdown under 11 m/s; no lockout after repeated final warnings.
