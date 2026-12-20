@@ -2,6 +2,12 @@
 
 Guidance for Claude Code when working on this openpilot fork.
 
+## Before you claim or resume work
+
+**Branch policy:** Reuse the existing working branch for the task. Do not open another branch; if work overlaps, coordinate ownership or move to a non-overlapping task on its existing branch.
+
+Fetch remote tips, then read `docs/tasks/WORKING.md` on the target branch and the [cross-agent handoff checklist](docs/tasks/EOP10.md#cross-agent-handoff-when-a-run-pauses). Publish the affected files and independent next tasks before editing. Do not duplicate work that is paused and still local to another agent.
+
 ## Project Overview
 
 **ExoPilot (EOP)** — Advanced ADAS for Rockchip RK3588.
