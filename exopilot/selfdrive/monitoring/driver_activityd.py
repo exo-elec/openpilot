@@ -18,7 +18,7 @@ def driver_engaged(CS) -> bool:
   return bool(CS.steeringPressed or CS.brakePressed or CS.gasPressed)
 
 
-def state_msg(status: MonitorStatus, valid: bool):
+def state_msg(status: MonitorStatus, valid: bool, is_rhd: bool = False):
   events = []
   if status.event is not None:
     # These existing warning events are permanent alerts. Build the wire event
@@ -37,7 +37,7 @@ def state_msg(status: MonitorStatus, valid: bool):
     "isLowStd": True,
     "hiStdCount": 0,
     "isActiveMode": False,
-    "isRHD": False,
+    "isRHD": bool(is_rhd),
   }
   return msg
 
@@ -60,12 +60,16 @@ def main():
   pm = messaging.PubMaster(['driverMonitoringState'])
   rk = Ratekeeper(1.0 / DT_DMON, print_delay_threshold=None)
   frame = 0
+  is_rhd = params.get_bool("IsRhdDetected")
   while True:
     sm.update(0)
     if frame % 20 == 0:
       daemon.monitor.set_policy(params.get("DriverActivityPolicy") or DEFAULT_POLICY)
+      # No driver camera to see which side the wheel is on, so the driving side comes from the IsRhdDetected param.
+      # modeld turns isRHD into the model's traffic_convention input (True = drive on the left, as in Thailand).
+      is_rhd = params.get_bool("IsRhdDetected")
     status = daemon.step(sm['carState'], bool(sm['selfdriveState'].enabled))
-    pm.send('driverMonitoringState', state_msg(status, sm.all_checks(['carState', 'selfdriveState'])))
+    pm.send('driverMonitoringState', state_msg(status, sm.all_checks(['carState', 'selfdriveState']), is_rhd))
     rk.keep_time()
     frame += 1
 
