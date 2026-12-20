@@ -1,5 +1,13 @@
 # dev/EOP10 tasks
 
+## 2026-12-20 08:47 UTC · Paused / tested locally · UI expiry + Glance
+
+The existing local UI-expiry worktrees are still reserved. The returning Pilot session hit its usage limit before reporting a code push. Do not recreate these changes or overwrite the local diff. This checkpoint is documentation only.
+
+- Pilot session reports the Qt build, repository gate (34 tests per branch, 56 lineage files), and synthetic pixel checks passed on EOP10, 01M, and 02M. 01M switches the main video to the correct fresh side feed; 02M retains the front video and uses a floating view; EOP10 keeps the front view. Synthetic checks included stale/wrong-side feeds, hazards, recovery and full-screen alerts. No vehicle test.
+- Source bases and reservations are below. Recover exact patch SHAs, captures and per-branch test logs from the task workspace. No published application commit is confirmed. No icon/button change is included in these results.
+- At resume, refresh remote tips, open PRs and WORKING.md; inspect saved local diffs and the current Glance hunks. Publish the first separately verified patch to an existing authorized topic with its base/head SHA and tests before doing the next chunk or longer build. No new branches, integration push or overwrite. Until then, the independent areas below remain available.
+
 ## 2026-12-20 08:26 UTC · Active claim · Pilot UI expiry and Glance integration
 
 Owner is the returning Codex Pilot session in the existing WORKING.md UI expiry row. Recovered all
