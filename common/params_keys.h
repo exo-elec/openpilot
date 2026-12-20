@@ -94,6 +94,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AlertSoundMode", {PERSISTENT, INT, "0"}},
     {"UIHideHudSpeedKph", {PERSISTENT, INT, "0"}},
     {"UIBrightness", {PERSISTENT, INT, "0"}},
+    {"DeviceIsRhd", {PERSISTENT, BOOL, "1"}},  // driving side, no driver camera to detect it: 1 = right-hand drive car, drives on the left (Thailand)
     {"DeviceModelSelected", {PERSISTENT, STRING, ""}},
     {"VehicleModelList", {CLEAR_ON_MANAGER_START, STRING, "[]"}},
     // DLAT (Dynamic Lateral Profile, exopilot/selfdrive/controls/lib/dlat.py) is a
@@ -311,7 +312,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DeviceAutoShutdownIn", {PERSISTENT, INT, "0"}},
     {"DeviceBeep", {PERSISTENT, BOOL, "1"}},
     {"DeviceGoOffRoad", {PERSISTENT, BOOL, "0"}},
-    {"DeviceIsRhd", {PERSISTENT, BOOL, "0"}},
     {"DeviceModelList", {PERSISTENT, STRING, ""}},
     {"DeviceName", {PERSISTENT, STRING, "EXOPILOT"}},
     {"FactoryCalibrated", {PERSISTENT, BOOL, "0"}},
