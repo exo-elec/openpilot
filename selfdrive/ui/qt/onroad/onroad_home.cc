@@ -43,6 +43,14 @@ OnroadWindow::OnroadWindow(QWidget *parent) : QWidget(parent) {
   stacked_layout->addWidget(right_overlay_);
   updateOverlayGeometry();
 
+  // Glance overlays (glance.h); they only paint and stay below the alerts
+  edge_border_ = new EdgeAlertBorder(this);
+  stacked_layout->addWidget(edge_border_);
+  blinker_arrows_ = new BlinkerArrows(this);
+  stacked_layout->addWidget(blinker_arrows_);
+  speed_popup_ = new SetSpeedPopup(this);
+  stacked_layout->addWidget(speed_popup_);
+
   alerts = new OnroadAlerts(this);
   alerts->setAttribute(Qt::WA_TransparentForMouseEvents, true);
   stacked_layout->addWidget(alerts);
@@ -130,6 +138,10 @@ void OnroadWindow::updateOverlayGeometry() {
   const int h = height();
   if (w <= 0 || h <= 0) return;
 
+  const int glance_road_w = theme::isWide(w) ? std::max(320, w - theme::DOCK_W) : w;
+  if (speed_popup_) speed_popup_->setRoadWidth(glance_road_w);
+  if (blinker_arrows_) blinker_arrows_->setRoadWidth(glance_road_w);
+
   if (theme::isWide(w)) {
     // Wide 1600x600 proportions: side wings flank the central road corridor,
     // staying below top HUD badges (y >= 172) and inset clear of BSD edge bars.
@@ -199,6 +211,9 @@ void OnroadWindow::updateOverlayVisibility(const UIState &s) {
   if (show_rear) rear_overlay_->raise();
   if (show_left) left_overlay_->raise();
   if (show_right) right_overlay_->raise();
+  edge_border_->raise();
+  blinker_arrows_->raise();
+  speed_popup_->raise();
   alerts->raise();
 }
 
@@ -214,6 +229,9 @@ void OnroadWindow::updateState(const UIState &s) {
   alerts->updateState(s);
   nvg->updateState(s);
   updateOverlayVisibility(s);
+  edge_border_->updateState(s);
+  blinker_arrows_->updateState(s);
+  speed_popup_->updateState(s);
 
   const double t = millis_since_boot() / 1000.0;
   if (t - nav_checked >= 1.0) {  // the params, once a second (upstream reads them with its other UI params)
@@ -253,6 +271,7 @@ void OnroadWindow::updatePairingOverlay() {
 
 void OnroadWindow::offroadTransition(bool offroad) {
   alerts->clear();
+  speed_popup_->reset();
 }
 
 void OnroadWindow::paintEvent(QPaintEvent *event) {

@@ -4,6 +4,7 @@
 
 #include "selfdrive/ui/qt/onroad/alerts.h"
 #include "selfdrive/ui/qt/onroad/annotated_camera.h"
+#include "selfdrive/ui/qt/onroad/glance.h"
 #include "selfdrive/ui/qt/onroad/navigation.h"
 #include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/qt/widgets/overlay_camera.h"
@@ -35,6 +36,11 @@ private:
   OverlayCameraWidget *rear_overlay_ = nullptr;
   OverlayCameraWidget *left_overlay_ = nullptr;
   OverlayCameraWidget *right_overlay_ = nullptr;
+
+  // Glance overlays after the nagasware reference (glance.h): set-speed popup, blinker arrows, edge border
+  SetSpeedPopup *speed_popup_ = nullptr;
+  BlinkerArrows *blinker_arrows_ = nullptr;
+  EdgeAlertBorder *edge_border_ = nullptr;
 
   // Bluetooth pairing PIN overlay
   QLabel *pairing_overlay_ = nullptr;
