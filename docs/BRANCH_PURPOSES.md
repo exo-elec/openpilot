@@ -1,11 +1,11 @@
 # Branch purposes and limits
 
-Owner decisions, 2026-12-13. Read this before changing anything. Each branch only
+Owner decisions, 2026-12-13, updated 2026-12-20. Read this before changing anything. Each branch only
 takes the kind of change listed for it; shared code is written on the earliest branch
-that can hold it and rebased down (`NGP10 -> EOP10 -> 01M -> 02M`). Work happens on the
-lineage branches themselves; there is no working branch. Push rewritten branches with
-`--force-with-lease=<ref>:<old sha>`, never plain `--force`. There is no GitHub CI
-(`.github/workflows/` removed across all Pilot repos).
+that can hold it and carried down (`NGP10 -> EOP10 -> 01M -> 02M`) by **merging forward**:
+never rebase, rewrite or force-push a `dev/*` branch (owner, 2026-12-20: "merge forward, keep
+lineage"). Several agents work in parallel: read `docs/tasks/WORKING.md` before starting, and
+follow its rules. There is no GitHub CI (`.github/workflows/` removed across all Pilot repos).
 
 | Branch | Hardware / display | Purpose | Allowed | Not allowed |
 |---|---|---|---|---|
@@ -14,6 +14,23 @@ lineage branches themselves; there is no working branch. Push rewritten branches
 | `dev/EOP10` | Rockchip RK3588, 1024x600 | **Where our hardware starts, where RKNN/stereo perception + rule-based ADAS start, and where BLE + PLP start.** Stock openpilot layout | RKNN `monod` (no Tinygrad YOLO), stereo/`gridd`/`surfaced`, `pathd` + parallel DPP rule-based pipeline (`AEB`, `TLSC`, `RCSC`, `SQSC`, `BSD`, `LHLC`, `CutInSpeed`, nudges), `AdaptD`, `SafetyManager`, BLE devices (`CornerPilot`, `OBD2`), BLE-only PLP (`NavPilot` + `CornerPilot` + `OBD2` + shared controls), HAL, protocol, light colours | Layout changes (`01M`/`02M` own those); Tinygrad YOLO |
 | `dev/01M` | Same hardware as EOP10, 7 in 1024x600 | **UX/UI only**, redesigned completely | Ambidextrous LHD/RHD Android-style layout (zero sidebars/tabs), theme, interaction | Protocol, BLE, PLP, firmware, daemons |
 | `dev/02M` | RK3576, 9.1 in 1600x600 bar | **UX/UI only**, wide layout | Wide 1600x600 layout (1080 road + 520 glance card), 2-col wide Settings, zero sidebars | Protocol, BLE, PLP, firmware, daemons |
+
+## Owner decisions, 2026-12-20
+
+- **Base first.** `NGP10` runs on a comma 3-equivalent clone (no driver-facing camera). Anything that does
+  not need new hardware is proven on `NGP10` first, for software stability, then carried up to `EOP10`
+  (the owner's RK3588 ExoPilot 01: NPU, accelerator card, stereo and extra cameras, BLE). `EOP10` adds a
+  feature only where its hardware adds the ability (rule-based ADAS, stereo, ...). `01M`/`02M` are the
+  version 2 hardware + UI (new CPU chip). A feature found only on a child branch that the base hardware
+  can run is brought down to `NGP10`, then merged forward again.
+- **No driver camera on any branch.** Driver monitoring is driver activity (`driveractivityd`,
+  `exopilot/selfdrive/monitoring/driver_activityd.py`): hands on the wheel or a pedal press refills it;
+  `dmonitoringd`/`dmonitoringmodeld` are not run. Nothing may depend on the driver camera.
+- **Driving model: openpilot 1.0.0** (Scarab, `driving_supercombo.onnx` sha256 `962396e7...`).
+- **BYD on `NGP10`** goes through a branch of `exo-elec/opendbc` built on the old pin `4b203ff`, keeping
+  panda `3dc2138`: newer pandas dropped the comma 3's internal `dos` panda (panda `1ce986f`, 2025-08-26).
+- **Every agent keeps the docs current** (this file, `CLAUDE.md`, `docs/tasks/*.md`, design docs) with
+  each decision the owner makes, so the owner does not repeat it.
 
 ## Rules that follow
 
