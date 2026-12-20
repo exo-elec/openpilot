@@ -306,8 +306,9 @@ Android, Mali, RF, touch or thermal results are claimed.
 
 ## Handoff (2026-12-16, updated 2026-12-17): openpilot 1.0 model port, for the next agent
 
-**Start here:** all four branches are pushed and in lineage. What is left is item 6 (Scarab drifts in the
-MetaDrive loop, test is xfail), item 5 (everything on hardware), and the BYD steer-type check in item 7.
+**Start here:** all four branches are pushed and in lineage. Item 6 is done (2026-12-20: the test had the curvature
+sign backwards; it passes now). What is left is item 5 (everything on hardware). Item 7's BYD steer-type check: the
+BYD port (NGP10, opendbc `b68a9485`) steers by angle, so 1.0's torque controller is not needed for it.
 The NGP10 worktree has another agent's uncommitted work (controls lib, services, param migration): ask before touching it.
 
 **State of the lineage** (history rewritten from v0.10.0 as short purpose commits; no git LFS, files stored directly):
@@ -357,7 +358,7 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    and desire state 0. Unverified until a board runs it: NPU speed, and RKNN's data_format for the 3-D state inputs.
 4. **MetaDrive** (done 2026-12-17): `exo-elec/MetaDrive` `3763154`, NGP-8 checks Chestnut through
    `selfdrive/modeld/helpers` (ChestnutGate is gone); NGP-8 run against `dev/NGP10`: PASS.
-6. **Scarab in MetaDrive closed loop** (2026-12-17, `exopilot/tests/test_eop10_metadrive_model_loop.py`, xfail):
+6. **Scarab in MetaDrive closed loop** (2026-12-17, `exopilot/tests/test_eop10_metadrive_model_loop.py`; done 2026-12-20, passes):
    MetaDrive road + wide cameras -> CameraSim NV12 -> `ScarabModelState` -> `get_action_from_model` -> steer/pedal.
    Runs at ~21 ms/frame (ONNX Runtime, this PC) and sees its lane, but drifts left on the straight and then stops.
    Checked against upstream 1.0: warp (bit-exact), lens intrinsics (road 40 deg, wide 120 deg), steer sign (left
