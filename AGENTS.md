@@ -19,6 +19,8 @@ Four main branches, carried by merge forward `dev/NGP10 -> dev/EOP10 -> dev/01M 
 - `dev/01M`: v2 hardware (RK3588) and UI.
 - `dev/02M`: v2 hardware (RK3576, 1600x600) and UI.
 The four branches are intentional. Do not propose merging or reducing them.
+`exo-elec/nagasware` is reference only (owner, 2026-12-20): its PyQt5 HMI is the design reference for this UI;
+nobody develops nagasware. Map: `docs/eop/05_Features/NAGASWARE_UI_REFERENCE.md`.
 `dev/EDP10` is a separate, untouched DragonPilot car-protocol baseline.
 Details: `docs/BRANCH_PURPOSES.md`.
 
