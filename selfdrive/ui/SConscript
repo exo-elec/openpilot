@@ -38,7 +38,7 @@ if UI_BACKEND == "cpp":
             "qt/offroad/exopilot_panel.cc",
             "qt/onroad/onroad_home.cc", "qt/onroad/annotated_camera.cc", "qt/onroad/model.cc",
             "qt/onroad/buttons.cc", "qt/onroad/alerts.cc", "qt/onroad/hud.cc",
-            "qt/onroad/bev_widget.cc", "qt/onroad/navigation.cc", "qt/offroad/param_controls.cc",
+            "qt/onroad/bev_widget.cc", "qt/onroad/navigation.cc", "qt/onroad/glance.cc", "qt/offroad/param_controls.cc",
             "qt/offroad/mapd_areas.cc"]
 
   # build translation files
