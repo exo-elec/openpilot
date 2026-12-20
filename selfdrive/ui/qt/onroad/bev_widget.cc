@@ -1,4 +1,5 @@
 #include "selfdrive/ui/qt/onroad/bev_widget.h"
+#include "selfdrive/ui/qt/onroad/freshness.h"
 
 #include <cmath>
 #include <algorithm>
@@ -32,8 +33,9 @@ void BEVWidget::updateState(const UIState &s) {
   }
 
   // Check if model data is available
-  if (sm.rcv_frame("modelV2") < s.scene.started_frame ||
-      sm.rcv_frame("radarState") < s.scene.started_frame) {
+  // Only while modelV2 and radarState are still arriving (freshness.h)
+  if (!sourceFresh(sm, "modelV2", s.scene.started_frame) ||
+      !sourceFresh(sm, "radarState", s.scene.started_frame)) {
     if (data_valid) {
       data_valid = false;
       update();

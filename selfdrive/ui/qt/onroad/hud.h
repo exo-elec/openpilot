@@ -21,6 +21,7 @@ private:
   void drawText(QPainter &p, int x, int y, const QString &text, int alpha = 255);
 
   float speed = 0;
+  bool speed_available = false;  // carState fresh and valid (freshness.h)
   float set_speed = 0;
   bool is_cruise_set = false;
   bool is_cruise_available = true;

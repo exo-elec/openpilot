@@ -1,5 +1,7 @@
 #include "selfdrive/ui/qt/onroad/model.h"
 
+#include "selfdrive/ui/qt/onroad/freshness.h"
+
 constexpr int CLIP_MARGIN = 500;
 constexpr float MIN_DRAW_DISTANCE = 10.0;
 constexpr float MAX_DRAW_DISTANCE = 100.0;
@@ -16,9 +18,12 @@ static int get_path_length_idx(const cereal::XYZTData::Reader &line, const float
 void ModelRenderer::draw(QPainter &painter, const QRect &surface_rect) {
   auto *s = uiState();
   auto &sm = *(s->sm);
-  // Check if data is up-to-date
-  if (sm.rcv_frame("liveCalibration") < s->scene.started_frame ||
-      sm.rcv_frame("modelV2") < s->scene.started_frame) {
+  // Draw lanes, path and leads only while modelV2 and liveCalibration are still
+  // arriving: an old path must not stay on screen after the model stops (freshness.h).
+  const uint64_t started = s->scene.started_frame;
+  if (!sourceFresh(sm, "liveCalibration", started) || !sourceFresh(sm, "modelV2", started)) {
+    left_blinker = right_blinker = false;
+    left_blindspot = right_blindspot = false;
     return;
   }
 
@@ -32,24 +37,32 @@ void ModelRenderer::draw(QPainter &painter, const QRect &surface_rect) {
   const auto &model = sm["modelV2"].getModelV2();
   const auto &radar_state = sm["radarState"].getRadarState();
   const auto &lead_one = radar_state.getLeadOne();
+  const bool radar_fresh = sourceFresh(sm, "radarState", started);
 
-  // BSD / blinker state
-  if (sm.rcv_frame("carState") >= s->scene.started_frame) {
+  // BSD / blinker state: cleared, not kept, when carState stops arriving
+  left_blinker = right_blinker = false;
+  left_blindspot = right_blindspot = false;
+  if (sourceFreshAndValid(sm, "carState", started)) {
     const auto &cs = sm["carState"].getCarState();
     left_blinker = cs.getLeftBlinker();
     right_blinker = cs.getRightBlinker();
+    left_blindspot = cs.getLeftBlindspot();
+    right_blindspot = cs.getRightBlindspot();
     // EOP: Fuse vehicle-native BSD with controlsState BSD (radar + Hailo camera)
-    const auto &ctrl = sm["controlsState"].getControlsState();
-    left_blindspot = cs.getLeftBlindspot() || ctrl.getLeftBlindSpot() > 0;
-    right_blindspot = cs.getRightBlindspot() || ctrl.getRightBlindSpot() > 0;
+    if (sourceFresh(sm, "controlsState", started)) {
+      const auto &ctrl = sm["controlsState"].getControlsState();
+      left_blindspot = left_blindspot || ctrl.getLeftBlindSpot() > 0;
+      right_blindspot = right_blindspot || ctrl.getRightBlindSpot() > 0;
+    }
   }
 
-  update_model(model, lead_one);
+  // A stopped radarState neither shortens the path nor draws a lead.
+  update_model(model, radar_fresh ? lead_one : cereal::RadarState::LeadData::Reader());
   drawLaneLines(painter);
   drawPath(painter, model, surface_rect.height());
   drawBlindSpotPath(painter, model, surface_rect.height());
 
-  if (longitudinal_control && sm.alive("radarState")) {
+  if (longitudinal_control && radar_fresh) {
     update_leads(radar_state, model.getPosition());
     const auto &lead_two = radar_state.getLeadTwo();
     if (lead_one.getStatus()) {

@@ -53,13 +53,14 @@ static void update_state(UIState *s) {
 
   // Speed limit: the offline mapd's posted limit (mapdOut, m/s) has priority over navInstruction (m/s)
   float speed_limit_ms = 0.0f;
-  if (sm.valid("mapdOut")) {
+  // Each source counts only while it is still arriving, so an old limit is not kept on screen.
+  if (sm.valid("mapdOut") && sm.alive("mapdOut")) {
     float osl = sm["mapdOut"].getMapdOut().getSpeedLimit();
     if (osl > 0.0f) {
       speed_limit_ms = osl;
     }
   }
-  if (speed_limit_ms == 0.0f && sm.valid("navInstruction")) {
+  if (speed_limit_ms == 0.0f && sm.valid("navInstruction") && sm.alive("navInstruction")) {
     float nsl = sm["navInstruction"].getNavInstruction().getSpeedLimit();
     if (nsl > 0.0f) {
       speed_limit_ms = nsl;  // already m/s

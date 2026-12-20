@@ -79,6 +79,10 @@ if UI_BACKEND == "cpp":
   if GetOption('extras'):
     qt_src.remove("main.cc")  # replaced by test_runner
     qt_env.Program('tests/test_translations', [asset_obj, 'tests/test_runner.cc', 'tests/test_translations.cc'] + qt_src, LIBS=qt_libs)
+    # when the onroad screen may draw a source's values (qt/onroad/freshness.h), against a real SubMaster
+    freshness_env = qt_env.Clone()
+    freshness_env.Append(CPPDEFINES=['FRESHNESS_TEST_REAL_SUBMASTER'])
+    freshness_env.Program('tests/test_onroad_freshness', ['tests/test_onroad_freshness.cc'], LIBS=base_libs)
 
     # build installers
     if arch != "Darwin":

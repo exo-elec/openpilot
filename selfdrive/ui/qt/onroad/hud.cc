@@ -4,6 +4,7 @@
 
 #include <QPainterPath>
 
+#include "selfdrive/ui/qt/onroad/freshness.h"
 #include "selfdrive/ui/qt/util.h"
 
 constexpr int SET_SPEED_NA = 255;
@@ -15,18 +16,57 @@ void HudRenderer::updateState(const UIState &s) {
   status = s.status;
 
   const SubMaster &sm = *(s.sm);
-  if (sm.rcv_frame("carState") < s.scene.started_frame) {
+  const uint64_t started = s.scene.started_frame;
+
+  // Speed limit sign: convert m/s to display units (km/h or mph). ui.cc clears
+  // the limit when neither mapdOut nor navInstruction is still arriving.
+  float sl_ms = s.scene.nav_speed_limit_ms;
+  nav_speed_limit = (sl_ms > 0.0f) ? std::round(sl_ms * (is_metric ? MS_TO_KPH : MS_TO_MPH)) : 0.0f;
+
+  // Same steering availability message consumed by selfdrived/controlsd.
+  show_driver_status = sourceFreshAndValid(sm, "driverMonitoringState", started);
+  if (show_driver_status) {
+    const auto &driver = sm["driverMonitoringState"].getDriverMonitoringState();
+    awareness = driver.getAwarenessStatus();
+    show_driver_status = std::isfinite(awareness);
+  }
+
+  // Turn-by-turn instruction (navd/Valhalla). Map/route stay on the phone;
+  // the device only shows the next maneuver as an arrow + distance.
+  show_nav_instruction = sourceFreshAndValid(sm, "navInstruction", started);
+  if (show_nav_instruction) {
+    const auto &nav = sm["navInstruction"].getNavInstruction();
+    nav_maneuver_type = nav.getManeuverType().cStr();
+    nav_maneuver_modifier = nav.getManeuverModifier().cStr();
+    nav_primary_text = nav.getManeuverPrimaryText().cStr();
+    nav_maneuver_distance_m = nav.getManeuverDistance();
+    show_nav_instruction = !nav_maneuver_type.isEmpty() && nav_maneuver_type != "none";
+  }
+
+  bsd_pulse += 0.08f;
+  if (bsd_pulse > 1.0f) bsd_pulse = 0.0f;
+
+  // Speed, set speed, blinkers and blind spots all come from carState: when it
+  // stops arriving or is flagged invalid, show them as unavailable instead of
+  // the last values received (see freshness.h).
+  speed_available = sourceFreshAndValid(sm, "carState", started);
+  if (!speed_available) {
     is_cruise_set = false;
     set_speed = SET_SPEED_NA;
     speed = 0.0;
+    left_blinker = right_blinker = false;
+    left_blindspot = right_blindspot = false;
     return;
   }
 
-  const auto &controls_state = sm["controlsState"].getControlsState();
   const auto &car_state = sm["carState"].getCarState();
+  const bool controls_fresh = sourceFresh(sm, "controlsState", started);
 
   // Handle older routes where vCruiseCluster is not set
-  set_speed = car_state.getVCruiseCluster() == 0.0 ? controls_state.getVCruiseDEPRECATED() : car_state.getVCruiseCluster();
+  set_speed = car_state.getVCruiseCluster();
+  if (set_speed == 0.0 && controls_fresh) {
+    set_speed = sm["controlsState"].getControlsState().getVCruiseDEPRECATED();
+  }
   is_cruise_set = set_speed > 0 && set_speed != SET_SPEED_NA;
   is_cruise_available = set_speed != -1;
 
@@ -37,42 +77,20 @@ void HudRenderer::updateState(const UIState &s) {
   // Handle older routes where vEgoCluster is not set
   v_ego_cluster_seen = v_ego_cluster_seen || car_state.getVEgoCluster() != 0.0;
   float v_ego = v_ego_cluster_seen ? car_state.getVEgoCluster() : car_state.getVEgo();
-  speed = std::max<float>(0.0f, v_ego * (is_metric ? MS_TO_KPH : MS_TO_MPH));
-
-  // Speed limit sign: convert m/s to display units (km/h or mph)
-  float sl_ms = s.scene.nav_speed_limit_ms;
-  nav_speed_limit = (sl_ms > 0.0f) ? std::round(sl_ms * (is_metric ? MS_TO_KPH : MS_TO_MPH)) : 0.0f;
-
-  // Same steering availability message consumed by selfdrived/controlsd.
-  show_driver_status = sm.valid("driverMonitoringState") && sm.alive("driverMonitoringState") &&
-                       sm.rcv_frame("driverMonitoringState") >= s.scene.started_frame;
-  if (show_driver_status) {
-    const auto &driver = sm["driverMonitoringState"].getDriverMonitoringState();
-    awareness = driver.getAwarenessStatus();
-    show_driver_status = std::isfinite(awareness);
-  }
+  speed_available = std::isfinite(v_ego);
+  speed = speed_available ? std::max<float>(0.0f, v_ego * (is_metric ? MS_TO_KPH : MS_TO_MPH)) : 0.0f;
 
   // BSD / blinker state
-  const auto &cs = car_state;
-  left_blinker = cs.getLeftBlinker();
-  right_blinker = cs.getRightBlinker();
-  // EOP: Fuse vehicle-native BSD with controlsState BSD (radar + Hailo camera)
-  const auto &ctrl = sm["controlsState"].getControlsState();
-  left_blindspot = cs.getLeftBlindspot() || ctrl.getLeftBlindSpot() > 0;
-  right_blindspot = cs.getRightBlindspot() || ctrl.getRightBlindSpot() > 0;
-  bsd_pulse += 0.08f;
-  if (bsd_pulse > 1.0f) bsd_pulse = 0.0f;
-
-  // Turn-by-turn instruction (navd/Valhalla). Map/route stay on the phone;
-  // the device only shows the next maneuver as an arrow + distance.
-  show_nav_instruction = sm.valid("navInstruction") && sm.rcv_frame("navInstruction") >= s.scene.started_frame;
-  if (show_nav_instruction) {
-    const auto &nav = sm["navInstruction"].getNavInstruction();
-    nav_maneuver_type = nav.getManeuverType().cStr();
-    nav_maneuver_modifier = nav.getManeuverModifier().cStr();
-    nav_primary_text = nav.getManeuverPrimaryText().cStr();
-    nav_maneuver_distance_m = nav.getManeuverDistance();
-    show_nav_instruction = !nav_maneuver_type.isEmpty() && nav_maneuver_type != "none";
+  left_blinker = car_state.getLeftBlinker();
+  right_blinker = car_state.getRightBlinker();
+  // EOP: Fuse vehicle-native BSD with controlsState BSD (radar + Hailo camera);
+  // a stopped controlsState adds nothing rather than its last blind-spot flag.
+  left_blindspot = car_state.getLeftBlindspot();
+  right_blindspot = car_state.getRightBlindspot();
+  if (controls_fresh) {
+    const auto &ctrl = sm["controlsState"].getControlsState();
+    left_blindspot = left_blindspot || ctrl.getLeftBlindSpot() > 0;
+    right_blindspot = right_blindspot || ctrl.getRightBlindSpot() > 0;
   }
 }
 
@@ -148,7 +166,8 @@ void HudRenderer::drawSetSpeed(QPainter &p, const QRect &surface_rect) {
 }
 
 void HudRenderer::drawCurrentSpeed(QPainter &p, const QRect &surface_rect) {
-  QString speedStr = QString::number(std::nearbyint(speed));
+  // A dash, not 0, when carState is not arriving: 0 would read as standing still.
+  QString speedStr = speed_available ? QString::number(std::nearbyint(speed)) : "–";
 
   p.setFont(InterFont(100, QFont::Bold));
   drawText(p, surface_rect.center().x(), 120, speedStr);
