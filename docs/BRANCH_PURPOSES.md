@@ -4,8 +4,9 @@ Owner decisions, 2026-12-13, updated 2026-12-20. Read this before changing anyth
 takes the kind of change listed for it; shared code is written on the earliest branch
 that can hold it and carried down (`NGP10 -> EOP10 -> 01M -> 02M`) by **merging forward**:
 never rebase, rewrite or force-push a `dev/*` branch (owner, 2026-12-20: "merge forward, keep
-lineage"). Several agents work in parallel: read `docs/tasks/WORKING.md` before starting, and
-follow its rules. There is no GitHub CI (`.github/workflows/` removed across all Pilot repos).
+lineage"). Working branches are local only: commit, fetch, merge forward and push into `dev/*`;
+never push new remote branches (owner, 2026-12-20: "All repos merge forward"). Several agents work
+in parallel: read `docs/tasks/WORKING.md` before starting, and follow its rules and `CLAUDE.md`. There is no GitHub CI (`.github/workflows/` removed across all Pilot repos).
 
 | Branch | Hardware / display | Purpose | Allowed | Not allowed |
 |---|---|---|---|---|
@@ -29,6 +30,9 @@ follow its rules. There is no GitHub CI (`.github/workflows/` removed across all
 - **Driving model: openpilot 1.0.0** (Scarab, `driving_supercombo.onnx` sha256 `962396e7...`).
 - **BYD on `NGP10`** goes through a branch of `exo-elec/opendbc` built on the old pin `4b203ff`, keeping
   panda `3dc2138`: newer pandas dropped the comma 3's internal `dos` panda (panda `1ce986f`, 2025-08-26).
+- **English in the repo:** docs, notes, handoffs, commit messages and code comments are English.
+- **NavPilot is the brain, openpilot the actuator:** NavPilot (own hardware GPS, no Google or phone services)
+  plans and commands; openpilot drives the real road and reports the world back; heading toward an HD map.
 - **Every agent keeps the docs current** (this file, `CLAUDE.md`, `docs/tasks/*.md`, design docs) with
   each decision the owner makes, so the owner does not repeat it.
 
