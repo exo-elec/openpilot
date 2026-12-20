@@ -252,3 +252,35 @@ Scratch helpers (may be wiped by a reboot): `/tmp/claude-1000/s/351898406234/sto
 
 Not here: layout and visual redesign (`dev/01M`, `dev/02M`), Tinygrad YOLO (retired).
 Verification is host-compiled + pytest + MetaDrive 3D simulation only; nothing has run on a physical board or dongle.
+
+## Handoff · 2026-12-20 · Onroad values clear when their source stops (claude/project-thread-uw3uvr)
+
+Working rules this session (owner's, from the C2000 project, until the owner says otherwise): fetch on
+every resume; commit and push on the agent's own branch `claude/project-thread-uw3uvr`, never on `dev/*`
+directly and never a force-push over another branch; a handoff here each session. This differs from
+`docs/BRANCH_PURPOSES.md` ("work on the lineage branches directly"): the owner decides which holds.
+
+**Done, host only (not rendered, not on a board):** change 1 of the 2026-12-19 review, "Expire by source".
+- `selfdrive/ui/qt/onroad/freshness.h`: a source's values are drawn only while it is received this onroad
+  session and alive (SubMaster: within 10 expected periods, 0.1 s carState, 0.5 s modelV2, 2.5 s
+  liveCalibration, 10 s navInstruction); speed also needs `carState.valid`.
+- `hud.cc`: speed and set speed show a dash when carState stops or is invalid (speed used to show 0 or the
+  last value); blinkers and blind spots clear; a stopped controlsState adds no blind-spot flag; the maneuver
+  arrow needs a live navInstruction. `model.cc`: lanes/path need live modelV2 + liveCalibration; leads and
+  the lead-clipped path length need live radarState. `bev_widget.cc`: live modelV2 + radarState.
+  `ui.cc`: the speed limit needs a live mapdOut or navInstruction.
+- Under `SIMULATION=1` SubMaster calls every received source alive, so MetaDrive runs started that way
+  never trigger this.
+- Test: `selfdrive/ui/tests/test_onroad_freshness.cc` (catch2, built with `--extras`): the rule on a fake
+  SubMaster, and a real SubMaster over msgq that stops (0.2 s), recovers and turns invalid. 16/16 pass;
+  built here by hand with g++ (no scons build in this cloud session). `./test.sh --no-pytest` passes.
+
+**Carrying it to 01M and 02M:** `git rebase --onto <this branch> dev/EOP10 dev/01M` stops once, in
+`hud.cc`'s includes: keep both `freshness.h` and `theme.h`. 02M onto that stops once the same way: keep
+`freshness.h` and `qt_window.h`. Done in a scratch worktree on 2026-12-20: both compile with `-Werror`,
+`lineage.py` passes; not pushed (this session pushes only its own branch).
+
+**Still open from the review:** 02M's own `bev_widget.cc:124,130` reads controlsState/carState with
+`sm.valid` only (no alive check); 02M `onroad_home.cc` accessory defaults and 01M/02M `home.cc` readiness
+(change 3); path colour vs engagement (change 2). Bench: stop socketd or modeld on a board and check the
+dash, the cleared path and the speed-limit sign within a second.
