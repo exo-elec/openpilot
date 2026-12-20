@@ -396,3 +396,51 @@ def test_plp_horizon_fallback_proxy_feeds_map_speed_when_mapd_absent():
   stale_sm = _DummySm(mapd_valid=False)
   assert proxy.wrap(stale_sm) is stale_sm
 
+
+
+def test_plp_horizon_speed_limit_follows_the_car_and_is_dropped_off_the_window():
+  from types import SimpleNamespace as NS
+
+  from exopilot.selfdrive.locationd.map_horizon import MapHorizon
+  from exopilot.system.plp.locate import PlpHorizonFallbackProxy, publish_horizon_to_params
+
+  store: dict[str, str] = {}
+
+  class _FakeParams:
+    def get(self, k):
+      return store.get(k)
+
+    def put_nonblocking(self, k, v):
+      store[k] = v
+
+  class _Sm:
+    def __init__(self, lat, lon):
+      self.valid = {'mapdOut': False, 'mapdExtendedOut': False, 'liveLocationKalman': True}
+      self.updated = {'mapdOut': False, 'mapdExtendedOut': False}
+      self.alive = {'mapdOut': False, 'mapdExtendedOut': False}
+      self._llk = NS(positionGeodetic=NS(value=[lat, lon, 0.0]))
+
+    def __getitem__(self, k):
+      if k == 'liveLocationKalman':
+        return self._llk
+      raise KeyError(k)
+
+    def __contains__(self, k):
+      return k == 'liveLocationKalman'
+
+  pts = ((13.7563, 100.5018), (13.7573, 100.5019), (13.7582, 100.5025), (13.7590, 100.5035))
+  h = MapHorizon(horizon_id=1, route_id='r1', map_version='v1', source='navpilot', start_s=1000.0, length_m=300.0, points=pts,
+                 arc=(1000.0, 1111.0, 1210.0, 1300.0), lanes=(), maneuvers=(), speed_limits=((1000.0, 60.0), (1150.0, 40.0)),
+                 ttl_s=15.0, end_of_route=False, received_at=50.0)
+  publish_horizon_to_params(_FakeParams(), h)
+  proxy = PlpHorizonFallbackProxy(_FakeParams().get, clock=lambda: 50.0)
+
+  at_start = proxy.wrap(_Sm(*pts[0]))['mapdOut']
+  assert at_start.speedLimit == pytest.approx(60.0 / 3.6)
+  assert at_start.nextSpeedLimit == pytest.approx(40.0 / 3.6) and at_start.nextSpeedLimitDistance == pytest.approx(150.0, abs=1.0)
+
+  past_change = proxy.wrap(_Sm(*pts[2]))['mapdOut']        # the car has driven past the change since the window arrived
+  assert past_change.speedLimit == pytest.approx(40.0 / 3.6) and past_change.nextSpeedLimit == 0.0
+
+  off_window = proxy.wrap(_Sm(13.80, 100.60))               # far from the window: no limit from it
+  assert not off_window.valid['mapdOut']
