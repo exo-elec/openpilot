@@ -2,6 +2,12 @@
 
 Guidance for Claude Code when working on this openpilot fork.
 
+## Before you claim or resume work
+
+**Branch policy:** Work on a local working branch only; do not push new remote branches. Commit, fetch, merge the latest `dev/<branch>` in, test, push into `dev/<branch>` and merge forward (owner, 2026-12-20; details under "Working with other agents" below). If work overlaps, coordinate ownership or move to a non-overlapping task.
+
+Fetch remote tips, then read `docs/tasks/WORKING.md` on the target branch and the [cross-agent handoff checklist](docs/tasks/EOP10.md#cross-agent-handoff-when-a-run-pauses). Publish the affected files and independent next tasks before editing. Do not duplicate work that is paused and still local to another agent.
+
 ## Project Overview
 
 **ExoPilot (EOP)** — Advanced ADAS for Rockchip RK3588.
@@ -43,13 +49,27 @@ lineage branches directly.
 
 ## Working with other agents (owner, 2026-12-20)
 
-- Fetch every remote branch before you start and again before you push: other agents work in parallel.
-- Claim your work in `docs/tasks/WORKING.md` (task, branch, agent, date) and push work in progress to
-  your own branch (`claude/...`, `codex/...`); nothing stays only in a local worktree.
-- Land on `dev/*` by merging forward (`NGP10 -> EOP10 -> 01M -> 02M`); never rebase or force-push them.
+Git workflow, in every exo-elec repo (owner typed "All repos merge forward", 2026-12-20):
+- **Working branches are local only.** Do not push new remote branches. Commit on your local working branch,
+  `git fetch --prune origin`, merge the latest target branch (`dev/<branch>` here, `master` in most other repos)
+  into it, test, then push the result into that branch (fast-forward or merge commit) and merge it forward
+  (`NGP10 -> EOP10 -> 01M -> 02M` here). Never rebase, rewrite, force-push or delete a shared branch.
+- Fetch before you start, before you resume after a pause and again before you push: other agents work in
+  parallel. Claim your slice in `docs/tasks/WORKING.md` and push the claim before editing code, with
+  `touching:` (files), `safe-parallel:`, `next:` and a state (`active`, `paused`, `review`, `landed`).
+  If a quota pause stops you mid-edit, mark the slice `paused / local-only`; others pick independent work.
+- If two agents change the same behaviour, keep one coherent implementation and review the other's.
+  Agents review each other's code; the owner tests on hardware.
 - End each session with a handoff in `docs/tasks/<branch>.md`, and record every owner decision in
   `docs/BRANCH_PURPOSES.md` ("Owner decisions") and here, so the owner does not repeat it.
+- **Everything written into the repo is English** (docs, notes, handoffs, `WORKING.md`, commit messages, code
+  comments), though the owner talks with agents in Thai.
 - Base first: prove hardware-independent work on `NGP10` (comma 3 clone, no driver camera), then carry it up.
+
+NavPilot architecture (owner, voice call relayed by the main channel, 2026-12-20):
+- NavPilot uses its own hardware GPS; no Google or phone location services.
+- NavPilot is the brain: it plans and commands openpilot. openpilot is the actuator on the real road and
+  reports the real world back to NavPilot. The direction is toward an HD map.
 
 ## Prerequisites (on real hardware)
 
