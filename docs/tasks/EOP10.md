@@ -284,3 +284,20 @@ directly and never a force-push over another branch; a handoff here each session
 `sm.valid` only (no alive check); 02M `onroad_home.cc` accessory defaults and 01M/02M `home.cc` readiness
 (change 3); path colour vs engagement (change 2). Bench: stop socketd or modeld on a board and check the
 dash, the cleared path and the speed-limit sign within a second.
+
+## Handoff · 2026-12-20 · Job 3: opendbc on dev/NGP10 (read-only check, nothing changed)
+
+- `dev/NGP10` pins `opendbc_repo` to `4b203ff` (upstream, 2025-08-17), which has **no BYD**. The BYD port starts
+  at `exo-elec/opendbc` `2236aeb` (2026-08-12); master is `e9d32e8a`. This pin is deliberate: commit `557d07232`
+  ("restore baseline ABI compatibility", 2026-10-09) set it back from `2cde246`. The `6c0fbcd` bump in CLAUDE.md was
+  on EOP10, which has since dropped opendbc and panda for socketd's own Tesla-party protocol. BYD lives on
+  `dev/EDP10` (vendored `opendbc_repo/`, 12 BYD files).
+- So today NGP10 on a comma 3 cannot fingerprint or drive the BYD. A bump is not a pin change alone: every
+  BYD-capable commit carries upstream's schema changes (`78a1c9e7` deprecated groups, `402335de` radar fields,
+  `62cd798e` CarState.brake). With master or `6c0fbcd`, NGP10's runtime breaks at least at
+  `selfdrive/controls/radard.py:211` (`pt.measured` is now `pt.deprecated.measured`) and
+  `selfdrive/car/car_specific.py:103` (`CS.brake`), plus `selfdrive/car/tests/test_car_interfaces.py`
+  (`get_fuzzy_car_interface_args`) and `tools/car_porting/auto_fingerprint.py`. All 84 opendbc imports in NGP10
+  resolve against master except those two tool/test ones. The pre-rewrite Dec 13 tree had `pt.deprecated.measured`.
+- Owner decision needed: should NGP10 drive the BYD (bump + port the upstream openpilot side, safety-relevant:
+  radard, car_specific, lateral/longitudinal tuning removals), or stay on the baseline ABI with BYD only on EDP10?
