@@ -1,12 +1,15 @@
-"""The phone's map horizon: the next 500 m to 1 km of the route, shared to the comma and kept fresh as the car moves.
+"""NavPilot's map horizon: the next 500 m to 1 km of the route, sent to openpilot and kept fresh as the car moves.
 
-The HD map (later from a server) lives in the phone app. The comma has OpenStreetMap (mapd, osm_localizer) and its own position, so it can always say where it is; what it
-lacks is the lane-level map and the turn commands. The phone sends a rolling window ahead, `MAP_HORIZON` (NCP 0x0621, JSON): a centreline, the lanes along it, the
-maneuvers with the lanes to be in, and speed limits, all indexed by arc length `s` along the route. The comma places itself on the window (nearest point on the centreline),
-follows the next maneuver, and asks for more before the window runs out: whenever less than `min_ahead_m` (500 m) remains and the route is not at its end.
+NavPilot (the navigation app) owns the map and the route. openpilot has OpenStreetMap (mapd, osm_localizer) and its
+own position, so it can always say where it is; what it lacks is the lane-level map and the turn commands. NavPilot
+sends a rolling window ahead, PLP `locate.map_horizon` (JSON): a centreline, the lanes along it, the maneuvers with the
+lanes to be in, and speed limits, all indexed by arc length `s` along the route. openpilot places itself on the window
+(nearest point on the centreline), follows the next maneuver, and asks for more before the window runs out: whenever
+less than `min_ahead_m` (500 m) remains and the route is not at its end.
 
-Everything here is pure and works on the comma's clock. The window is advice: it never overrides the comma's own position or the driver. A missing, old or off-route window
-reads as no guidance and the comma falls back to its OSM navigation. Standard library only.
+Everything here is pure and works on openpilot's clock. The window is advice: it never overrides openpilot's own
+position or the driver. A missing, old or off-route window reads as no guidance and openpilot falls back to its OSM
+navigation. Standard library only.
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from dataclasses import dataclass, field
 from exopilot.selfdrive.locationd import lever_arm
 
 MIN_LENGTH_M, MAX_LENGTH_M = 200.0, 5000.0
+END_MIN_LENGTH_M = 5.0          # the last window of a route, which ends at the destination
 MAX_POINTS = 600
 MAX_GAP_M = 120.0              # consecutive centreline points further apart than this are not a centreline
 LENGTH_TOLERANCE = 0.05        # the declared length may differ from the polyline's by this fraction (and 10 m)
@@ -29,6 +33,9 @@ class BadHorizon(ValueError):
   pass
 
 
+# Lane numbers (`Maneuver.lane_hint`, the recommended lanes in `MapHorizon.lanes`) count from the LEFTMOST lane, 0, as
+# NavPilot sends them (PLP_V5_SPEC.md). `lane_hint` lists every lane that can take the maneuver; empty means the map has
+# no lane data there, never "any lane". openpilot only parses them today: no controller acts on lane numbers yet.
 @dataclass(frozen=True)
 class Maneuver:
   s: float
@@ -75,8 +82,11 @@ class MapHorizon:
       raise BadHorizon(f'unreadable horizon: {e}') from e
     if not (math.isfinite(start_s) and math.isfinite(length_m) and math.isfinite(ttl_s) and ttl_s > 0.0):
       raise BadHorizon('non-finite start_s/length_m or non-positive ttl_s')
-    if not MIN_LENGTH_M <= length_m <= MAX_LENGTH_M:
-      raise BadHorizon(f'length {length_m} m outside {MIN_LENGTH_M:g}..{MAX_LENGTH_M:g}')
+    # The last window of a route reaches the destination and may be shorter than MIN_LENGTH_M (NavPilot sends the rest
+    # of the route as it is); any other window must be at least MIN_LENGTH_M.
+    min_length = END_MIN_LENGTH_M if bool(d.get('end_of_route', False)) else MIN_LENGTH_M
+    if not min_length <= length_m <= MAX_LENGTH_M:
+      raise BadHorizon(f'length {length_m} m outside {min_length:g}..{MAX_LENGTH_M:g}')
     if not 2 <= len(pts) <= MAX_POINTS:
       raise BadHorizon(f'{len(pts)} points')
     if not all(-90 <= la <= 90 and -180 <= lo <= 180 and math.isfinite(la) and math.isfinite(lo) for la, lo in pts):
@@ -97,6 +107,8 @@ class MapHorizon:
       limits = tuple(sorted(((float(x['s']), float(x['kph'])) for x in d.get('speed_limits', [])), key=lambda t: t[0]))
     except (ValueError, KeyError, TypeError) as e:
       raise BadHorizon(f'bad maneuver, lane or limit: {e}') from e
+    if any(n < 0 for m in maneuvers for n in m.lane_hint) or any(c < 0 or any(n < 0 for n in r) for _, c, r in lanes):
+      raise BadHorizon('a negative lane number or count')
     for m in maneuvers:
       if not start_s - 1.0 <= m.s <= start_s + length_m + 1.0:
         raise BadHorizon(f'a maneuver at s={m.s} is outside the window')
@@ -104,7 +116,10 @@ class MapHorizon:
                ttl_s, bool(d.get('end_of_route', False)), received_at)
 
   def locate(self, lat: float, lon: float, near_s: float | None = None) -> tuple[float, float]:
-    """(s, cross-track metres): the nearest point on the centreline. With `near_s` only segments within 300 m of it are tried (a loop-back road must not snap to its far side)."""
+    """(s, cross-track metres): the nearest point on the centreline.
+
+    With `near_s` only segments within 300 m of it are tried, so a road that loops back does not snap to its far side.
+    """
     m_lat, m_lon = lever_arm.metres_per_degree(lat)
     best = (self.start_s, float('inf'))
     for i in range(len(self.points) - 1):

@@ -35,6 +35,9 @@ def serialize_horizon_for_params(h: map_horizon.MapHorizon) -> str:
     'next_speed_limit_kph': next_limit_kph,
     'next_speed_limit_dist_m': round(float(next_limit_dist_m), 1) if next_limit_dist_m is not None else None,
     'points': [[round(lat, 6), round(lon, 6)] for lat, lon in h.points[:120]],
+    # every limit with its arc length from the window start, so the reader can pick the one at the car
+    'limits': [[round(float(ls - h.start_s), 1), float(kph)] for ls, kph in h.speed_limits],
+    'arc': [round(float(a - h.start_s), 1) for a in h.arc[:120]],
   }
   return json.dumps(payload, separators=(',', ':'))
 
@@ -128,6 +131,48 @@ def _menger_curvatures(coords: list[tuple[float, float]]) -> list[float]:
   return curvs
 
 
+def _car_position(sm, valid: dict) -> tuple[float, float] | None:
+  if not (valid.get('liveLocationKalman') and 'liveLocationKalman' in sm):
+    return None
+  geo = getattr(sm['liveLocationKalman'], 'positionGeodetic', None)
+  vals = getattr(geo, 'value', ()) if geo is not None else ()
+  if len(vals) >= 2 and math.isfinite(vals[0]) and math.isfinite(vals[1]):
+    return float(vals[0]), float(vals[1])
+  return None
+
+
+def _limits_at_car(snap: dict, car: tuple[float, float]) -> tuple[float | None, float | None, float | None] | None:
+  """(limit kph, next limit kph, metres to it) at the car's place on the window, or None when the car is not on it.
+
+  A window that no longer covers the car (behind it, past its end or more than MAX_CROSS_TRACK_M away) gives no limit:
+  the window's own limits would be the wrong road's, and no limit is the safe reading.
+  """
+  pts, arc, limits = snap.get('points'), snap.get('arc'), snap.get('limits')
+  if not (isinstance(pts, list) and isinstance(arc, list) and isinstance(limits, list)) or len(pts) < 2 or len(arc) != len(pts):
+    return None
+  lat, lon = car
+  m_lat, m_lon = lever_arm.metres_per_degree(lat)
+  best_s, best_d = None, float('inf')
+  for i in range(len(pts) - 1):
+    (la1, lo1), (la2, lo2) = pts[i][:2], pts[i + 1][:2]
+    ax, ay = (lo1 - lon) * m_lon, (la1 - lat) * m_lat
+    dx, dy = (lo2 - lo1) * m_lon, (la2 - la1) * m_lat
+    seg2 = dx * dx + dy * dy
+    t = 0.0 if seg2 == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / seg2))
+    d = math.hypot(ax + t * dx, ay + t * dy)
+    if d < best_d:
+      best_s, best_d = float(arc[i]) + t * (float(arc[i + 1]) - float(arc[i])), d
+  if best_s is None or best_d > map_horizon.MAX_CROSS_TRACK_M:
+    return None
+  now_kph = next_kph = next_dist = None
+  for ls, kph in sorted((float(x[0]), float(x[1])) for x in limits):
+    if ls <= best_s:
+      now_kph = kph
+    elif next_kph is None:
+      next_kph, next_dist = kph, ls - best_s
+  return now_kph, next_kph, next_dist
+
+
 class _PlpSmAdapter:
   def __init__(self, sm, snap: dict, is_new: bool, on_read: Callable[[], None], mapd_live: bool, ext_live: bool) -> None:
     from types import SimpleNamespace as NS
@@ -137,11 +182,15 @@ class _PlpSmAdapter:
     self.updated = dict(getattr(sm, 'updated', {}))
     self.alive = dict(getattr(sm, 'alive', {}))
 
-    if not mapd_live and snap.get('speed_limit_kph') is not None:
-      sl_mps = float(snap['speed_limit_kph']) / 3.6
-      next_kph = snap.get('next_speed_limit_kph')
-      next_mps = float(next_kph) / 3.6 if next_kph is not None else 0.0
-      next_dist = float(snap.get('next_speed_limit_dist_m') or 0.0)
+    car = _car_position(sm, self.valid)
+    limit = _limits_at_car(snap, car) if car is not None else None
+    if limit is None and car is None:
+      # No position: the limits as of the window start (the car is near it right after a window arrives).
+      limit = (snap.get('speed_limit_kph'), snap.get('next_speed_limit_kph'), snap.get('next_speed_limit_dist_m'))
+    if not mapd_live and limit is not None and limit[0] is not None:
+      sl_mps = float(limit[0]) / 3.6
+      next_mps = float(limit[1]) / 3.6 if limit[1] is not None else 0.0
+      next_dist = float(limit[2] or 0.0)
       self._overrides['mapdOut'] = NS(
         speedLimit=sl_mps,
         nextSpeedLimit=next_mps,
@@ -157,12 +206,7 @@ class _PlpSmAdapter:
       if len(coords) >= 3:
         curvs = _menger_curvatures(coords)
         path = [NS(latitude=lat, longitude=lon, curvature=k) for (lat, lon), k in zip(coords, curvs, strict=True)]
-        pos = path[0]
-        if self.valid.get('liveLocationKalman') and 'liveLocationKalman' in sm:
-          geo = getattr(sm['liveLocationKalman'], 'positionGeodetic', None)
-          vals = getattr(geo, 'value', ()) if geo is not None else ()
-          if len(vals) >= 2 and math.isfinite(vals[0]) and math.isfinite(vals[1]):
-            pos = NS(latitude=float(vals[0]), longitude=float(vals[1]))
+        pos = path[0] if car is None else NS(latitude=car[0], longitude=car[1])
         self._overrides['mapdExtendedOut'] = NS(position=pos, path=path)
         self.valid['mapdExtendedOut'] = True
         self.updated['mapdExtendedOut'] = is_new
