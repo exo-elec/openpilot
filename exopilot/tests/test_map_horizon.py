@@ -54,6 +54,16 @@ def test_the_last_window_of_a_route_may_be_short_but_no_other_window_may():
     parse(line(**short))
 
 
+def test_lane_hints_count_from_the_leftmost_lane_and_may_be_missing():
+  h = parse(line(maneuvers=[{'s': 420, 'type': 'turn_right', 'lane_hint': [2, 3]}, {'s': 800, 'type': 'continue'}]))
+  assert h.maneuvers[0].lane_hint == (2, 3)          # every lane that can take the turn, leftmost = 0
+  assert h.maneuvers[1].lane_hint == ()              # no lane data there: no hint, never "any lane"
+  with pytest.raises(M.BadHorizon):
+    parse(line(maneuvers=[{'s': 420, 'type': 'turn_left', 'lane_hint': [-1]}]))
+  with pytest.raises(M.BadHorizon):
+    parse(line(maneuvers=[{'s': 420, 'type': 'turn_left', 'lane_hint': [None]}]))
+
+
 def test_a_gap_in_the_centreline_is_refused():
   pts = [point_north(0), point_north(500), point_north(1000)]
   with pytest.raises(M.BadHorizon):
