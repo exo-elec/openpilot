@@ -1,0 +1,28 @@
+# Owner decisions
+
+Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
+
+## 2026-12-20
+- Git: working branches stay local; fetch first; commit, merge forward and push into `dev/*` without asking; no new
+  remote branches; never rebase, force-push or delete. "All repos merge forward."
+- Everything written in repos is English. Agents review each other; Tee tests on hardware.
+- Four main branches (NGP10, EOP10, 01M, 02M) are intentional. Do not propose merging or reducing them.
+- Base first: prove hardware-independent work on `dev/NGP10` (comma 3 clone, no driver camera), then merge forward to
+  EOP10 (Tee's RK3588 ExoPilot 01), then 01M/02M (v2 hardware + UI). A feature that only exists on a later branch is
+  brought down to NGP10 when it is hardware-independent.
+- Driving model: openpilot 1.0.0 (Scarab on board, Springbok on the Chestnut eGPU).
+- NavPilot is the brain: it runs as an Android app on the T-Box with its own GPS (no Google or phone services) and does
+  all navigation (offline Thailand map, routing, search, guidance, about 1 GB inside the APK). openpilot is the actuator:
+  it only receives the route ahead and reports the real road back. Nothing new is installed on openpilot for navigation.
+  Long term: HD map.
+- BYD Atto 3 on NGP10 through opendbc `claude/ngp10-byd-4b203ff` (`b68a9485`, ALKA removed). That opendbc branch must
+  stay.
+- Onroad stale-value fix (HUD speed, path, leads, speed limit): use the other agent's UI-expiry version, pushed into
+  `dev/EOP10` first; the HUD part comes down to NGP10 afterwards. The `claude/project-thread-uw3uvr` version is paused.
+- Left for Tee, not to be applied by agents: GitHub CI, holding safety merges until a road test, and any branch
+  reduction (already declined).
+
+## Open for Tee
+- Driver activity monitor: below 11 m/s (about 40 km/h) the awareness timer does not run; there is no re-engage
+  lockout after repeated final warnings.
+- Brown Panda (TC275) repo: the right name or access is still needed.
