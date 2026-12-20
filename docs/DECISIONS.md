@@ -23,6 +23,8 @@ Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's word
   reduction (already declined).
 
 ## Open for Tee
+- Driving side: Thailand drives on the left. Set `IsRhdDetected` to true so the model gets left-hand traffic?
+  (`driver_activityd` now passes it through; it was always false before.)
 - Driver activity monitor: below 11 m/s (about 40 km/h) the awareness timer does not run; there is no re-engage
   lockout after repeated final warnings.
 - Brown Panda (TC275) repo: the right name or access is still needed.

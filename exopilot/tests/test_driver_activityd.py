@@ -61,3 +61,9 @@ def test_stages_publish_the_matching_events_and_awareness_status():
 def test_valid_flag_is_passed_through():
   d = DriverActivityD("strict")
   assert not state_msg(d.step(_cs(), True), False).valid
+
+
+def test_driving_side_comes_from_the_caller_and_defaults_to_right_hand_traffic():
+  status = DriverActivityD("strict").step(_cs(), True)
+  assert state_msg(status, True).driverMonitoringState.isRHD is False
+  assert state_msg(status, True, is_rhd=True).driverMonitoringState.isRHD is True
