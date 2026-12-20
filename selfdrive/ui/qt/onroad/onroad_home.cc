@@ -10,6 +10,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMouseEvent>
+#include <QDateTime>
+#include <QLocale>
 #include <QPainter>
 #include <QStackedLayout>
 #include <QVBoxLayout>
@@ -32,6 +34,12 @@ WideDockWidget::WideDockWidget(QWidget *parent) : QFrame(parent) {
   auto *root = new QVBoxLayout(this);
   root->setContentsMargins(16, 16, 16, 14);
   root->setSpacing(12);
+
+  // Clock (nagasware right-panel time display): local time, updated once a second in updateState()
+  clock_ = new QLabel(this);
+  clock_->setStyleSheet(QString("font-size: 26px; font-weight: 700; color: %1; background: transparent;")
+                            .arg(theme::TEXT_PRIMARY.name()));
+  root->addWidget(clock_);
 
   // Subtle horizontal card switcher pills (also swipeable left/right like iOS/Android widgets)
   auto *tabs = new QHBoxLayout();
@@ -356,12 +364,29 @@ void WideDockWidget::refreshAccessoryCorners() {
 
 void WideDockWidget::updateState(const UIState &s) {
   const auto &sm = *(s.sm);
+
+  const QDateTime now = QDateTime::currentDateTime();
+  const QString clock_text = now.toString("HH:mm") + QString::fromUtf8("  \u00B7  ") + QLocale().toString(now.date(), "ddd d MMM");
+  if (clock_->text() != clock_text) clock_->setText(clock_text);
+
+  // A turn that NavPilot stopped sending is not shown: navInstruction must be from this drive and still arriving.
+  const bool nav_fresh = sm.rcv_frame("navInstruction") >= s.scene.started_frame && sm.alive("navInstruction");
+  if (!nav_fresh) {
+    if (turn_shown_) {
+      turn_shown_ = false;
+      turn_dist_->setText(tr("--"));
+      turn_primary_->setText(tr("No active route"));
+      turn_secondary_->setText(tr("Start navigation in NavPilot to mirror next maneuver here."));
+    }
+    return;
+  }
   if (sm.updated("navInstruction")) {
     const auto instr = sm["navInstruction"].getNavInstruction();
     const QString prim = QString::fromStdString(instr.getManeuverPrimaryText());
     const QString sec = QString::fromStdString(instr.getManeuverSecondaryText());
     const float dist = instr.getManeuverDistance();
     if (!prim.isEmpty()) {
+      turn_shown_ = true;
       turn_primary_->setText(prim);
       turn_secondary_->setText(sec.isEmpty() ? tr("Mirroring NavPilot route") : sec);
       if (dist >= 1000.0f) {

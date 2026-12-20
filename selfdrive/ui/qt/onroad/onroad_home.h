@@ -46,6 +46,8 @@ private:
   QLabel *turn_secondary_ = nullptr;
   QLabel *turn_dist_ = nullptr;
   QLabel *turn_footer_ = nullptr;
+  QLabel *clock_ = nullptr;
+  bool turn_shown_ = false;
   QLabel *corner_labels_[4] = {nullptr, nullptr, nullptr, nullptr};
   QLabel *surround_summary_ = nullptr;
   DriveStats *trip_stats_ = nullptr;
