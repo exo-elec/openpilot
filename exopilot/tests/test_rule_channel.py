@@ -82,7 +82,8 @@ def test_consumers_pass_the_policy_through_without_a_fresh_message_or_authority(
 def test_consumers_apply_authority_slewed_and_driver_wins():
   c = RuleChannelConsumer()
   v = apply_curvature(c, SM(4), 0.0, True, False, 0.01)
-  assert 0.0 < v <= 0.004 * 0.01 + 1e-12                                                 # slewed correction toward the rule curvature
+  # rule curvature +0.01 is a LEFT turn (pathAdjust is left positive); openpilot's curvature is right positive
+  assert -0.004 * 0.01 - 1e-12 <= v < 0.0                                                # slewed correction toward the rule curvature
   assert apply_curvature(c, SM(4), 0.0, True, True, 0.01) == 0.0                         # driver override
   a = apply_accel(c, SM(2), 0.5, 0.05)
   assert a == -2.0                                                                       # supervise: min(policy, rule)
@@ -105,3 +106,13 @@ def test_message_fields_filled_for_the_new_rule_channel():
   pa = B()
   fill_path_adjust(pa, sel, room, n, 3, 25.0, rule)
   assert pa.ruleValid is True and pa.dppMode == rule.mode and pa.dppCase == rule.case and abs(pa.ruleAccel - rule.cmd.accel) < 1e-6
+
+
+def test_policy_curvature_is_compared_in_openpilots_right_positive_sign():
+  lane_right = dict(left=-1.2, right=2.4)                        # lane centre 0.6 m to the right
+  rule_curv = step(RuleChannel(), mdl=model(**lane_right)).cmd.curvature
+  assert rule_curv < 0.0                                         # rule channel: left positive, so a right turn is negative
+  same_way = step(RuleChannel(), mdl=model(curv=-rule_curv, **lane_right))   # the policy also turns right (+ in openpilot)
+  assert abs(same_way.d_curv) < 1e-9
+  other_way = step(RuleChannel(), mdl=model(curv=rule_curv, **lane_right))
+  assert abs(other_way.d_curv) > abs(rule_curv)

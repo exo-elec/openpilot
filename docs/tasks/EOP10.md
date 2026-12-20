@@ -370,6 +370,16 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    the car creeps left and the command then grows. Mirroring the camera image left-right does not flip that sign,
    so the bias does not come from the image. Next: the non-image inputs (traffic_convention, desire, action_t) and
    the curvature-to-steer mapping. Details: `docs/handoff/2026-12-20-claude.md`.
+   **Cause found (2026-12-20):** the test mapped openpilot's curvature to MetaDrive steer with the wrong sign.
+   openpilot's curvature is positive to the RIGHT (controlsd `curvature = -VM.calc_curvature(angle)`,
+   latcontrol_angle steers to `-desired_curvature`, as upstream since 0.9.x); MetaDrive's +steer turns left. With
+   the sign equal, every correction the model asked for pushed the car away from the lane centre (held 0.6 m left,
+   it asked for more left; held right, more right). The car's own controls already use the right sign; only the
+   test was wrong. Fixed in `_steer_for_curvature` and the warm-up `prev_action`.
+   The same mix-up was in the rule channel: `RuleCmd.curvature` / `pathAdjust.ruleCurvature` are left positive, but
+   `RuleChannelConsumer.curvature` blended them with the policy's right-positive curvature and sent the result to
+   controlsd, so under DPP lateral authority (PRIMARY_LAT/BOTH) it would have steered the wrong way, and the
+   disagreement check compared opposite signs. Fixed in `rule_channel.py` (convert at the boundary), test added.
    Run: `DISPLAY=:0 OCL_ICD_VENDORS=~/exo-sim/pocl/etc/OpenCL/vendors PYOPENCL_CTX=0 pytest -s exopilot/tests/test_eop10_metadrive_model_loop.py`
 7. **openpilot 1.0 core changes reviewed (2026-12-17)** against `v0.10.0`..`v1.0`: modeld matches 1.0 (action
    decode, smoothing, action_t, desire pulse, output parsing). Ported: 1.0's single-camera warp (big_img uses the road
