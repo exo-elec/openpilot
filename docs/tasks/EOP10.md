@@ -1,5 +1,14 @@
 # dev/EOP10 tasks
 
+## 2026-12-20 13:27 UTC · Pilot 01M · tested patch checkpoint
+
+- [Inert Git patch](../../docs/handoff/patches/2026-12-20/OpenPilot-01M-6ebd3e80-96a4531a.patch) for `dev/01M` at `6ebd3e80258d4fc7205d32558fd0e46f1ba76f3a`. Local `local/ui-expiry-01M` head `96a4531a9fc34d890df7f5e1b7d65ff6dbab7770`.
+- SHA-256 `2b038378336bfa44f8cc7cef79438ae37e5b17e88d9e5404077df05e97b0a150`. Byte-matched against the local commit and reverse-checked. Review independently on its exact clean base with `git apply --check /path/to/patch`. Each branch carries its own complete delta.
+- One fresh indicator replaces only the displayed video. No front projection on side video. Preserved Glance and alert priority. Wrong-side only, dropout, stale feed, hazards, cancellation, popup expiry and recovery passed.
+- Host evidence from this head: `scripts/verify.sh` passed 34 tests, Ruff and 56 lineage files. Targeted native Qt 5 build, isolated synthetic VisionIPC under Xvfb/Mesa, `python3 selfdrive/ui/tests/verify_ui_expiry.py <captures> 1024` passed at 1024 x 600. No full system build or vehicle test.
+- touching: selfdrive/ui only inside the patch. No patch applied on this topic. No integration push. Keep the overlapping HUD reservation.
+- safe-parallel: work outside these UI files. Next: independent review, then board replay and latency checks before any integration decision.
+
 ## 2026-12-20 13:27 UTC · Pilot EOP10 · tested patch checkpoint
 
 - [Inert Git patch](../../docs/handoff/patches/2026-12-20/OpenPilot-EOP10-8e8a0d6b-d7724f70.patch) for `dev/EOP10` at `8e8a0d6b51207d1658f569590861a311de083338`. Local `local/ui-expiry-EOP10` head `d7724f709a771083d6769cb1a65e5330b069d16e`.

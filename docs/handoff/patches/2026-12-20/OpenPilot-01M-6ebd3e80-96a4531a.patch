@@ -1,0 +1,1463 @@
+diff --git a/selfdrive/ui/SConscript b/selfdrive/ui/SConscript
+index f549b3cc0e..c1b2cd1bc7 100644
+--- a/selfdrive/ui/SConscript
++++ b/selfdrive/ui/SConscript
+@@ -76,6 +76,10 @@ if UI_BACKEND == "cpp":
+   ui_snapshot = qt_env.Program('tests/ui_snapshot', [asset_obj, snapshot_env.Object('tests/ui_snapshot.cc')] +
+                                [s for s in qt_src if s != "main.cc"], LIBS=qt_libs)
+   qt_env.Ignore('.', ui_snapshot)
++  expiry_snapshot = qt_env.Program('tests/ui_expiry_snapshot',
++                                   [asset_obj, snapshot_env.Object('tests/ui_expiry_snapshot.cc')] +
++                                   [s for s in qt_src if s != "main.cc"], LIBS=qt_libs)
++  qt_env.Ignore('.', expiry_snapshot)
+   if GetOption('extras'):
+     qt_src.remove("main.cc")  # replaced by test_runner
+     qt_env.Program('tests/test_translations', [asset_obj, 'tests/test_runner.cc', 'tests/test_translations.cc'] + qt_src, LIBS=qt_libs)
+diff --git a/selfdrive/ui/qt/accessory_view.h b/selfdrive/ui/qt/accessory_view.h
+new file mode 100644
+index 0000000000..972444cd71
+--- /dev/null
++++ b/selfdrive/ui/qt/accessory_view.h
+@@ -0,0 +1,45 @@
++#pragma once
++
++#include <QCoreApplication>
++#include <QJsonDocument>
++#include <QJsonObject>
++#include <string>
++
++// bluetoothd writes a snapshot on change, not a heartbeat. AccessoryStatus
++// clears at manager start. Treat labels as last reported, never as clearance.
++struct AccessoryView {
++  struct Item { QString label, state; };
++  QJsonObject radar_data;
++  Item phone, radar, obd;
++
++  explicit AccessoryView(const std::string &raw) {
++    auto root = QJsonDocument::fromJson(QByteArray::fromStdString(raw)).object();
++    if (root["version"].toInt() != 1 || root["updatedAt"].toDouble(-1) < 0) root = {};
++    radar_data = root["radar"].toObject();
++    const auto read = [&](const char *key, const char *unknown) -> Item {
++      auto item = root[key].toObject();
++      auto state = item["state"].toString();
++      const bool phone = qstrcmp(key, "phone") == 0;
++      const bool absent = phone ? state == "not_paired" : state == "not_installed";
++      const bool valid = absent || state == "connected" || state == "searching" ||
++                         state == "blocked" || state == "no_data";
++      const bool conflict = qstrcmp(key, "radar") == 0 && absent &&
++                            (item["installed"].toInt(-1) != 0 || item["reporting"].toInt(-1) != 0);
++      const auto label = item["label"].toString().trimmed();
++      if (!valid || conflict || label.isEmpty()) {
++        return {QCoreApplication::translate("AccessoryView", unknown), "unknown"};
++      }
++      return {label, state};
++    };
++    phone = read("phone", QT_TRANSLATE_NOOP("AccessoryView", "NavPilot unknown"));
++    radar = read("radar", QT_TRANSLATE_NOOP("AccessoryView", "CornerPilot unknown"));
++    obd = read("obd2", QT_TRANSLATE_NOOP("AccessoryView", "OBD2 unknown"));
++  }
++
++  QString corner(const char *key) const {
++    if (radar.state == "unknown") return "unknown";
++    if (radar.state == "not_installed") return "not_installed";
++    // A partial or even full aggregate count does not identify a corner.
++    return radar_data["corners"].toObject()[key].toString("unknown");
++  }
++};
+diff --git a/selfdrive/ui/qt/home.cc b/selfdrive/ui/qt/home.cc
+index 1c4adb385f..e77a4335e4 100644
+--- a/selfdrive/ui/qt/home.cc
++++ b/selfdrive/ui/qt/home.cc
+@@ -1,4 +1,5 @@
+ #include "selfdrive/ui/qt/home.h"
++#include "selfdrive/ui/qt/accessory_view.h"
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -90,7 +91,7 @@ QuickShadeOverlay::QuickShadeOverlay(QWidget *parent) : QFrame(parent) {
+                            .arg(theme::TEXT_PRIMARY.name()));
+   head->addWidget(title);
+ 
+-  status_summary = new QLabel(tr("NavPilot not paired · CornerPilot not installed · OBD2 not installed"), sheet);
++  status_summary = new QLabel(tr("NavPilot unknown · CornerPilot unknown · OBD2 unknown"), sheet);
+   status_summary->setStyleSheet(QString("font-size: 16px; font-weight: 500; color: %1; background: transparent;")
+                                     .arg(theme::TEXT_MUTED.name()));
+   head->addWidget(status_summary, 1);
+@@ -268,25 +269,8 @@ void QuickShadeOverlay::resizeEvent(QResizeEvent *event) {
+ }
+ 
+ void QuickShadeOverlay::refreshStatusChips() {
+-  const std::string raw = params.get("AccessoryStatus");
+-  QString phone = tr("NavPilot not paired");
+-  QString radar = tr("CornerPilot not installed");
+-  QString obd = tr("OBD2 not installed");
+-  if (!raw.empty()) {
+-    const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(raw)).object();
+-    if (root.contains("phone")) {
+-      const QString lbl = root["phone"].toObject()["label"].toString();
+-      if (!lbl.isEmpty()) phone = lbl;
+-    }
+-    if (root.contains("radar")) {
+-      const QString lbl = root["radar"].toObject()["label"].toString();
+-      if (!lbl.isEmpty()) radar = lbl;
+-    }
+-    if (root.contains("obd2")) {
+-      const QString lbl = root["obd2"].toObject()["label"].toString();
+-      if (!lbl.isEmpty()) obd = lbl;
+-    }
+-  }
++  const AccessoryView view(params.get("AccessoryStatus"));
++  const auto phone = view.phone.label, radar = view.radar.label, obd = view.obd.label;
+   status_summary->setText(phone + QString::fromUtf8("  \u00B7  ") + radar + QString::fromUtf8("  \u00B7  ") + obd);
+ }
+ 
+@@ -536,9 +520,9 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
+   status_bar->setContentsMargins(0, 0, 0, 0);
+   status_bar->setSpacing(10);
+ 
+-  phone_pill = new QPushButton(tr("NavPilot not paired"), this);
+-  radar_pill = new QPushButton(tr("CornerPilot not installed"), this);
+-  obd_pill = new QPushButton(tr("OBD2 not installed"), this);
++  phone_pill = new QPushButton(tr("NavPilot unknown"), this);
++  radar_pill = new QPushButton(tr("CornerPilot unknown"), this);
++  obd_pill = new QPushButton(tr("OBD2 unknown"), this);
+   for (QPushButton *pill : {phone_pill, radar_pill, obd_pill}) {
+     pill->setFixedHeight(38);
+     pill->setCursor(Qt::PointingHandCursor);
+@@ -548,7 +532,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
+ 
+   status_bar->addStretch(1);
+ 
+-  temp_pill = new QLabel(tr("Temp OK"), this);
++  temp_pill = new QLabel(tr("Temp —"), this);
+   temp_pill->setFixedHeight(38);
+   temp_pill->setAlignment(Qt::AlignCenter);
+   temp_pill->setStyleSheet(QString(
+@@ -594,7 +578,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
+     hero_layout->setSpacing(wide ? 14 : 8);
+ 
+     auto *hero_head = new QHBoxLayout();
+-    hero_status = new QLabel(tr("Ready to Drive"), hero_card);
++    hero_status = new QLabel(tr("Drive settings"), hero_card);
+     hero_status->setStyleSheet(QString("font-size: %1px; font-weight: 700; color: %2; background: transparent;")
+                                    .arg(wide ? 30 : 26)
+                                    .arg(theme::TEXT_PRIMARY.name()));
+@@ -607,7 +591,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
+     hero_layout->addLayout(hero_head);
+ 
+     hero_sub = new QLabel(
+-        tr("All systems ready. Control modes and settings here or from NavPilot."),
++        tr("Choose a mode here or use NavPilot. Accessory labels show the last report."),
+         hero_card);
+     hero_sub->setWordWrap(true);
+     hero_sub->setStyleSheet(QString("font-size: 16px; color: %1; background: transparent;")
+@@ -693,7 +677,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
+       badge->setAlignment(Qt::AlignCenter);
+       badge->setMinimumHeight(74);
+       badge->setWordWrap(true);
+-      styleCornerBadge(badge, corners[i], tr("Not installed"), "neutral");
++      styleCornerBadge(badge, corners[i], tr("Unknown"), "neutral");
+       corner_badges[i] = badge;
+       radar_grid->addWidget(badge, i / 2, i % 2);
+     }
+@@ -943,51 +927,23 @@ void OffroadHome::styleStatusPill(QPushButton *pill, const QString &text, const
+ }
+ 
+ void OffroadHome::refreshAccessoryStatus() {
+-  const std::string raw = params.get("AccessoryStatus");
+-  QString phone_label = tr("NavPilot not paired"), phone_state = "not_paired";
+-  QString radar_label = tr("CornerPilot not installed"), radar_state = "not_installed";
+-  QString obd_label = tr("OBD2 not installed"), obd_state = "not_installed";
+-  QJsonObject corners_obj;
+-
+-  if (!raw.empty()) {
+-    const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(raw)).object();
+-    if (root.contains("phone")) {
+-      const QJsonObject o = root["phone"].toObject();
+-      if (!o["label"].toString().isEmpty()) phone_label = o["label"].toString();
+-      if (!o["state"].toString().isEmpty()) phone_state = o["state"].toString();
+-    }
+-    if (root.contains("radar")) {
+-      const QJsonObject o = root["radar"].toObject();
+-      if (!o["label"].toString().isEmpty()) radar_label = o["label"].toString();
+-      if (!o["state"].toString().isEmpty()) radar_state = o["state"].toString();
+-      corners_obj = o["corners"].toObject();
+-    }
+-    if (root.contains("obd2")) {
+-      const QJsonObject o = root["obd2"].toObject();
+-      if (!o["label"].toString().isEmpty()) obd_label = o["label"].toString();
+-      if (!o["state"].toString().isEmpty()) obd_state = o["state"].toString();
+-    }
+-  } else if (params.getBool("NavPilotPaired")) {
+-    phone_label = tr("NavPilot searching");
+-    phone_state = "searching";
+-  }
+-
+-  styleStatusPill(phone_pill, phone_label, phone_state);
+-  styleStatusPill(radar_pill, radar_label, radar_state);
+-  styleStatusPill(obd_pill, obd_label, obd_state);
++  const AccessoryView view(params.get("AccessoryStatus"));
++  styleStatusPill(phone_pill, view.phone.label, view.phone.state);
++  styleStatusPill(radar_pill, view.radar.label, view.radar.state);
++  styleStatusPill(obd_pill, view.obd.label, view.obd.state);
+ 
+   static const std::array<std::pair<const char *, const char *>, 4> kCorners = {{
+       {"FL", "Front Left"}, {"FR", "Front Right"}, {"RL", "Rear Left"}, {"RR", "Rear Right"},
+   }};
+   for (int i = 0; i < 4; ++i) {
+     if (!corner_badges[i]) continue;
+-    const QString st = corners_obj[kCorners[i].first].toString("not_installed");
++    const QString st = view.corner(kCorners[i].first);
+     if (st == "ok" || st == "connected") {
+       styleCornerBadge(corner_badges[i], tr(kCorners[i].second), tr("Connected"), "good");
+     } else if (st == "silent" || st == "searching") {
+       styleCornerBadge(corner_badges[i], tr(kCorners[i].second), tr("Silent"), "warn");
+     } else {
+-      styleCornerBadge(corner_badges[i], tr(kCorners[i].second), tr("Not installed"), "neutral");
++      styleCornerBadge(corner_badges[i], tr(kCorners[i].second), st == "not_installed" ? tr("Not installed") : tr("Unknown"), "neutral");
+     }
+   }
+ }
+@@ -1011,8 +967,14 @@ void OffroadHome::refresh() {
+ 
+   version->setText(getBrand() + " " + QString::fromStdString(params.get("UpdaterCurrentDescription")));
+ 
+-  const auto ts = (*uiState()->sm)["deviceState"].getDeviceState().getThermalStatus();
+-  if (ts == cereal::DeviceState::ThermalStatus::GREEN) {
++  const auto &sm = *uiState()->sm;
++  const bool known = sm.valid("deviceState") && sm.alive("deviceState") && sm.rcv_time("deviceState") != 0;
++  using Thermal = cereal::DeviceState::ThermalStatus;
++  const auto ts = known ? sm["deviceState"].getDeviceState().getThermalStatus() : Thermal::GREEN;
++  if (!known) {
++    temp_pill->setText(tr("Temp —"));
++    temp_pill->setStyleSheet(QString("color: %1; font-size: 15px;").arg(theme::TEXT_SECONDARY.name()));
++  } else if (ts == Thermal::GREEN) {
+     temp_pill->setText(tr("Temp OK"));
+     temp_pill->setStyleSheet(QString(
+         "QLabel { background-color: %1; color: %2; border: 1px solid %3; "
+diff --git a/selfdrive/ui/qt/onroad/annotated_camera.cc b/selfdrive/ui/qt/onroad/annotated_camera.cc
+index dc5af0895b..3d591edc7c 100644
+--- a/selfdrive/ui/qt/onroad/annotated_camera.cc
++++ b/selfdrive/ui/qt/onroad/annotated_camera.cc
+@@ -1,7 +1,9 @@
+ 
+ #include "selfdrive/ui/qt/onroad/annotated_camera.h"
++#include "selfdrive/ui/qt/onroad/display_freshness.h"
+ 
+ #include <QPainter>
++#include <QPainterPath>
+ #include <algorithm>
+ #include <cmath>
+ 
+@@ -46,7 +48,36 @@ void AnnotatedCameraWidget::resizeEvent(QResizeEvent *event) {
+   positionBevWidget();
+ }
+ 
++SideCamera::Direction AnnotatedCameraWidget::requestedSide(const UIState &s) const {
++  using Direction = SideCamera::Direction;
++  if (!side_enabled || !isVisible() || !s.scene.started || !display::car(s)) return Direction::None;
++  const auto cs = (*s.sm)["carState"].getCarState();
++  if (cs.getGearShifter() == cereal::CarState::GearShifter::REVERSE ||
++      cs.getLeftBlinker() == cs.getRightBlinker()) return Direction::None;
++  return cs.getLeftBlinker() ? Direction::Left : Direction::Right;
++}
++
+ void AnnotatedCameraWidget::updateState(const UIState &s) {
++  const auto side = requestedSide(s);
++  side_camera.select(side);
++  const bool requested = side != SideCamera::Direction::None;
++  if (requested || side_requested) {
++    // Also repaint on timeout or cancellation if the front stream pauses.
++    skip_frame_count = 0;
++    update();
++  }
++  side_requested = requested;
++  // Expire overlays even if VisionIPC stops scheduling camera repaints.
++  const unsigned int sources = (display::car(s) ? 1U : 0U) | (display::model(s) ? 2U : 0U) |
++                               (display::radar(s) ? 4U : 0U) | (display::engagement(s) ? 8U : 0U) |
++                               (display::navigation(s) ? 16U : 0U) |
++                               (display::fresh(s, "mapdOut", 500'000'000ULL) ? 32U : 0U) |
++                               (display::fresh(s, "liveCalibration", 2'500'000'000ULL) ? 64U : 0U);
++  if (fresh_sources != sources) {
++    fresh_sources = sources;
++    skip_frame_count = 0;
++    update();
++  }
+   // update engageability/experimental mode button
+   experimental_btn->updateState(s);
+   // Update BEV widget -- visibility is this call site's decision (see
+@@ -55,7 +86,7 @@ void AnnotatedCameraWidget::updateState(const UIState &s) {
+   // camera feed.
+   if (bev_widget) {
+     bev_widget->updateState(s);
+-    bev_widget->setVisible(bev_widget->isShowing());
++    bev_widget->setVisible(!side_requested && bev_widget->isShowing());
+   }
+ }
+ 
+@@ -124,6 +155,30 @@ mat4 AnnotatedCameraWidget::calcFrameMatrix() {
+   }};
+ }
+ 
++void AnnotatedCameraWidget::drawSideCamera(QPainter &p, const QImage &image, SideCamera::Direction direction) {
++  if (direction == SideCamera::Direction::None) return;
++  const bool left = direction == SideCamera::Direction::Left;
++  const QString label = left ? tr("LEFT") : tr("RIGHT");
++  p.save();
++  p.setRenderHint(QPainter::SmoothPixmapTransform);
++  p.setFont(InterFont(17, QFont::Bold));
++  const auto text = image.isNull() ? tr("%1 · NO VIDEO").arg(label) : label;
++  const int label_w = p.fontMetrics().horizontalAdvance(text) + 28;
++  // Replace the video plane only. Keep the HUD and top-level alerts.
++  if (!image.isNull()) {
++    p.fillRect(rect(), Qt::black);
++    QRect fit(QPoint(), image.size().scaled(size(), Qt::KeepAspectRatio));
++    fit.moveCenter(rect().center());
++    p.drawImage(fit, image);
++  }
++  QRect tag(left ? 22 : width() - label_w - 22, height() - 62, label_w, 38);
++  p.setBrush(QColor(17, 32, 50, 225));
++  p.setPen(QPen(Qt::white, 1));
++  p.drawRoundedRect(tag, 12, 12);
++  p.drawText(tag, Qt::AlignCenter, text);
++  p.restore();
++}
++
+ void AnnotatedCameraWidget::paintGL() {
+   UIState *s = uiState();
+   SubMaster &sm = *(s->sm);
+@@ -148,7 +203,7 @@ void AnnotatedCameraWidget::paintGL() {
+ 
+     // Wide or narrow cam dependent on speed (road camera always stays active)
+     bool has_wide_cam = available_streams.count(VISION_STREAM_WIDE_ROAD);
+-    if (has_wide_cam) {
++    if (has_wide_cam && display::car(*s)) {
+       float v_ego = sm["carState"].getCarState().getVEgo();
+       if ((v_ego < 10) || available_streams.size() == 1) {
+         wide_cam_requested = true;
+@@ -158,7 +213,7 @@ void AnnotatedCameraWidget::paintGL() {
+       wide_cam_requested = wide_cam_requested && sm["selfdriveState"].getSelfdriveState().getExperimentalMode();
+     }
+     CameraWidget::setStreamType(wide_cam_requested ? VISION_STREAM_WIDE_ROAD : VISION_STREAM_ROAD);
+-    CameraWidget::setFrameId(sm["modelV2"].getModelV2().getFrameId());
++    CameraWidget::setFrameId(display::model(*s) ? sm["modelV2"].getModelV2().getFrameId() : 0);
+     CameraWidget::paintGL();
+   }
+ 
+@@ -166,10 +221,12 @@ void AnnotatedCameraWidget::paintGL() {
+   painter.setRenderHint(QPainter::Antialiasing);
+   painter.setPen(Qt::NoPen);
+ 
+-  // Model and HUD overlays always drawn (rear camera is now a PIP overlay)
+-  model.draw(painter, rect());
++  const auto side = requestedSide(*s);
++  const auto image = side_camera.frame(side);
++  if (image.isNull()) model.draw(painter, rect());  // Never project front lanes onto a side image.
++  drawSideCamera(painter, image, side);
+   hud.updateState(*s);
+-  bool hide_hud = s->scene.hide_hud_speed_kph > 0 &&
++  bool hide_hud = s->scene.hide_hud_speed_kph > 0 && display::car(*s) &&
+                   sm["carState"].getCarState().getVEgo() * 3.6 > s->scene.hide_hud_speed_kph;
+   if (!hide_hud) hud.draw(painter, rect());
+ 
+@@ -189,8 +246,15 @@ void AnnotatedCameraWidget::paintGL() {
+ }
+ 
+ void AnnotatedCameraWidget::showEvent(QShowEvent *event) {
++  // Read once per display session, like uvcd at startup. Do not enable devices here.
++  side_enabled = Params().getBool("SideCamerasEnabled");
+   CameraWidget::showEvent(event);
+ 
+   ui_update_params(uiState());
+   prev_draw_t = millis_since_boot();
+ }
++
++void AnnotatedCameraWidget::hideEvent(QHideEvent *event) {
++  clearSideCamera();
++  CameraWidget::hideEvent(event);
++}
+diff --git a/selfdrive/ui/qt/onroad/annotated_camera.h b/selfdrive/ui/qt/onroad/annotated_camera.h
+index 58a9ba3847..2a8522c2c7 100644
+--- a/selfdrive/ui/qt/onroad/annotated_camera.h
++++ b/selfdrive/ui/qt/onroad/annotated_camera.h
+@@ -4,6 +4,7 @@
+ #include <memory>
+ #include "selfdrive/ui/qt/onroad/bev_widget.h"
+ #include "selfdrive/ui/qt/onroad/hud.h"
++#include "selfdrive/ui/qt/onroad/side_camera.h"
+ #include "selfdrive/ui/qt/onroad/buttons.h"
+ #include "selfdrive/ui/qt/onroad/model.h"
+ #include "selfdrive/ui/qt/widgets/cameraview.h"
+@@ -14,12 +15,18 @@ class AnnotatedCameraWidget : public CameraWidget {
+ public:
+   explicit AnnotatedCameraWidget(VisionStreamType type, QWidget* parent = 0);
+   void updateState(const UIState &s);
++  void clearSideCamera() { side_camera.select(SideCamera::Direction::None); }
+ 
+ private:
+   QVBoxLayout *main_layout;
+   PersonalityButton *experimental_btn;
+   HudRenderer hud;
+   ModelRenderer model;
++  SideCamera side_camera;
++  bool side_enabled = false;
++  bool side_requested = false;
++  SideCamera::Direction requestedSide(const UIState &s) const;
++  void drawSideCamera(QPainter &p, const QImage &image, SideCamera::Direction direction);
+   // Small corner overlay floating over the camera view. Not in main_layout
+   // -- positioned manually by positionBevWidget() on every resize.
+   BEVWidget *bev_widget = nullptr;
+@@ -27,12 +34,14 @@ private:
+   std::unique_ptr<PubMaster> pm;
+ 
+   int skip_frame_count = 0;
++  unsigned int fresh_sources = 0;
+   bool wide_cam_requested = false;
+ 
+ protected:
+   void paintGL() override;
+   void initializeGL() override;
+   void showEvent(QShowEvent *event) override;
++  void hideEvent(QHideEvent *event) override;
+   void resizeEvent(QResizeEvent *event) override;
+   mat4 calcFrameMatrix() override;
+ 
+diff --git a/selfdrive/ui/qt/onroad/bev_widget.cc b/selfdrive/ui/qt/onroad/bev_widget.cc
+index de6a760f59..3028c85a68 100644
+--- a/selfdrive/ui/qt/onroad/bev_widget.cc
++++ b/selfdrive/ui/qt/onroad/bev_widget.cc
+@@ -1,4 +1,5 @@
+ #include "selfdrive/ui/qt/onroad/bev_widget.h"
++#include "selfdrive/ui/qt/onroad/display_freshness.h"
+ 
+ #include <algorithm>
+ #include <cmath>
+@@ -36,8 +37,7 @@ void BEVWidget::updateState(const UIState &s) {
+   }
+ 
+   // Check if model data is available
+-  if (sm.rcv_frame("modelV2") < s.scene.started_frame ||
+-      sm.rcv_frame("radarState") < s.scene.started_frame) {
++  if (!display::model(s) || !display::radar(s) || !display::geometry(sm["modelV2"].getModelV2())) {
+     if (data_valid) {
+       data_valid = false;
+       update();
+@@ -125,7 +125,7 @@ void BEVWidget::updateState(const UIState &s) {
+     ctrl_right = ctrl.getRightBlindSpot();
+   }
+   int car_left = 0, car_right = 0;
+-  if (sm.valid("carState")) {
++  if (display::car(s)) {
+     const auto &cs = sm["carState"].getCarState();
+     car_left = cs.getLeftBlindspot() ? 1 : 0;
+     car_right = cs.getRightBlindspot() ? 1 : 0;
+diff --git a/selfdrive/ui/qt/onroad/display_freshness.h b/selfdrive/ui/qt/onroad/display_freshness.h
+new file mode 100644
+index 0000000000..fb12ca08ec
+--- /dev/null
++++ b/selfdrive/ui/qt/onroad/display_freshness.h
+@@ -0,0 +1,45 @@
++#pragma once
++
++#include <cmath>
++
++#include "common/timing.h"
++#include "selfdrive/ui/ui.h"
++
++// Car, model and radar deadlines match SubMaster's ten-period liveness windows. Check local
++// receipt time too, since simulated sockets can remain alive between updates.
++// Recorded logMonoTime belongs to the replay clock, not this device's boot.
++namespace display {
++inline bool fresh(const UIState &s, const char *name, uint64_t timeout_ns, uint64_t now = nanos_since_boot()) {
++  const auto &sm = *s.sm;
++  const uint64_t received = sm.rcv_time(name);
++  return received != 0 && received <= now && now - received < timeout_ns &&
++         sm.rcv_frame(name) >= s.scene.started_frame && sm.valid(name) && sm.alive(name);
++}
++
++inline bool car(const UIState &s) { return fresh(s, "carState", 100'000'000ULL); }
++inline bool model(const UIState &s) { return fresh(s, "modelV2", 500'000'000ULL); }
++inline bool radar(const UIState &s) { return fresh(s, "radarState", 500'000'000ULL); }
++
++inline bool engagement(const UIState &s) { return fresh(s, "selfdriveState", 100'000'000ULL); }
++inline bool navigation(const UIState &s) { return fresh(s, "navInstruction", 3'000'000'000ULL); }
++
++inline float limit(const UIState &s) {
++  const auto &sm = *s.sm;
++  float value = fresh(s, "mapdOut", 500'000'000ULL) ? sm["mapdOut"].getMapdOut().getSpeedLimit() : 0.0f;
++  if (!(value > 0) && navigation(s)) value = sm["navInstruction"].getNavInstruction().getSpeedLimit();
++  return std::isfinite(value) && value > 0 ? value : 0.0f;
++}
++
++// Both the camera and BEV index these arrays in lockstep.
++inline bool geometry(const cereal::ModelDataV2::Reader &m) {
++  const auto n = m.getPosition().getX().size();
++  auto complete = [n](const auto &line) {
++    return line.getX().size() == n && line.getY().size() == n && line.getZ().size() == n;
++  };
++  if (n < 2 || !complete(m.getPosition()) || m.getLaneLines().size() != 4 ||
++      m.getLaneLineProbs().size() != 4 || m.getRoadEdges().size() != 2 || m.getRoadEdgeStds().size() != 2) return false;
++  for (const auto &line : m.getLaneLines()) if (!complete(line)) return false;
++  for (const auto &edge : m.getRoadEdges()) if (!complete(edge)) return false;
++  return true;
++}
++}  // namespace display
+diff --git a/selfdrive/ui/qt/onroad/glance.cc b/selfdrive/ui/qt/onroad/glance.cc
+index 6aef7e1713..b4e0b27178 100644
+--- a/selfdrive/ui/qt/onroad/glance.cc
++++ b/selfdrive/ui/qt/onroad/glance.cc
+@@ -1,4 +1,5 @@
+ #include "selfdrive/ui/qt/onroad/glance.h"
++#include "selfdrive/ui/qt/onroad/display_freshness.h"
+ 
+ #include <algorithm>
+ 
+@@ -26,10 +27,6 @@ const QColor ARROW_DIM(255, 255, 255, 55);
+ // The width of the road view: the whole widget unless the 02M dock is beside it.
+ int roadWidth(const QWidget *w, int road_w) { return road_w > 0 ? std::min(road_w, w->width()) : w->width(); }
+ 
+-bool fresh(const SubMaster &sm, const char *name, uint64_t started_frame) {
+-  return sm.rcv_frame(name) >= started_frame && sm.alive(name);
+-}
+-
+ }  // namespace
+ 
+ // ---- SetSpeedPopup ----------------------------------------------------------
+@@ -59,22 +56,31 @@ void SetSpeedPopup::updateState(const UIState &s) {
+   const bool metric = s.scene.is_metric;
+   const QString unit = metric ? tr("km/h") : tr("mph");
+ 
+-  if (fresh(sm, "carState", s.scene.started_frame)) {
+-    const auto &cs = sm["carState"].getCarState();
+-    float set_speed = cs.getVCruiseCluster() == 0.0 ? sm["controlsState"].getControlsState().getVCruiseDEPRECATED()
+-                                                    : cs.getVCruiseCluster();
+-    const bool cruise_set = set_speed > 0 && set_speed != SET_SPEED_NA;
+-    if (cruise_set && !metric) set_speed *= KM_TO_MILE;
+-    if (set_speed_.update(set_speed, cruise_set)) {
+-      popup(tr("SET SPEED"), SET_SPEED_TITLE, set_speed_.last(), unit);
++  float set_speed = 0;
++  if (display::car(s)) {
++    set_speed = sm["carState"].getCarState().getVCruiseCluster();
++    if (set_speed == 0.0f && display::fresh(s, "controlsState", 100'000'000ULL)) {
++      set_speed = sm["controlsState"].getControlsState().getVCruiseDEPRECATED();
+     }
++  } else {
++    set_speed_.reset();
++  }
++  const bool cruise_set = std::isfinite(set_speed) && set_speed > 0 && set_speed != SET_SPEED_NA;
++  if (cruise_set && !metric) set_speed *= KM_TO_MILE;
++  if (set_speed_.update(set_speed, cruise_set)) {
++    showing_limit_ = false;
++    popup(tr("SET SPEED"), SET_SPEED_TITLE, set_speed_.last(), unit);
+   }
+ 
+-  const float limit_ms = s.scene.nav_speed_limit_ms;
++  const float limit_ms = display::limit(s);
+   const float limit = limit_ms * (metric ? MS_TO_KPH : MS_TO_MPH);
+-  if (speed_limit_.update(limit, limit_ms > 0.0f)) {
++  if (limit_ms <= 0) speed_limit_.reset();
++  if (speed_limit_.update(limit, limit_ms > 0)) {
++    showing_limit_ = true;
+     popup(tr("SPEED LIMIT"), theme::ALERT_WARNING, speed_limit_.last(), unit);
+   }
++  // A two-second animation must not outlive its own source.
++  if (showing_limit_ ? limit_ms <= 0 : !cruise_set) shown_until_ = 0;
+ 
+   // Repaint while the card shows and once more when it ends, so it clears.
+   const bool showing = millis_since_boot() / 1000.0 < shown_until_;
+@@ -88,7 +94,7 @@ void SetSpeedPopup::paintEvent(QPaintEvent *event) {
+   QPainter p(this);
+   p.setRenderHint(QPainter::Antialiasing);
+   const int rw = roadWidth(this, road_w_);
+-  const QRect card(rw / 2 - 160, static_cast<int>(height() * 0.30), 320, 160);
++  const QRect card(rw / 2 - 160, std::max(220, static_cast<int>(height() * 0.30)), 320, 160);
+ 
+   QPainterPath path;
+   path.addRoundedRect(card, 24, 24);
+@@ -116,13 +122,13 @@ BlinkerArrows::BlinkerArrows(QWidget *parent) : QWidget(parent) {
+ void BlinkerArrows::updateState(const UIState &s) {
+   const SubMaster &sm = *(s.sm);
+   bool l = false, r = false, lb = false, rb = false;
+-  if (fresh(sm, "carState", s.scene.started_frame)) {
++  if (display::car(s)) {
+     const auto &cs = sm["carState"].getCarState();
+     l = cs.getLeftBlinker();
+     r = cs.getRightBlinker();
+     lb = cs.getLeftBlindspot();
+     rb = cs.getRightBlindspot();
+-    if (fresh(sm, "controlsState", s.scene.started_frame)) {
++    if (display::fresh(s, "controlsState", 100'000'000ULL)) {
+       const auto &ctrl = sm["controlsState"].getControlsState();
+       lb = lb || ctrl.getLeftBlindSpot() > 0;
+       rb = rb || ctrl.getRightBlindSpot() > 0;
+@@ -141,7 +147,9 @@ void BlinkerArrows::paintEvent(QPaintEvent *event) {
+   p.setPen(Qt::NoPen);
+   const bool on = flashOn(millis_since_boot(), BLINK_PERIOD_MS);
+   const int rw = roadWidth(this, road_w_);
+-  const int cy = 110, half_h = 44, len = 88, gap = 230;
++  // Keep the 01M left arrow clear of the speed-limit sign.
++  const int cy = 110, half_h = 44;
++  const int len = rw < 1100 ? 62 : 88, gap = rw < 1100 ? 142 : 230;
+ 
+   auto arrow = [&](bool left, bool active, bool occupied) {
+     if (!active) return;
+@@ -174,7 +182,7 @@ EdgeAlertBorder::EdgeAlertBorder(QWidget *parent) : QWidget(parent) {
+ void EdgeAlertBorder::updateState(const UIState &s) {
+   const SubMaster &sm = *(s.sm);
+   int level = 0;
+-  if (theme::isWide(width()) && fresh(sm, "selfdriveState", s.scene.started_frame)) {
++  if (theme::isWide(width()) && display::engagement(s)) {
+     const auto &ss = sm["selfdriveState"].getSelfdriveState();
+     if (ss.getAlertSize() != cereal::SelfdriveState::AlertSize::NONE) {
+       if (ss.getAlertStatus() == cereal::SelfdriveState::AlertStatus::CRITICAL) level = 2;
+diff --git a/selfdrive/ui/qt/onroad/glance.h b/selfdrive/ui/qt/onroad/glance.h
+index a1e2358bb3..d1b5d5f1c9 100644
+--- a/selfdrive/ui/qt/onroad/glance.h
++++ b/selfdrive/ui/qt/onroad/glance.h
+@@ -36,6 +36,7 @@ private:
+   double shown_until_ = 0;
+   int road_w_ = 0;
+   bool was_showing_ = false;
++  bool showing_limit_ = false;
+ };
+ 
+ class BlinkerArrows : public QWidget {
+diff --git a/selfdrive/ui/qt/onroad/hud.cc b/selfdrive/ui/qt/onroad/hud.cc
+index b416449a20..8e49466aa1 100644
+--- a/selfdrive/ui/qt/onroad/hud.cc
++++ b/selfdrive/ui/qt/onroad/hud.cc
+@@ -1,4 +1,5 @@
+ #include "selfdrive/ui/qt/onroad/hud.h"
++#include "selfdrive/ui/qt/onroad/display_freshness.h"
+ 
+ #include <cmath>
+ 
+@@ -14,35 +15,50 @@ HudRenderer::HudRenderer() {}
+ 
+ void HudRenderer::updateState(const UIState &s) {
+   is_metric = s.scene.is_metric;
+-  status = s.status;
++  status = display::engagement(s) ? s.status : STATUS_DISENGAGED;
+ 
+   const SubMaster &sm = *(s.sm);
+-  if (sm.rcv_frame("carState") < s.scene.started_frame) {
++  if (display::car(s)) {
++    const auto &controls_state = sm["controlsState"].getControlsState();
++    const auto &car_state = sm["carState"].getCarState();
++
++    // Handle older routes where vCruiseCluster is not set
++    set_speed = car_state.getVCruiseCluster();
++    if (set_speed == 0.0 && display::fresh(s, "controlsState", 100'000'000ULL)) {
++      set_speed = controls_state.getVCruiseDEPRECATED();
++    }
++    is_cruise_set = set_speed > 0 && set_speed != SET_SPEED_NA;
++    is_cruise_available = set_speed != -1;
++
++    if (is_cruise_set && !is_metric) {
++      set_speed *= KM_TO_MILE;
++    }
++
++    // Handle older routes where vEgoCluster is not set
++    v_ego_cluster_seen = v_ego_cluster_seen || car_state.getVEgoCluster() != 0.0;
++    float v_ego = v_ego_cluster_seen ? car_state.getVEgoCluster() : car_state.getVEgo();
++    speed = std::isfinite(v_ego) ? std::max<float>(0.0f, v_ego * (is_metric ? MS_TO_KPH : MS_TO_MPH)) : -1.0f;
++  } else {
++    // A lost sample is not a stopped car. Do not skip other HUD sources.
++    speed = -1.0f;
++    v_ego_cluster_seen = false;
+     is_cruise_set = false;
++    is_cruise_available = true;
+     set_speed = SET_SPEED_NA;
+-    speed = 0.0;
+-    return;
+   }
+ 
+-  const auto &controls_state = sm["controlsState"].getControlsState();
+-  const auto &car_state = sm["carState"].getCarState();
+-
+-  // Handle older routes where vCruiseCluster is not set
+-  set_speed = car_state.getVCruiseCluster() == 0.0 ? controls_state.getVCruiseDEPRECATED() : car_state.getVCruiseCluster();
+-  is_cruise_set = set_speed > 0 && set_speed != SET_SPEED_NA;
+-  is_cruise_available = set_speed != -1;
+-
+-  if (is_cruise_set && !is_metric) {
+-    set_speed *= KM_TO_MILE;
++  // Keep the existing warning inputs independent of speed expiry.
++  if (sm.rcv_frame("carState") >= s.scene.started_frame) {
++    const auto cs = sm["carState"].getCarState();
++    const auto ctrl = sm["controlsState"].getControlsState();
++    left_blinker = cs.getLeftBlinker();
++    right_blinker = cs.getRightBlinker();
++    left_blindspot = cs.getLeftBlindspot() || ctrl.getLeftBlindSpot() > 0;
++    right_blindspot = cs.getRightBlindspot() || ctrl.getRightBlindSpot() > 0;
+   }
+ 
+-  // Handle older routes where vEgoCluster is not set
+-  v_ego_cluster_seen = v_ego_cluster_seen || car_state.getVEgoCluster() != 0.0;
+-  float v_ego = v_ego_cluster_seen ? car_state.getVEgoCluster() : car_state.getVEgo();
+-  speed = std::max<float>(0.0f, v_ego * (is_metric ? MS_TO_KPH : MS_TO_MPH));
+-
+   // Speed limit sign: convert m/s to display units (km/h or mph)
+-  float sl_ms = s.scene.nav_speed_limit_ms;
++  const float sl_ms = display::limit(s);
+   nav_speed_limit = (sl_ms > 0.0f) ? std::round(sl_ms * (is_metric ? MS_TO_KPH : MS_TO_MPH)) : 0.0f;
+ 
+   // Same steering availability message consumed by selfdrived/controlsd.
+@@ -54,20 +70,12 @@ void HudRenderer::updateState(const UIState &s) {
+     show_driver_status = std::isfinite(awareness);
+   }
+ 
+-  // BSD / blinker state
+-  const auto &cs = car_state;
+-  left_blinker = cs.getLeftBlinker();
+-  right_blinker = cs.getRightBlinker();
+-  // EOP: Fuse vehicle-native BSD with controlsState BSD (radar + Hailo camera)
+-  const auto &ctrl = sm["controlsState"].getControlsState();
+-  left_blindspot = cs.getLeftBlindspot() || ctrl.getLeftBlindSpot() > 0;
+-  right_blindspot = cs.getRightBlindspot() || ctrl.getRightBlindSpot() > 0;
+   bsd_pulse += 0.08f;
+   if (bsd_pulse > 1.0f) bsd_pulse = 0.0f;
+ 
+   // Turn-by-turn instruction (navd/Valhalla). Map/route stay on the phone;
+   // the device only shows the next maneuver as an arrow + distance.
+-  show_nav_instruction = sm.valid("navInstruction") && sm.rcv_frame("navInstruction") >= s.scene.started_frame;
++  show_nav_instruction = display::navigation(s);
+   if (show_nav_instruction) {
+     const auto &nav = sm["navInstruction"].getNavInstruction();
+     nav_maneuver_type = nav.getManeuverType().cStr();
+@@ -96,6 +104,28 @@ void HudRenderer::draw(QPainter &p, const QRect &surface_rect) {
+     drawSpeedLimit(p, surface_rect);
+   }
+ 
++  // The personality control is a preference, not proof that assistance is on.
++  const bool known = display::engagement(*uiState());
++  QString mode = tr("STATUS UNKNOWN");
++  if (known) {
++    if (status == STATUS_DISENGAGED) mode = tr("DISENGAGED");
++    if (status == STATUS_ENGAGED) mode = tr("ENGAGED");
++    if (status == STATUS_OVERRIDE) mode = tr("OVERRIDE");
++    if (status == STATUS_ALCC) mode = tr("ALCC");
++  }
++  p.save();
++  p.setFont(InterFont(18, QFont::Bold));
++  int width = p.fontMetrics().horizontalAdvance(mode) + 46;
++  QRect badge(surface_rect.center().x() - width / 2, 178, width, 36);
++  p.setBrush(QColor(17, 32, 50, 224));
++  p.setPen(QPen(QColor(225, 234, 249, 210), 1));
++  p.drawRoundedRect(badge, 18, 18);
++  p.setPen(QPen(Qt::white, 2));
++  p.setBrush(known && status == STATUS_ENGAGED ? QBrush(Qt::white) : QBrush(Qt::NoBrush));
++  p.drawEllipse(QPoint(badge.left() + 18, badge.center().y()), 5, 5);
++  p.drawText(badge.adjusted(18, 0, 0, 0), Qt::AlignCenter, mode);
++  p.restore();
++
+   // EOP: Driver pose status indicator (top-right)
+   if (show_driver_status) {
+     drawDriverStatus(p, surface_rect);
+@@ -150,7 +180,7 @@ void HudRenderer::drawSetSpeed(QPainter &p, const QRect &surface_rect) {
+ }
+ 
+ void HudRenderer::drawCurrentSpeed(QPainter &p, const QRect &surface_rect) {
+-  QString speedStr = QString::number(std::nearbyint(speed));
++  const QString speedStr = speed < 0 ? QStringLiteral("–") : QString::number(std::nearbyint(speed));
+ 
+   p.setFont(InterFont(100, QFont::Bold));
+   drawText(p, surface_rect.center().x(), 120, speedStr);
+diff --git a/selfdrive/ui/qt/onroad/model.cc b/selfdrive/ui/qt/onroad/model.cc
+index 58fd17f6b8..2530f4eda2 100644
+--- a/selfdrive/ui/qt/onroad/model.cc
++++ b/selfdrive/ui/qt/onroad/model.cc
+@@ -1,4 +1,5 @@
+ #include "selfdrive/ui/qt/onroad/model.h"
++#include "selfdrive/ui/qt/onroad/display_freshness.h"
+ 
+ constexpr int CLIP_MARGIN = 500;
+ constexpr float MIN_DRAW_DISTANCE = 10.0;
+@@ -16,24 +17,25 @@ static int get_path_length_idx(const cereal::XYZTData::Reader &line, const float
+ void ModelRenderer::draw(QPainter &painter, const QRect &surface_rect) {
+   auto *s = uiState();
+   auto &sm = *(s->sm);
+-  // Check if data is up-to-date
+-  if (sm.rcv_frame("liveCalibration") < s->scene.started_frame ||
+-      sm.rcv_frame("modelV2") < s->scene.started_frame) {
+-    return;
+-  }
++  if (!display::model(*s) || !display::fresh(*s, "liveCalibration", 2'500'000'000ULL)) return;
++  const auto model = sm["modelV2"].getModelV2();
++  const auto height = sm["liveCalibration"].getLiveCalibration().getHeight();
++  if (height.size() == 0 || !display::geometry(model)) return;
+ 
+   clip_region = surface_rect.adjusted(-CLIP_MARGIN, -CLIP_MARGIN, CLIP_MARGIN, CLIP_MARGIN);
+   experimental_mode = sm["selfdriveState"].getSelfdriveState().getExperimentalMode();
+   longitudinal_control = sm["carParams"].getCarParams().getOpenpilotLongitudinalControl();
+-  path_offset_z = sm["liveCalibration"].getLiveCalibration().getHeight()[0];
++  path_offset_z = height[0];
+ 
+   painter.save();
+ 
+-  const auto &model = sm["modelV2"].getModelV2();
+-  const auto &radar_state = sm["radarState"].getRadarState();
++  // An expired lead must neither draw nor shorten a fresh path.
++  const bool have_radar = display::radar(*s);
++  const auto radar_state = have_radar ? sm["radarState"].getRadarState() : cereal::RadarState::Reader{};
+   const auto &lead_one = radar_state.getLeadOne();
+ 
+   // BSD / blinker state
++  left_blinker = right_blinker = false;
+   if (sm.rcv_frame("carState") >= s->scene.started_frame) {
+     const auto &cs = sm["carState"].getCarState();
+     left_blinker = cs.getLeftBlinker();
+@@ -49,7 +51,7 @@ void ModelRenderer::draw(QPainter &painter, const QRect &surface_rect) {
+   drawPath(painter, model, surface_rect.height());
+   drawBlindSpotPath(painter, model, surface_rect.height());
+ 
+-  if (longitudinal_control && sm.alive("radarState")) {
++  if (longitudinal_control && have_radar) {
+     update_leads(radar_state, model.getPosition());
+     const auto &lead_two = radar_state.getLeadTwo();
+     if (lead_one.getStatus()) {
+@@ -119,7 +121,13 @@ void ModelRenderer::drawLaneLines(QPainter &painter) {
+ 
+ void ModelRenderer::drawPath(QPainter &painter, const cereal::ModelDataV2::Reader &model, int height) {
+   QLinearGradient bg(0, height, 0, 0);
+-  if (experimental_mode) {
++  // Do not imply engagement from throttle permission or a cached mode.
++  const auto &s = *uiState();
++  if (!display::engagement(s) || s.status != STATUS_ENGAGED) {
++    bg.setColorAt(0.0, QColor(221, 229, 241, 115));
++    bg.setColorAt(0.5, QColor(221, 229, 241, 84));
++    bg.setColorAt(1.0, QColor(221, 229, 241, 0));
++  } else if (experimental_mode) {
+     // The first half of track_vertices are the points for the right side of the path
+     const auto &acceleration = model.getAcceleration().getX();
+     const int max_len = std::min<int>(track_vertices.length() / 2, acceleration.size());
+diff --git a/selfdrive/ui/qt/onroad/navigation.cc b/selfdrive/ui/qt/onroad/navigation.cc
+index 256fa64803..c9d8a44700 100644
+--- a/selfdrive/ui/qt/onroad/navigation.cc
++++ b/selfdrive/ui/qt/onroad/navigation.cc
+@@ -8,6 +8,7 @@
+ 
+ #include "common/params.h"
+ #include "common/timing.h"
++#include "selfdrive/ui/qt/onroad/display_freshness.h"
+ #include "selfdrive/ui/qt/util.h"
+ 
+ // Values from upstream openpilot (selfdrive/navigation/renderer.py and selfdrive/ui/mici/onroad/navigation.py).
+@@ -85,7 +86,7 @@ void NavigationPanel::updateState(const UIState &st) {
+   const SubMaster &sm = *(st.sm);
+   is_metric = st.scene.is_metric;
+   gps_fix = fresh_fix(sm, "gpsLocation") || fresh_fix(sm, "gpsLocationExternal");
+-  has_route = sm.valid("navInstruction") && sm.alive("navInstruction");
++  has_route = display::navigation(st);
+   if (has_route) {
+     const auto instruction = sm["navInstruction"].getNavInstruction();
+     modifier = QString::fromStdString(instruction.getManeuverModifier());
+diff --git a/selfdrive/ui/qt/onroad/onroad_home.cc b/selfdrive/ui/qt/onroad/onroad_home.cc
+index 01548ce324..cfcf5da7e6 100644
+--- a/selfdrive/ui/qt/onroad/onroad_home.cc
++++ b/selfdrive/ui/qt/onroad/onroad_home.cc
+@@ -1,6 +1,7 @@
+ #include "selfdrive/ui/qt/onroad/onroad_home.h"
+ 
+ #include "common/timing.h"
++#include "selfdrive/ui/qt/onroad/display_freshness.h"
+ 
+ #include <QPainter>
+ #include <QStackedLayout>
+@@ -36,11 +37,9 @@ OnroadWindow::OnroadWindow(QWidget *parent) : QWidget(parent) {
+ 
+   stacked_layout->addWidget(split_wrapper);
+ 
+-  // Camera PIP overlays (reverse / turn-signal)
++  // Reverse camera PIP
+   createOverlays();
+   stacked_layout->addWidget(rear_overlay_);
+-  stacked_layout->addWidget(left_overlay_);
+-  stacked_layout->addWidget(right_overlay_);
+   updateOverlayGeometry();
+ 
+   // Glance overlays (glance.h); they only paint and stay below the alerts
+@@ -111,21 +110,6 @@ void OnroadWindow::createOverlays() {
+   // instead of this overlay silently swallowing them while shown.
+   rear_overlay_->setAttribute(Qt::WA_TransparentForMouseEvents);
+ 
+-  // Left side camera overlay (BGR from uvcd)
+-  left_overlay_ = new OverlayCameraWidget("uvcd", VISION_STREAM_SIDE_LEFT, this);
+-  left_overlay_->setBorderColor(theme::OVERLAY_BORDER);
+-  left_overlay_->setBorderWidth(theme::OVERLAY_BORDER_PX);
+-  left_overlay_->setCornerRadius(12);
+-  left_overlay_->hide();
+-  left_overlay_->setAttribute(Qt::WA_TransparentForMouseEvents);
+-
+-  // Right side camera overlay (BGR from uvcd)
+-  right_overlay_ = new OverlayCameraWidget("uvcd", VISION_STREAM_SIDE_RIGHT, this);
+-  right_overlay_->setBorderColor(theme::OVERLAY_BORDER);
+-  right_overlay_->setBorderWidth(theme::OVERLAY_BORDER_PX);
+-  right_overlay_->setCornerRadius(12);
+-  right_overlay_->hide();
+-  right_overlay_->setAttribute(Qt::WA_TransparentForMouseEvents);
+ }
+ 
+ void OnroadWindow::resizeEvent(QResizeEvent *event) {
+@@ -138,34 +122,12 @@ void OnroadWindow::updateOverlayGeometry() {
+   const int h = height();
+   if (w <= 0 || h <= 0) return;
+ 
+-  const int glance_road_w = theme::isWide(w) ? std::max(320, w - theme::DOCK_W) : w;
+-  if (speed_popup_) speed_popup_->setRoadWidth(glance_road_w);
+-  if (blinker_arrows_) blinker_arrows_->setRoadWidth(glance_road_w);
+-
+-  if (theme::isWide(w)) {
+-    // Wide 1600x600 proportions: side wings flank the central road corridor,
+-    // staying below top HUD badges (y >= 172) and inset clear of BSD edge bars.
+-    const int side_w = static_cast<int>(w * 0.24);
+-    const int side_h = static_cast<int>(h * 0.62);
+-    const int side_y = 172;
+-    const int side_inset = 64;
+-    left_overlay_->setGeometry(side_inset, side_y, side_w, side_h);
+-    right_overlay_->setGeometry(w - side_w - side_inset, side_y, side_w, side_h);
+-
+-    const int rear_w = static_cast<int>(w * 0.56);
+-    const int rear_h = static_cast<int>(h * 0.38);
+-    rear_overlay_->setGeometry((w - rear_w) / 2, h - rear_h - 12, rear_w, rear_h);
+-  } else {
+-    // 1024x600 side overlays: 28% width, 62% height, upper portion (avoid rear strip)
+-    const int side_w = static_cast<int>(w * 0.28);
+-    const int side_h = static_cast<int>(h * 0.62);
+-    left_overlay_->setGeometry(0, 0, side_w, side_h);
+-    right_overlay_->setGeometry(w - side_w, 0, side_w, side_h);
+-
+-    // Rear overlay: full width, 35% height, bottom strip
+-    const int rear_h = static_cast<int>(h * 0.35);
+-    rear_overlay_->setGeometry(0, h - rear_h, w, rear_h);
+-  }
++  // Glance and the camera now share the same road surface, including on 02M.
++  if (speed_popup_) speed_popup_->setRoadWidth(0);
++  if (blinker_arrows_) blinker_arrows_->setRoadWidth(0);
++
++  const int rear_h = static_cast<int>(h * 0.35);
++  rear_overlay_->setGeometry(0, h - rear_h, w, rear_h);
+ }
+ 
+ void OnroadWindow::updateOverlayVisibility(const UIState &s) {
+@@ -174,10 +136,6 @@ void OnroadWindow::updateOverlayVisibility(const UIState &s) {
+ 
+   const auto &cs = sm["carState"].getCarState();
+   bool in_reverse = cs.getGearShifter() == cereal::CarState::GearShifter::REVERSE;
+-  bool left_blinker = cs.getLeftBlinker();
+-  bool right_blinker = cs.getRightBlinker();
+-
+-  // Rear overlay: visible in reverse gear
+   bool show_rear = in_reverse;
+   if (show_rear && !rear_overlay_->isVisible()) {
+     rear_overlay_->show();
+@@ -187,30 +145,7 @@ void OnroadWindow::updateOverlayVisibility(const UIState &s) {
+     rear_overlay_->stop();
+   }
+ 
+-  // Left overlay: visible when left blinker active
+-  bool show_left = left_blinker;
+-  if (show_left && !left_overlay_->isVisible()) {
+-    left_overlay_->show();
+-    left_overlay_->start();
+-  } else if (!show_left && left_overlay_->isVisible()) {
+-    left_overlay_->hide();
+-    left_overlay_->stop();
+-  }
+-
+-  // Right overlay: visible when right blinker active
+-  bool show_right = right_blinker;
+-  if (show_right && !right_overlay_->isVisible()) {
+-    right_overlay_->show();
+-    right_overlay_->start();
+-  } else if (!show_right && right_overlay_->isVisible()) {
+-    right_overlay_->hide();
+-    right_overlay_->stop();
+-  }
+-
+-  // Stack active overlays above alerts so they remain visible
+   if (show_rear) rear_overlay_->raise();
+-  if (show_left) left_overlay_->raise();
+-  if (show_right) right_overlay_->raise();
+   edge_border_->raise();
+   blinker_arrows_->raise();
+   speed_popup_->raise();
+@@ -243,7 +178,8 @@ void OnroadWindow::updateState(const UIState &s) {
+   }
+   updatePairingOverlay();
+ 
+-  QColor bgColor = bg_colors[s.scene.alcc_active && s.status == STATUS_DISENGAGED ? STATUS_ALCC : s.status];
++  const auto mode = s.scene.alcc_active && s.status == STATUS_DISENGAGED ? STATUS_ALCC : s.status;
++  QColor bgColor = bg_colors[display::engagement(s) ? mode : STATUS_DISENGAGED];
+   if (bg != bgColor) {
+     // repaint border
+     bg = bgColor;
+@@ -270,6 +206,7 @@ void OnroadWindow::updatePairingOverlay() {
+ }
+ 
+ void OnroadWindow::offroadTransition(bool offroad) {
++  if (offroad) nvg->clearSideCamera();
+   alerts->clear();
+   speed_popup_->reset();
+ }
+diff --git a/selfdrive/ui/qt/onroad/onroad_home.h b/selfdrive/ui/qt/onroad/onroad_home.h
+index 1e46ca6f64..83d625230d 100644
+--- a/selfdrive/ui/qt/onroad/onroad_home.h
++++ b/selfdrive/ui/qt/onroad/onroad_home.h
+@@ -34,8 +34,6 @@ private:
+ 
+   // Camera overlays (PIP)
+   OverlayCameraWidget *rear_overlay_ = nullptr;
+-  OverlayCameraWidget *left_overlay_ = nullptr;
+-  OverlayCameraWidget *right_overlay_ = nullptr;
+ 
+   // Glance overlays after the nagasware reference (glance.h): set-speed popup, blinker arrows, edge border
+   SetSpeedPopup *speed_popup_ = nullptr;
+diff --git a/selfdrive/ui/qt/onroad/side_camera.h b/selfdrive/ui/qt/onroad/side_camera.h
+new file mode 100644
+index 0000000000..25f1422263
+--- /dev/null
++++ b/selfdrive/ui/qt/onroad/side_camera.h
+@@ -0,0 +1,105 @@
++#pragma once
++
++#include <chrono>
++#include <condition_variable>
++#include <ctime>
++#include <mutex>
++#include <thread>
++
++#include <QImage>
++#include "msgq/visionipc/visionipc_client.h"
++
++// UI-only subscription to uvcd. There is no camera request or control message.
++// Keep blocking IPC and copying out of the paint loop. At most one pending image.
++class SideCamera {
++public:
++  enum class Direction { None, Left, Right };
++
++  ~SideCamera() {
++    {
++      std::lock_guard lock(mutex_);
++      quitting_ = true;
++    }
++    changed_.notify_one();
++    if (worker_.joinable()) worker_.join();
++  }
++
++  void select(Direction direction) {
++    std::lock_guard lock(mutex_);
++    if (direction == desired_) return;
++    desired_ = direction;
++    ++generation_;
++    since_ = now();
++    latest_ = {};
++    timestamp_ = 0;
++    if (!worker_.joinable()) worker_ = std::thread(&SideCamera::run, this);
++    changed_.notify_one();
++  }
++
++  QImage frame(Direction direction) {
++    std::lock_guard lock(mutex_);
++    if (direction != desired_ || !fresh(now(), timestamp_)) return {};
++    return latest_;
++  }
++
++  // system/uvcd/uvcd.py timestamps BGR frames with time.monotonic().
++  static uint64_t now() {
++    timespec t{};
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    return static_cast<uint64_t>(t.tv_sec) * 1'000'000'000ULL + t.tv_nsec;
++  }
++
++private:
++  static bool fresh(uint64_t current, uint64_t ts) {
++    return ts && ts <= current && current - ts < 250'000'000ULL;
++  }
++
++  void run() {
++    std::unique_lock lock(mutex_);
++    while (!quitting_) {
++      changed_.wait(lock, [&] { return quitting_ || desired_ != Direction::None; });
++      if (quitting_) break;
++      const auto generation = generation_;
++      const auto type = desired_ == Direction::Left ? VISION_STREAM_SIDE_LEFT : VISION_STREAM_SIDE_RIGHT;
++      const auto start = since_;
++      lock.unlock();
++      {
++        VisionIpcClient client("uvcd", type, true);
++        uint64_t last = start;
++        if (client.connect(false)) {
++          for (;;) {
++            VisionIpcBufExtra meta{};
++            VisionBuf *buf = client.recv(&meta, 40);
++            QImage frame;
++            // Python VisionIPC.send sets frame_id and timestamps but has no valid argument.
++            if (buf && buf->addr && buf->type == type && buf->uv_offset == 0 &&
++                buf->width && buf->height && buf->width <= 4096 && buf->height <= 2160 &&
++                buf->stride == 3 * buf->width && buf->len >= buf->stride * buf->height &&
++                meta.timestamp_eof > last && fresh(now(), meta.timestamp_eof) && buf->get_frame_id() == meta.frame_id) {
++              frame = QImage(static_cast<const uchar *>(buf->addr), buf->width, buf->height,
++                             buf->stride, QImage::Format_BGR888).copy();
++              if (buf->get_frame_id() != meta.frame_id) frame = {};
++            }
++            std::lock_guard guard(mutex_);
++            if (quitting_ || generation != generation_ || !client.connected) break;
++            if (!frame.isNull()) {
++              latest_ = frame;
++              timestamp_ = last = meta.timestamp_eof;
++            }
++            if (now() - last > 1'000'000'000ULL) break;
++          }
++        }
++      }
++      lock.lock();
++      changed_.wait_for(lock, std::chrono::milliseconds(100), [&] { return quitting_ || generation_ != generation; });
++    }
++  }
++
++  std::mutex mutex_;
++  std::condition_variable changed_;
++  bool quitting_ = false;
++  Direction desired_ = Direction::None;
++  uint64_t generation_ = 0, since_ = 0, timestamp_ = 0;
++  QImage latest_;
++  std::thread worker_;
++};
+diff --git a/selfdrive/ui/tests/ui_expiry_snapshot.cc b/selfdrive/ui/tests/ui_expiry_snapshot.cc
+new file mode 100644
+index 0000000000..6650dd91c1
+--- /dev/null
++++ b/selfdrive/ui/tests/ui_expiry_snapshot.cc
+@@ -0,0 +1,248 @@
++// Standalone offline data fixture. Uses actual branch OnroadWindow, msgq, Qt and VisionIPC.
++#include <QtWidgets>
++#include "selfdrive/ui/qt/home.h"
++#include "selfdrive/ui/qt/onroad/display_freshness.h"
++#include "selfdrive/ui/qt/onroad/onroad_home.h"
++#include "msgq/visionipc/visionipc_server.h"
++#include "common/timing.h"
++int main(int argc, char** argv) {
++  if (argc != 2 || !qEnvironmentVariable("OPENPILOT_PREFIX").startsWith("ui-expiry-")) return 1;
++  const QString dir = QDir::current().absoluteFilePath(argv[1]);
++  QDir().mkpath(dir);
++  setQtSurfaceFormat();
++  QApplication a(argc, argv);
++  QDir::setCurrent(QCoreApplication::applicationDirPath() + "/..");
++  for (auto f : QDir("../assets/fonts").entryList({"*.ttf"})) QFontDatabase::addApplicationFont("../assets/fonts/" + f);
++  a.setStyleSheet("* {font-family: Inter; outline:none;}");
++
++  VisionIpcServer server("v4l2d");
++  const int w = 1928, h = 1208;
++  server.create_buffers(VISION_STREAM_ROAD, 6, w, h);
++  server.start_listener();
++  VisionIpcServer uvcd("uvcd");
++  constexpr int sw = 640, sh = 360;
++  for (auto stream : {VISION_STREAM_SIDE_LEFT, VISION_STREAM_SIDE_RIGHT}) {
++    uvcd.create_buffers_with_sizes(stream, 4, sw, sh, sw * sh * 3, sw * 3, 0);
++  }
++  uvcd.start_listener();
++  Params().putBool("IsMetric", true);
++  // Only in the isolated fixture prefix, with a local synthetic publisher.
++  Params().putBool("SideCamerasEnabled", true);
++  auto s = uiState();
++  for (auto t : s->findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) t->stop();
++  s->scene.started = true;
++  s->scene.started_frame = 1;
++  s->scene.is_metric = true;
++  s->scene.nav_speed_limit_ms = 80.f / 3.6;
++  s->status = STATUS_DISENGAGED;
++  std::vector<std::unique_ptr<MessageBuilder>> stores;
++  std::vector<std::pair<std::string, cereal::Event::Reader>> msgs;
++  auto add = [&](const char* key, auto fn) {
++    stores.emplace_back(new MessageBuilder);
++    auto e = stores.back()->initEvent();
++    fn(e);
++    msgs.emplace_back(key, e.asReader());
++  };
++  add("deviceState", [](auto e) { e.initDeviceState().setStarted(false); });
++  add("carState", [](auto e) {
++    auto c = e.initCarState();
++    c.setVEgo(20);
++    c.setVEgoCluster(20);
++    c.setVCruiseCluster(85);
++  });
++  add("carParams", [](auto e) { e.initCarParams().setOpenpilotLongitudinalControl(true); });
++  add("selfdriveState", [](auto e) { e.initSelfdriveState().setEnabled(false); });
++  add("controlsState", [](auto e) { e.initControlsState(); });
++  add("longitudinalPlan", [](auto e) { e.initLongitudinalPlan().setAllowThrottle(true); });
++  add("liveCalibration", [](auto e) { e.initLiveCalibration().initHeight(1).set(0, 1.4); });
++  add("navInstruction", [](auto e) {
++    auto n = e.initNavInstruction();
++    n.setSpeedLimit(80.f / 3.6);
++    n.setManeuverPrimaryText("Test Avenue");
++    n.setManeuverSecondaryText("Exit 2");
++    n.setManeuverDistance(350);
++    n.setManeuverType("turn");
++    n.setManeuverModifier("right");
++  });
++  add("radarState", [](auto e) {
++    auto l = e.initRadarState().initLeadOne();
++    l.setStatus(true);
++    l.setDRel(32);
++    l.setYRel(0);
++    l.setVRel(-2);
++  });
++  add("modelV2", [](auto e) {
++    auto m = e.initModelV2();
++    m.setFrameId(42);
++    auto line = [](auto l, float y, float z) {
++      auto xx = l.initX(33), yy = l.initY(33), zz = l.initZ(33), tt = l.initT(33);
++      for (int i = 0; i < 33; i++) {
++        xx.set(i, 1 + i * 3);
++        yy.set(i, y);
++        zz.set(i, z);
++        tt.set(i, i * 0.15);
++      }
++    };
++    line(m.initPosition(), 0, 0);
++    m.initAcceleration().initX(33);
++    auto lanes = m.initLaneLines(4);
++    auto probs = m.initLaneLineProbs(4);
++    for (int i = 0; i < 4; i++) {
++      line(lanes[i], (i - 1.5) * 3.6, 1.4);
++      probs.set(i, .9);
++    }
++    auto edges = m.initRoadEdges(2);
++    auto stds = m.initRoadEdgeStds(2);
++    for (int i = 0; i < 2; i++) {
++      line(edges[i], (2 * i - 1) * 6, 1.4);
++      stds.set(i, .2);
++    }
++  });
++
++  // Reuse the same messages so each comparison changes just one input age.
++  const QStringList states = {"fresh",       "car-stale", "model-stale", "both-stale",  "radar-stale", "invalid-model",
++                              "invalid-car", "recovered", "engaged",     "status-lost", "nav-lost",    "restored",
++                              "absent",      "unknown",   "partial",     "alert",       "all-stale",   "final", "left", "right",
++                              "drop", "old-side", "side-return", "hazards", "signal-lost", "side-alert", "cancel", "wrong-side", "disabled", "set-popup", "set-expired", "limit-popup", "limit-expired", "glance-recovered"};
++  Params().remove("AccessoryStatus");
++  OnroadWindow root;
++  root.setFixedSize(UI_PANEL_WIDTH, UI_PANEL_HEIGHT);
++  int count = 0, late = 0;
++  auto feed = [&](int stage) {
++    const auto &scene = states[stage];
++    const uint64_t now = nanos_since_boot();
++    std::vector<std::pair<std::string, cereal::Event::Reader>> expired, current;
++    for (size_t i = 0; i < msgs.size(); ++i) {
++      const auto& key = msgs[i].first;
++      const bool old = states[stage] == "all-stale" || (key == "carState" && (stage == 1 || stage == 3 || scene == "signal-lost")) ||
++                       (key == "modelV2" && (stage == 2 || stage == 3)) || (key == "radarState" && stage == 4) ||
++                       (key == "selfdriveState" && stage == 9);
++      auto event = stores[i]->getRoot<cereal::Event>();
++      if (key == "carState") {
++        auto c = event.getCarState();
++        c.setVCruiseCluster(scene == "set-popup" || scene == "set-expired" ? 93 : 85);
++        c.setLeftBlinker(scene == "wrong-side" || scene == "disabled" || scene == "left" || scene == "hazards" || scene == "signal-lost" || scene == "side-alert");
++        c.setRightBlinker(scene == "right" || scene == "hazards" || scene == "drop" || scene == "old-side" || scene == "side-return");
++      }
++      if (key == "navInstruction") {
++        event.getNavInstruction().setSpeedLimit((scene == "limit-popup" ? 100.f : 80.f) / 3.6f);
++      }
++      if (key == "selfdriveState") {
++        s->status = stage == 8 || stage == 9 ? STATUS_ENGAGED : STATUS_DISENGAGED;
++        auto ss = event.getSelfdriveState();
++        ss.setEnabled(s->status == STATUS_ENGAGED);
++        const bool alert = scene == "alert" || scene == "side-alert";
++        ss.setAlertText1(alert ? "TEST ALERT" : "");
++        ss.setAlertType(alert ? "fixture" : "");
++        ss.setAlertSize(alert ? cereal::SelfdriveState::AlertSize::FULL : cereal::SelfdriveState::AlertSize::NONE);
++        ss.setAlertStatus(alert ? cereal::SelfdriveState::AlertStatus::CRITICAL
++                                : cereal::SelfdriveState::AlertStatus::NORMAL);
++      }
++      event.setValid(!(scene == "set-expired" && key == "carState") &&
++                     !(scene == "limit-expired" && key == "navInstruction") && !(stage == 10 && key == "navInstruction") && !(stage == 5 && key == "modelV2") &&
++                     !(stage == 6 && key == "carState"));
++      event.setLogMonoTime(old ? now - 2000000000ULL : now);
++      (old ? expired : current).push_back(msgs[i]);
++    }
++    const bool lost = states[stage] == "all-stale";
++    s->sm->update_msgs(now - (lost ? 4000000000ULL : 2000000000ULL), expired);
++    s->sm->update_msgs(now, current);
++    const bool car = !lost && scene != "set-expired" && scene != "signal-lost" && stage != 1 && stage != 3 && stage != 6;
++    const bool model = !lost && stage != 2 && stage != 3 && stage != 5;
++    if (display::fresh(*s, "carState", 100000000ULL, now) != car ||
++        display::fresh(*s, "modelV2", 500000000ULL, now) != model ||
++        display::fresh(*s, "radarState", 500000000ULL, now) != (!lost && stage != 4))
++      std::exit(3);
++    if (stage == 0 && (!display::fresh(*s, "carState", 100000000ULL, now + 99999999ULL) ||
++                       display::fresh(*s, "modelV2", 500000000ULL, now + 500000000ULL) ||
++                       !display::fresh(*s, "modelV2", 500000000ULL, now + 499999999ULL) ||
++                       display::fresh(*s, "carState", 100000000ULL, now + 100000000ULL) ||
++                       !display::fresh(*s, "modelV2", 500000000ULL, now + 100000000ULL)))
++      std::exit(4);
++    s->uiUpdate(*s);
++    return now;
++  };
++  feed(0);
++  root.show();
++  QTimer timer;
++  QObject::connect(&timer, &QTimer::timeout, [&]() {
++    const int stage = count / 10;
++    if (count % 10 == 0 && states[stage] == "disabled") {
++      root.hide();
++      Params().putBool("SideCamerasEnabled", false);
++      root.show();
++    }
++    auto t = feed(stage);
++    if (count % 10 == 0) {
++      if (states[stage] == "absent")
++        Params().put(
++            "AccessoryStatus",
++            R"({"version":1,"updatedAt":1,"radar":{"state":"not_installed","installed":0,"reporting":0,"label":"CornerPilot not installed"}})");
++      if (states[stage] == "unknown") Params().put("AccessoryStatus", "{broken");
++      if (states[stage] == "partial")
++        Params().put(
++            "AccessoryStatus",
++            R"json({"version":1,"updatedAt":2,"radar":{"state":"searching","installed":4,"reporting":2,"label":"CornerPilot partial (2/4)"}})json");
++    }
++    auto b = server.get_buffer(VISION_STREAM_ROAD);
++    for (int y = 0; y < h; y++) memset(b->y + y * w, y < h / 2 ? 165 + y / 16 : 78 - (y - h / 2) / 25, w);
++    memset(b->uv, 128, w * h / 2);
++    b->set_frame_id(42);
++    VisionIpcBufExtra meta = {42, t, t, true};
++    server.send(b, &meta);
++    const auto &scene = states[stage];
++    if (scene != "drop" && stage >= 18) {
++      for (auto stream : {VISION_STREAM_SIDE_LEFT, VISION_STREAM_SIDE_RIGHT}) {
++        if (scene == "wrong-side" && stream == VISION_STREAM_SIDE_LEFT) continue;
++        auto frame = uvcd.get_buffer(stream);
++        const bool left = stream == VISION_STREAM_SIDE_LEFT;
++        auto *dst = static_cast<uint8_t *>(frame->addr);
++        // Solid BGR test bands. Distinct palettes catch wrong-side and pixel-order errors.
++        for (int y = 0; y < sh; ++y) {
++          for (int x = 0; x < sw; ++x) {
++            const int stripe = ((x + y / 2) / 64) % 2;
++            *dst++ = left ? 224 : 145;
++            *dst++ = left ? 140 + 25 * stripe : 52 + 25 * stripe;
++            *dst++ = left ? 22 : 184;
++          }
++        }
++        frame->set_frame_id(count);
++        const auto ts = SideCamera::now() - (scene == "old-side" ? 2000000000ULL : 0ULL);
++        VisionIpcBufExtra extra = {static_cast<uint32_t>(count), ts, ts, true};
++        uvcd.send(frame, &extra);
++      }
++    }
++    if (++count % 10 == 0) {
++      // Drain pending paints before reading X11. A throttled software renderer can
++      // miss a whole carState deadline. Never label such a capture a fresh trial.
++      QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
++      if (nanos_since_boot() - t >= 100'000'000ULL) {
++        if (++late > 8) std::exit(8);
++        --count;
++        return;
++      }
++      late = 0;
++      auto pix = a.primaryScreen()->grabWindow(root.winId());
++      const QString path = dir + "/" + states[stage] + ".png";
++      if (!pix.save(path) || pix.size() != root.size()) std::exit(2);
++      qInfo() << states[stage] << pix.size() << "fresh car/model/radar" << display::car(*s) << display::model(*s)
++              << display::radar(*s);
++      if (stage + 1 == states.size()) {
++        root.hide();
++        s->scene.started = false;
++        Params().remove("AccessoryStatus");
++        OffroadHome home;
++        home.setFixedSize(UI_PANEL_WIDTH, UI_PANEL_HEIGHT);
++        home.show();
++        a.processEvents();
++        if (!home.grab().save(dir + "/home.png")) std::exit(6);
++        home.setHomePage(1);
++        a.processEvents();
++        if (!home.grab().save(dir + "/sensors.png")) std::exit(7);
++        a.quit();
++      }
++    }
++  });
++  timer.start(45);
++  return a.exec();
++}
+diff --git a/selfdrive/ui/tests/verify_ui_expiry.py b/selfdrive/ui/tests/verify_ui_expiry.py
+new file mode 100644
+index 0000000000..b97fb894ec
+--- /dev/null
++++ b/selfdrive/ui/tests/verify_ui_expiry.py
+@@ -0,0 +1,77 @@
++"""Check actual Qt pixels from ui_expiry_snapshot under Xvfb with synthetic NV12 bands."""
++import sys
++from pathlib import Path
++
++import numpy as np
++from PIL import Image
++
++
++def verify(folder: Path, width: int):
++  def pixels(name: str):
++    with Image.open(folder / f"{name}.png") as image:
++      assert image.size == (width, 600), name
++      return np.asarray(image.convert("RGB"), dtype=np.int16)
++
++  cx = width // 2
++  fresh = pixels("fresh")
++  for name in ["fresh", "car-stale", "model-stale", "both-stale", "invalid-car", "invalid-model",
++               "engaged", "radar-stale", "status-lost", "nav-lost", "all-stale", "recovered", "restored", "final"]:
++    image = pixels(name)
++    car = name not in ("car-stale", "invalid-car", "both-stale", "all-stale")
++    model = name not in ("model-stale", "invalid-model", "both-stale", "all-stale")
++    digits = (image[50:153, cx-87:cx+88].min(axis=2) > 240).sum()
++    assert (2500 < digits < 4800 if car else 250 < digits < 950), (name, digits)
++    red, green, blue = image[345:560, cx-125:cx+125].transpose(2, 0, 1)
++    lead = ((red > 180) & (green > 111) & (blue < 100)).sum()
++    assert (lead > 1800) == (model and name != "radar-stale"), (name, lead)
++    assert (((red > 110) | (green > 110)).sum() > 18000) == model, name
++    assert ((green - red > 35).sum() > 16000) == (name == "engaged"), name
++    assert (image[5, 5, 1] > 100) == (name == "engaged"), name
++    # White arrow, present during independent car/model loss. No stale maneuver.
++    assert ((image[220:272, 70:216].min(axis=2) > 240).sum() > 800) == (name not in ("nav-lost", "all-stale")), name
++    if name in ("recovered", "restored", "final"):
++      # Mesa can dither a handful of edge pixels on the speed glyphs.
++      delta = abs(image[40:566, 40:-40] - fresh[40:566, 40:-40]).max(axis=2)
++      assert delta.max() <= 48 and np.count_nonzero(delta) <= 32, name
++      assert np.array_equal(image[170:566, 40:-40], fresh[170:566, 40:-40]), name
++  # Full test alert must draw above the camera and any dock.
++  red, green, blue = pixels("alert")[40:560, 40:-40].transpose(2, 0, 1)
++  assert ((red > 150) & (red - green > 75) & (red - blue > 75)).mean() > 0.8
++  for name in ["left", "right", "drop", "old-side", "side-return", "hazards", "signal-lost", "cancel", "wrong-side", "disabled"]:
++    red, green, blue = pixels(name).transpose(2, 0, 1)
++    left = (red < 45) & (green > 118) & (blue > 205)
++    right = (red > 155) & (green < 86) & (blue > 128) & (blue < 167)
++    side = name in ("left", "right", "side-return")
++    assert (left.sum() > 60000) == (name == "left"), name
++    assert (right.sum() > 60000) == (name in ("right", "side-return")), name
++    # The front lead is never projected onto full-screen side footage.
++    lead = (red > 180) & (green > 111) & (blue < 100)
++    assert (lead.sum() > 1800) == (not side or width == 1600), name
++    if width == 1600:
++      assert not left[:, 455:].any() and not right[:, :1145].any(), name
++      if side:
++        assert 80000 < (left | right).sum() < 90000, name
++    elif side:
++      assert (left | right).sum() > 255000, name
++  red, green, blue = pixels("side-alert")[40:560, 40:-40].transpose(2, 0, 1)
++  assert ((red > 150) & (red - green > 75) & (red - blue > 75)).mean() > 0.8
++  # The Glance card disappears when its source expires. Recovery only primes it.
++  for name in ("set-popup", "set-expired", "limit-popup", "limit-expired", "glance-recovered"):
++    dark = (pixels(name)[255:395, cx-142:cx+142].max(axis=2) < 58).sum()
++    assert (dark > 20000 if name.endswith("-popup") else dark < 100), (name, dark)
++  # On the unmodified front background, both the dim and bright phases are visible.
++  gap = 142 if width == 1024 else 230
++  for name in ("hazards", "signal-lost", "cancel", "wrong-side", "drop"):
++    for direction in (-1, 1):
++      x = cx + direction * gap
++      delta = abs(pixels(name)[100:180, x-10:x+10] - fresh[100:180, x-10:x+10])
++      visible = (delta.max(axis=2) > 18).sum() > 950
++      expected = name == "hazards" or (direction == -1 and name == "wrong-side") or (direction == 1 and name == "drop")
++      assert visible == expected, (name, direction)
++  for name in ["home", "sensors"]:
++    pixels(name)
++  print(f"PASS {folder} {width}x600")
++
++
++if __name__ == "__main__":
++  verify(Path(sys.argv[1]), int(sys.argv[2]))
