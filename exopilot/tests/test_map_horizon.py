@@ -46,6 +46,14 @@ def test_bad_horizons_are_refused(bad):
     M.MapHorizon.parse('not json', 0.0)
 
 
+def test_the_last_window_of_a_route_may_be_short_but_no_other_window_may():
+  short = dict(length=100.0, lanes=[], maneuvers=[{'s': 100.0, 'type': 'arrive'}], speed_limits=[])
+  h = parse(line(end_of_route=True, **short))     # NavPilot sends what is left of the route near the destination
+  assert h.end_of_route and h.end_s == pytest.approx(100.0)
+  with pytest.raises(M.BadHorizon):
+    parse(line(**short))
+
+
 def test_a_gap_in_the_centreline_is_refused():
   pts = [point_north(0), point_north(500), point_north(1000)]
   with pytest.raises(M.BadHorizon):

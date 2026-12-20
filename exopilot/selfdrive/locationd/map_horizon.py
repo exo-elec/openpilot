@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from exopilot.selfdrive.locationd import lever_arm
 
 MIN_LENGTH_M, MAX_LENGTH_M = 200.0, 5000.0
+END_MIN_LENGTH_M = 5.0          # the last window of a route, which ends at the destination
 MAX_POINTS = 600
 MAX_GAP_M = 120.0              # consecutive centreline points further apart than this are not a centreline
 LENGTH_TOLERANCE = 0.05        # the declared length may differ from the polyline's by this fraction (and 10 m)
@@ -75,8 +76,11 @@ class MapHorizon:
       raise BadHorizon(f'unreadable horizon: {e}') from e
     if not (math.isfinite(start_s) and math.isfinite(length_m) and math.isfinite(ttl_s) and ttl_s > 0.0):
       raise BadHorizon('non-finite start_s/length_m or non-positive ttl_s')
-    if not MIN_LENGTH_M <= length_m <= MAX_LENGTH_M:
-      raise BadHorizon(f'length {length_m} m outside {MIN_LENGTH_M:g}..{MAX_LENGTH_M:g}')
+    # The last window of a route reaches the destination and may be shorter than MIN_LENGTH_M (NavPilot sends the rest
+    # of the route as it is); any other window must be at least MIN_LENGTH_M.
+    min_length = END_MIN_LENGTH_M if bool(d.get('end_of_route', False)) else MIN_LENGTH_M
+    if not min_length <= length_m <= MAX_LENGTH_M:
+      raise BadHorizon(f'length {length_m} m outside {min_length:g}..{MAX_LENGTH_M:g}')
     if not 2 <= len(pts) <= MAX_POINTS:
       raise BadHorizon(f'{len(pts)} points')
     if not all(-90 <= la <= 90 and -180 <= lo <= 180 and math.isfinite(la) and math.isfinite(lo) for la, lo in pts):
