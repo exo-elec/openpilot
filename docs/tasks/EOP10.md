@@ -1,5 +1,22 @@
 # dev/EOP10 tasks
 
+## 2026-12-20 08:26 UTC · Active claim · Pilot UI expiry and Glance integration
+
+Owner is the returning Codex Pilot session in the existing WORKING.md UI expiry row. Recovered all
+three local diffs on `local/ui-expiry-{EOP10,01M,02M}`. This is the shared handoff topic at
+`6ebe85d5619513bedebcbf503f75e385b33f6401` before this note. No new branches or mainline writes.
+Bases checked are NGP10 `0c49b0cc`, EOP10 `8e8a0d6b`, 01M `6ebd3e80`, 02M `c4e08f54`, and
+NavPilot master `e0637612`. No open PRs returned for either repo. No new test result yet.
+
+- touching: OpenPilot `selfdrive/ui/{SConscript,qt/home.cc,qt/accessory_view.h,qt/onroad,tests/ui_expiry_snapshot.cc,tests/verify_ui_expiry.py}`,
+  specifically retaining Glance in onroad_home, popup expiry and layer order. Preserve existing icon/button work.
+  Independent local NavPilot scope on `local/replay-drive-view` is map split placement and telemetry presentation tests.
+- safe-parallel: upstream GNSS, map horizon, routing, vehicle control and hardware work outside these UI files.
+  Keep the other agent's HUD topic paused. Do not copy its implementation or restart the three patches.
+- next: replay the recovered changes against the current source files, run Qt synthetic camera/expiry checks
+  and Glance tests, then verify the NavPilot driver preference and PLP display contract with offline fixtures.
+  No integration push, new remote branch, device work or NavPilot publication is authorized in this run.
+
 ## Cross-agent handoff when a run pauses
 
 `docs/tasks/WORKING.md` on the current integration branch is the shared task ledger. Keep one claim per overlapping change; use this checklist to make that claim and its handoff actionable.
