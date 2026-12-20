@@ -43,21 +43,17 @@ class _Client:
 
 
 # MetaDrive's default car, measured at 8-10 m/s: steer s gives curvature 0.275 * s (1/m), linear to |s| 0.1,
-# about 0.64 of what a bicycle model of its 2.47 m wheelbase and 60 deg lock predicts. +steer turns left,
-# as openpilot's +curvature does.
+# about 0.64 of what a bicycle model of its 2.47 m wheelbase and 60 deg lock predicts. +steer turns left, but
+# openpilot's +curvature turns RIGHT (controlsd: curvature = -VM.calc_curvature(angle); latcontrol_angle steers to
+# -desired_curvature), so the sign flips here. The test had them equal until 2026-12-20, which made the lateral loop
+# push away from the lane centre: the "Scarab drifts left" xfail.
 CURVATURE_PER_STEER = 0.275
 
 
 def _steer_for_curvature(curvature: float) -> float:
-  return float(np.clip(curvature / CURVATURE_PER_STEER, -1., 1.))
+  return float(np.clip(-curvature / CURVATURE_PER_STEER, -1., 1.))
 
 
-XFAIL_REASON = ("2026-12-17: Scarab runs here (~21 ms/frame) and sees its lane, but drifts left on the straight and " +
-                "then stops the car. Inputs match upstream 1.0 (warp, lenses, steer sign, action_t, desire, traffic " +
-                "convention, camera height); MetaDrive's domain gap is not ruled out. See docs/tasks/EOP10.md")
-
-
-@pytest.mark.xfail(strict=False, reason=XFAIL_REASON)
 def test_scarab_drives_metadrive_curve():
   pytest.importorskip('metadrive')
   pytest.importorskip('pyopencl')
@@ -112,7 +108,7 @@ def test_scarab_drives_metadrive_curve():
       oracle_steer, kappa, on_lane = _lane_center_steer(env)
       if step < WARMUP_STEPS:   # the oracle drives; the model's plan follows what the car does
         prev_action = modeld.get_action_from_model(out, prev_action, lat_action_t, long_action_t, v_ego)
-        prev_action.desiredCurvature = float(env.vehicle.steering) * CURVATURE_PER_STEER
+        prev_action.desiredCurvature = -float(env.vehicle.steering) * CURVATURE_PER_STEER
         throttle = float(np.clip((10. - v_ego) * 0.6, -0.3, 1.))
         env.step([oracle_steer, throttle])
         continue
