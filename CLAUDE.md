@@ -121,6 +121,10 @@ Checked against current `commaai/openpilot` and `sunnypilot/sunnypilot`
   **left positive** (`log.capnp` `LeadData.yRel`).
 - **Flip once, where one feeds the other**, as `radard.py` does:
   `yRel = -lead.y[0]`. Never flip a value twice, never compare across frames.
+- **Curvature is positive to the RIGHT** in openpilot (`modelV2.action.desiredCurvature`,
+  `controlsState.curvature`: controlsd uses `-VM.calc_curvature(angle)`). EOP's rule channel (`RuleCmd`,
+  `pathAdjust.ruleCurvature`) is left positive: `rule_channel.py` converts at the boundary (fixed 2026-12-20, it
+  used to steer the wrong way under DPP lateral authority).
 
 EOP code that broke this, fixed 2026-09-28: `desire_helper._evaluate_gap`
 and `lc_lead_handoff._pick_adjacent_lead` (model lead y read as left),
