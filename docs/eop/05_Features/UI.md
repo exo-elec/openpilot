@@ -285,7 +285,7 @@ selfdrive/ui/qt/onroad/
 | | UIDisplayMode | Bool | 0 | Toggle |
 | | UIHideHudSpeedKph | Int | 0 | SpinBox |
 | | UIBrightness | Int | 0 | SpinBox |
-| **Device** | DeviceIsRhd | Bool | 0 | Toggle |
+| **Device** | DeviceIsRhd | Bool | 1 | Toggle |
 | | DeviceBeep | Bool | 0 | Toggle |
 | | DeviceAudibleAlertMode | String | "Std." | ButtonSelect |
 | | DeviceAutoShutdownIn | Int | -1 | SpinBox |
