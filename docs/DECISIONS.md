@@ -3,6 +3,8 @@
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
 ## 2026-12-20
+- nagasware is reference only: "we don't do nagasware, we only reference it to develop openpilot". Its UI ideas
+  are ported to openpilot's C++ Qt5 UI by the lineage plan (`docs/eop/05_Features/NAGASWARE_UI_REFERENCE.md`).
 - Driving side: the owner said to go ahead ("just work, I give permission") when asked whether to default to
   left-hand traffic. `DeviceIsRhd` (EOP10's existing "RHD" toggle, now also on NGP10) defaults to 1 (drive on the
   left, as in Thailand). NGP10: `driver_activityd` passes it to modeld as `isRHD`; EOP10+: modeld reads it directly.
