@@ -380,6 +380,8 @@ do not touch them; to move it, the owner sets them aside then runs `git fetch &&
    `RuleChannelConsumer.curvature` blended them with the policy's right-positive curvature and sent the result to
    controlsd, so under DPP lateral authority (PRIMARY_LAT/BOTH) it would have steered the wrong way, and the
    disagreement check compared opposite signs. Fixed in `rule_channel.py` (convert at the boundary), test added.
+   Result: the test passes and is no longer xfail. Scarab drove 173 m in 20 s at 7.1-12.7 m/s, 0 of 400 steps off
+   its lane, through the 56 m curve (asked 0.0191 1/m, road 0.0179), 39 ms per frame on this PC.
    Run: `DISPLAY=:0 OCL_ICD_VENDORS=~/exo-sim/pocl/etc/OpenCL/vendors PYOPENCL_CTX=0 pytest -s exopilot/tests/test_eop10_metadrive_model_loop.py`
 7. **openpilot 1.0 core changes reviewed (2026-12-17)** against `v0.10.0`..`v1.0`: modeld matches 1.0 (action
    decode, smoothing, action_t, desire pulse, output parsing). Ported: 1.0's single-camera warp (big_img uses the road

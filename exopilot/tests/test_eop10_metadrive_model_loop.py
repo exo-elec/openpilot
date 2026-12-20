@@ -54,12 +54,6 @@ def _steer_for_curvature(curvature: float) -> float:
   return float(np.clip(-curvature / CURVATURE_PER_STEER, -1., 1.))
 
 
-XFAIL_REASON = ("2026-12-17: Scarab runs here (~21 ms/frame) and sees its lane, but drifts left on the straight and " +
-                "then stops the car. Inputs match upstream 1.0 (warp, lenses, steer sign, action_t, desire, traffic " +
-                "convention, camera height); MetaDrive's domain gap is not ruled out. See docs/tasks/EOP10.md")
-
-
-@pytest.mark.xfail(strict=False, reason=XFAIL_REASON)
 def test_scarab_drives_metadrive_curve():
   pytest.importorskip('metadrive')
   pytest.importorskip('pyopencl')

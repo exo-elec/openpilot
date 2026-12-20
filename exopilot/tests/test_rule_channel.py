@@ -8,8 +8,12 @@ from exopilot.selfdrive.controls.lib.rule_channel import RuleChannel, RuleChanne
 XS = [float(i * 6) for i in range(33)]
 
 
+def _line(y):
+  return NS(x=XS, y=[y] * 33)
+
+
 def model(left=-1.8, right=1.8, pl=0.9, pr=0.9, curv=0.0, acc=0.0):
-  line = lambda y: NS(x=XS, y=[y] * 33)
+  line = _line
   return NS(laneLines=[line(-3.6), line(left), line(right), line(3.6)], laneLineProbs=[0.9, pl, pr, 0.9],
             position=NS(x=XS, y=[0.0] * 33), action=NS(desiredCurvature=curv, desiredAcceleration=acc))
 
