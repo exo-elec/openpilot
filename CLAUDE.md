@@ -13,6 +13,16 @@ and the stereo/rule-based ADAS stack (`AEB`, `TLSC`, `RCSC`, `SQSC`, `BSD`, `LHL
 `AdaptD`, `SafetyManager`) start on `dev/EOP10`. Read `docs/BRANCH_PURPOSES.md` for every
 branch's purpose and limits before editing; work on the lineage branches directly.
 
+## Working with other agents (owner, 2026-12-20)
+
+- Fetch every remote branch before you start and again before you push: other agents work in parallel.
+- Claim your work in `docs/tasks/WORKING.md` (task, branch, agent, date) and push work in progress to
+  your own branch (`claude/...`, `codex/...`); nothing stays only in a local worktree.
+- Land on `dev/*` by merging forward (`NGP10 -> EOP10 -> 01M -> 02M`); never rebase or force-push them.
+- End each session with a handoff in `docs/tasks/<branch>.md`, and record every owner decision in
+  `docs/BRANCH_PURPOSES.md` ("Owner decisions") and here, so the owner does not repeat it.
+- Base first: prove hardware-independent work on `NGP10` (comma 3 clone, no driver camera), then carry it up.
+
 ## Review
 
 These add to any review or model-routing rules above (for example a local inference stack or a deep-review tier); follow those first.
