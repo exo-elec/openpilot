@@ -444,3 +444,15 @@ def test_plp_horizon_speed_limit_follows_the_car_and_is_dropped_off_the_window()
 
   off_window = proxy.wrap(_Sm(13.80, 100.60))               # far from the window: no limit from it
   assert not off_window.valid['mapdOut']
+
+
+def test_motion_fields_for_navpilots_position_filter():
+  from exopilot.system.plp.companion import build_vehicle_telemetry, motion_fields
+
+  m = motion_fields(standstill=False, monotonic_ms=123456, yaw_rate_radps=0.12345, yaw_rate_std=0.01)
+  assert m == {'standstill': False, 'monotonicMs': 123456, 'yawRateRadps': 0.1235, 'yawRateStd': 0.01}
+  # no valid yaw estimate: the field is left out (unknown), never sent as 0
+  assert 'yawRateRadps' not in motion_fields(standstill=True, monotonic_ms=1)
+  assert 'yawRateRadps' not in motion_fields(standstill=True, monotonic_ms=1, yaw_rate_radps=float('nan'))
+  body = build_vehicle_telemetry(speed_mps=12.0, steering_angle_deg=0.0, extra=m)
+  assert body['speedMps'] == 12.0 and body['yawRateRadps'] == 0.1235 and body['monotonicMs'] == 123456

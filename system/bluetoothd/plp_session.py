@@ -20,7 +20,7 @@ except ImportError:
     Params = None
     Ratekeeper = None
 
-from exopilot.system.plp.companion import build_adas_state, build_vehicle_telemetry
+from exopilot.system.plp.companion import build_adas_state, build_vehicle_telemetry, motion_fields
 
 logger = logging.getLogger('bluetoothd.plp')
 
@@ -83,7 +83,7 @@ class PlpSession:
         if messaging:
             self.pm = messaging.PubMaster(['obdCommand', 'voiceCommandRequest', 'vehicleData'])
             self.sm = messaging.SubMaster([
-                'carState', 'obdState',
+                'carState', 'obdState', 'livePose',
                 'selfdriveState', 'controlsState',
                 'blindSpotAlert', 'radar2d', 'radarCornerTracks',
             ])
@@ -225,6 +225,19 @@ class PlpSession:
                     logger.debug('%s: parked state update error: %s', self._name, e)
             rk.keep_time()
 
+    def _yaw_rate(self) -> dict:
+        """livePose's yaw rate (device z, positive turning right) when it is fresh and valid, else nothing."""
+        try:
+            if not (self.sm.alive.get('livePose') and self.sm.valid.get('livePose')):
+                return {}
+            lp = self.sm['livePose']
+            av = lp.angularVelocityDevice
+            if not (lp.inputsOK and av.valid):
+                return {}
+            return {'yaw_rate_radps': float(av.z), 'yaw_rate_std': float(av.zStd)}
+        except (AttributeError, KeyError):
+            return {}
+
     def _update_parked(self, cs) -> None:
         speed = abs(float(getattr(cs, 'vEgo', 0.0)))
         gear = str(getattr(cs, 'gearShifter', 'unknown')).lower()
@@ -267,6 +280,9 @@ class PlpSession:
                       extra['motorTemp']      = round(obd.motorTemp, 1)
                     if obd.inverterTemp > -40:
                       extra['inverterTemp']   = round(obd.inverterTemp, 1)
+                extra.update(motion_fields(standstill=bool(getattr(cs, 'standstill', False)),
+                                           monotonic_ms=int(time.monotonic() * 1000),
+                                           **self._yaw_rate()))
                 if self._plp_connected():
                     self._plp_sink.send_vehicle_telemetry(
                         build_vehicle_telemetry(

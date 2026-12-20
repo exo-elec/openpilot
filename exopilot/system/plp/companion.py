@@ -306,6 +306,24 @@ def build_vehicle_telemetry(
   return payload
 
 
+def motion_fields(*, standstill: bool, monotonic_ms: int, yaw_rate_radps: float | None = None,
+                  yaw_rate_std: float | None = None) -> dict:
+  """Extra `vehicle.telemetry` fields for NavPilot's position filter (read-only data out of openpilot).
+
+  - `standstill`: the car reports it is stopped.
+  - `monotonicMs`: openpilot's monotonic clock in ms, for spacing samples (`timestamp` is wall clock and can jump).
+  - `yawRateRadps`: positive turning RIGHT (clockwise seen from above, the same sense as a compass heading), from
+    openpilot's livePose (IMU + camera). Left out when openpilot has no valid estimate: missing means unknown, not 0.
+  - `yawRateStd`: its standard deviation, rad/s, when known.
+  """
+  out: dict[str, object] = {'standstill': bool(standstill), 'monotonicMs': int(monotonic_ms)}
+  if yaw_rate_radps is not None and math.isfinite(yaw_rate_radps):
+    out['yawRateRadps'] = round(float(yaw_rate_radps), 4)
+    if yaw_rate_std is not None and math.isfinite(yaw_rate_std) and yaw_rate_std >= 0.0:
+      out['yawRateStd'] = round(float(yaw_rate_std), 4)
+  return out
+
+
 def build_adas_state(
   *,
   enabled: bool,
