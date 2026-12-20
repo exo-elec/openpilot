@@ -60,14 +60,14 @@ def main():
   pm = messaging.PubMaster(['driverMonitoringState'])
   rk = Ratekeeper(1.0 / DT_DMON, print_delay_threshold=None)
   frame = 0
-  is_rhd = params.get_bool("IsRhdDetected")
+  is_rhd = params.get_bool("DeviceIsRhd")
   while True:
     sm.update(0)
     if frame % 20 == 0:
       daemon.monitor.set_policy(params.get("DriverActivityPolicy") or DEFAULT_POLICY)
-      # No driver camera to see which side the wheel is on, so the driving side comes from the IsRhdDetected param.
+      # No driver camera to see which side the wheel is on, so the driving side comes from the DeviceIsRhd param.
       # modeld turns isRHD into the model's traffic_convention input (True = drive on the left, as in Thailand).
-      is_rhd = params.get_bool("IsRhdDetected")
+      is_rhd = params.get_bool("DeviceIsRhd")
     status = daemon.step(sm['carState'], bool(sm['selfdriveState'].enabled))
     pm.send('driverMonitoringState', state_msg(status, sm.all_checks(['carState', 'selfdriveState']), is_rhd))
     rk.keep_time()

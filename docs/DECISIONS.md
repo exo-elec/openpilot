@@ -4,8 +4,9 @@ Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's word
 
 ## 2026-12-20
 - Driving side: the owner said to go ahead ("just work, I give permission") when asked whether to default to
-  left-hand traffic. `IsRhdDetected` now defaults to 1 (drive on the left, as in Thailand); `driver_activityd` passes it
-  to modeld as `isRHD`, which sets the model's traffic_convention. Set it to 0 for a car driven on the right.
+  left-hand traffic. `DeviceIsRhd` (EOP10's existing "RHD" toggle, now also on NGP10) defaults to 1 (drive on the
+  left, as in Thailand). NGP10: `driver_activityd` passes it to modeld as `isRHD`; EOP10+: modeld reads it directly.
+  It sets the model's traffic_convention. Set it to 0 for a car driven on the right.
 - Git: working branches stay local; fetch first; commit, merge forward and push into `dev/*` without asking; no new
   remote branches; never rebase, force-push or delete. "All repos merge forward."
 - Everything written in repos is English. Agents review each other; Tee tests on hardware.

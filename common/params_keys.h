@@ -61,7 +61,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"IsMetric", {PERSISTENT, BOOL}},
     {"IsOffroad", {CLEAR_ON_MANAGER_START, BOOL}},
     {"IsOnroad", {PERSISTENT, BOOL}},
-    {"IsRhdDetected", {PERSISTENT, BOOL, "1"}},  // driving side for the model (no driver camera to detect it): 1 = drive on the left, as in Thailand
+    {"IsRhdDetected", {PERSISTENT, BOOL}},
     {"IsReleaseBranch", {CLEAR_ON_MANAGER_START, BOOL}},
     {"IsTakingSnapshot", {CLEAR_ON_MANAGER_START, BOOL}},
     {"IsTestedBranch", {CLEAR_ON_MANAGER_START, BOOL}},
@@ -92,6 +92,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AlertSoundMode", {PERSISTENT, INT, "0"}},
     {"UIHideHudSpeedKph", {PERSISTENT, INT, "0"}},
     {"UIBrightness", {PERSISTENT, INT, "0"}},
+    {"DeviceIsRhd", {PERSISTENT, BOOL, "1"}},  // driving side, no driver camera to detect it: 1 = right-hand drive car, drives on the left (Thailand)
     {"DeviceModelSelected", {PERSISTENT, STRING, ""}},
     {"VehicleModelList", {CLEAR_ON_MANAGER_START, STRING, "[]"}},
     {"LatALCC", {PERSISTENT, BOOL, "0"}},
