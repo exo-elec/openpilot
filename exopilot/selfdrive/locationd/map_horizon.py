@@ -33,6 +33,9 @@ class BadHorizon(ValueError):
   pass
 
 
+# Lane numbers (`Maneuver.lane_hint`, the recommended lanes in `MapHorizon.lanes`) count from the LEFTMOST lane, 0, as
+# NavPilot sends them (PLP_V5_SPEC.md). `lane_hint` lists every lane that can take the maneuver; empty means the map has
+# no lane data there, never "any lane". openpilot only parses them today: no controller acts on lane numbers yet.
 @dataclass(frozen=True)
 class Maneuver:
   s: float
@@ -104,6 +107,8 @@ class MapHorizon:
       limits = tuple(sorted(((float(x['s']), float(x['kph'])) for x in d.get('speed_limits', [])), key=lambda t: t[0]))
     except (ValueError, KeyError, TypeError) as e:
       raise BadHorizon(f'bad maneuver, lane or limit: {e}') from e
+    if any(n < 0 for m in maneuvers for n in m.lane_hint) or any(c < 0 or any(n < 0 for n in r) for _, c, r in lanes):
+      raise BadHorizon('a negative lane number or count')
     for m in maneuvers:
       if not start_s - 1.0 <= m.s <= start_s + length_m + 1.0:
         raise BadHorizon(f'a maneuver at s={m.s} is outside the window')
