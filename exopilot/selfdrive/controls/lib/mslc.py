@@ -1,12 +1,17 @@
 """MSLC - Map Speed Limit Controller (posted limit from OSM map data or the navigation limit, per-range offsets, confirmation).
 
 Moved from EOP10's `selfdrive/controls/lib/mslc.py` and the SpeedLimitOffset/SpeedLimitConfirmation helpers of `speed_utils.py`,
-logic unchanged (golden-tested against recorded outputs of the original). Configuration is passed in instead of read from Params.
-Behaviour to know: `_calculate_target` returns None while the car is more than 10 km/h ABOVE the target (read as a driver override),
-so MSLC does not slow a car that is well over a new, lower limit. The target is a cap: callers take the minimum with the cruise speed.
+Configuration is passed in instead of read from Params. Behaviour to know: the limit also applies when the car is far above it (the original
+gave up more than 10 km/h over, so a drop from 90 to 60 was ignored); a gas press suspends it for 10 s. The target is a cap: callers take
+the minimum with the cruise speed.
 Pure: no cereal, no Params.
 """
 from __future__ import annotations
+
+import math
+
+MAX_OFFSET_KPH = 30.0
+MIN_SPEED_LIMIT_MS = 5.0 / 3.6  # 5 km/h safe lower floor after negative offset
 
 class SpeedLimitOffset:
   """Per-speed-range offset calculator (merged from FrogPilot SLC).
@@ -26,7 +31,12 @@ class SpeedLimitOffset:
     """Per-bucket offsets in km/h (what the SLCOffset1..7 params hold); missing or invalid entries are 0."""
     for i in range(len(self._offsets)):
       try:
-        self._offsets[i] = float(offsets_kph[i]) * (1000.0 / 3600.0) if i < len(offsets_kph) and offsets_kph[i] is not None else 0.0
+        if i < len(offsets_kph) and offsets_kph[i] is not None:
+          val = float(offsets_kph[i])
+          val = max(-MAX_OFFSET_KPH, min(MAX_OFFSET_KPH, val)) if math.isfinite(val) else 0.0
+          self._offsets[i] = val * (1000.0 / 3600.0)
+        else:
+          self._offsets[i] = 0.0
       except (ValueError, TypeError):
         self._offsets[i] = 0.0
 
@@ -67,10 +77,11 @@ class SpeedLimitConfirmation:
 
   def update(self, new_limit_ms: float | None, driver_overriding: bool, now: float) -> float | None:
     """Return the speed limit to apply, or None if not confirmed yet."""
-    if new_limit_ms is None:
+    if new_limit_ms is None or not math.isfinite(float(new_limit_ms)) or not math.isfinite(float(now)):
       self._confirmed_limit_ms = None
       self._unconfirmed_limit_ms = None
       return None
+    new_limit_ms = float(new_limit_ms)
 
     if self._confirmed_limit_ms is None:
       self._confirmed_limit_ms = new_limit_ms
@@ -131,6 +142,8 @@ class MSLC:
     self.enabled = enabled
     self.state = self.STATE_DISABLED
     self.current_limit = None
+    self.upcoming_limit = None
+    self.distance_to_limit = float('inf')
     self.target_speed = None
     self.override_time = 0.0
     self.frame = 0
@@ -146,20 +159,17 @@ class MSLC:
     if current_limit is None:
       return None
 
-    # Per-speed-range offset (m/s)
+    # Per-speed-range offset (m/s), floored to safe positive minimum
     limit_ms = current_limit / 3.6
     offset_ms = self._offset.get_offset_ms(limit_ms)
-    target_ms = limit_ms + offset_ms
+    target_ms = max(MIN_SPEED_LIMIT_MS, limit_ms + offset_ms)
 
     # Lookahead: start slowing for upcoming lower limit
-    if upcoming_limit < current_limit and distance < self.LOOKAHEAD_DISTANCE:
+    if (upcoming_limit is not None and upcoming_limit < current_limit
+        and math.isfinite(distance) and 0.0 <= distance < self.LOOKAHEAD_DISTANCE):
       blend = max(0.0, min(1.0, 1.0 - (distance / self.LOOKAHEAD_DISTANCE)))
-      upcoming_ms = upcoming_limit / 3.6 + self._offset.get_offset_ms(upcoming_limit / 3.6)
+      upcoming_ms = max(MIN_SPEED_LIMIT_MS, upcoming_limit / 3.6 + self._offset.get_offset_ms(upcoming_limit / 3.6))
       target_ms = target_ms * (1.0 - blend) + upcoming_ms * blend
-
-    # Don't suggest speed increase if already significantly above (user override)
-    if v_ego_kmh > (target_ms * 3.6) + 10:
-      return None
 
     return target_ms * 3.6
 
@@ -171,31 +181,49 @@ class MSLC:
     if not self.enabled:
       return None, self.STATE_DISABLED
 
-    if driver_overriding and self.state == self.STATE_ACTIVE:
-      self.state = self.STATE_OVERRIDDEN
-      self.override_time = t
+    limit_f = float(limit_ms)
+    next_f = float(next_limit_ms)
+    dist_f = float(next_distance_m)
+    v_f = float(v_ego)
+    t_f = float(t)
+    nav_f = float(nav_speed_limit_ms)
+    if not (math.isfinite(v_f) and math.isfinite(t_f)):
+      return None, self.state
 
-    if self.state == self.STATE_OVERRIDDEN and t - self.override_time > self.OVERRIDE_TIMEOUT:
-      self.state = self.STATE_ACTIVE
-
-    current_limit = round(limit_ms * 3.6) if limit_ms > 0 else None
+    current_limit = round(limit_f * 3.6) if (math.isfinite(limit_f) and limit_f > 0.0) else None
     upcoming_limit, distance = current_limit, float('inf')
-    if next_limit_ms > 0:
-      upcoming_limit, distance = round(next_limit_ms * 3.6), float(next_distance_m)
-    if current_limit is None and nav_speed_limit_ms > 0:
-      current_limit = int(nav_speed_limit_ms * 3.6)
+    if math.isfinite(next_f) and next_f > 0.0 and math.isfinite(dist_f) and dist_f >= 0.0:
+      upcoming_limit, distance = round(next_f * 3.6), dist_f
+    if current_limit is None and math.isfinite(nav_f) and nav_f > 0.0:
+      current_limit = int(nav_f * 3.6)
       upcoming_limit = current_limit
       distance = float("inf")
 
     if current_limit is None:
       self.state = self.STATE_NO_DATA
+      self.upcoming_limit = None
       self.distance_to_limit = float('inf')
-      self._confirmation.update(None, driver_overriding, t)
+      self._confirmation.update(None, driver_overriding, t_f)
       return None, self.state
 
     self.current_limit = current_limit
     self.upcoming_limit = upcoming_limit
     self.distance_to_limit = distance
+
+    # Discrete posted limit for confirmation (avoid resetting 30s timer during smooth lookahead blend)
+    discrete_ms = max(MIN_SPEED_LIMIT_MS, current_limit / 3.6 + self._offset.get_offset_ms(current_limit / 3.6))
+
+    # If a lower/higher limit is waiting for driver gas confirmation, confirm it before entering override.
+    if driver_overriding and self._confirmation.is_unconfirmed():
+      self._confirmation.update(discrete_ms, True, t_f)
+
+    if driver_overriding and self.state in (self.STATE_ACTIVE, self.STATE_OVERRIDDEN):
+      self.state = self.STATE_OVERRIDDEN
+      self.override_time = t_f
+
+    if self.state == self.STATE_OVERRIDDEN and t_f - self.override_time > self.OVERRIDE_TIMEOUT:
+      self.state = self.STATE_ACTIVE
+
     if self.state == self.STATE_OVERRIDDEN:
       return None, self.state
     self.state = self.STATE_ACTIVE
@@ -208,17 +236,17 @@ class MSLC:
       self._prev_alert_text = self._alert_text      # `alert_text` carries the latest change notice for the caller
     self._prev_limit = current_limit
 
-    # Calculate raw target with per-range offsets
-    v_ego_kmh = v_ego * 3.6
+    # Apply confirmation on the discrete posted limit, then blend lookahead if active
+    confirmed_discrete = self._confirmation.update(discrete_ms, driver_overriding, t_f)
+    if confirmed_discrete is None:
+      return None, self.state
+
+    v_ego_kmh = v_f * 3.6
     target_kmh = self._calculate_target(v_ego_kmh, current_limit, upcoming_limit, distance)
     if target_kmh is None:
       return None, self.state
 
-    # Apply confirmation logic
-    target_ms = target_kmh / 3.6
-    confirmed_ms = self._confirmation.update(target_ms, driver_overriding, t)
-    if confirmed_ms is None:
-      return None, self.state
-
-    self.target_speed = confirmed_ms
+    # If confirmation is holding the previous limit, stay at confirmed_discrete; otherwise apply lookahead blend
+    target_ms = min(confirmed_discrete, target_kmh / 3.6) if abs(confirmed_discrete - discrete_ms) < 1e-6 else confirmed_discrete
+    self.target_speed = target_ms
     return self.target_speed, self.state
