@@ -66,3 +66,11 @@ def test_lowering_the_ceiling_takes_effect_at_once():
   run(d, sit(cut_in_risk=True), Mode.PRIMARY_BOTH, 1.0)
   assert d.update(sit(cut_in_risk=True), Mode.SHADOW, 0.05).mode == Mode.SHADOW
   assert d.update(sit(cut_in_risk=True), 99, 0.05).mode <= Mode.PRIMARY_BOTH
+
+
+def test_a_safety_case_gets_braking_authority_at_once_even_from_primary_lat():
+  """PRIMARY_LAT is numerically above PRIMARY_LONG and SUPERVISE but leaves accel to the policy: a cut-in is not a de-escalation."""
+  for danger, mode in ((dict(cut_in_risk=True), Mode.PRIMARY_LONG), (dict(lead_gap_m=15.0), Mode.SUPERVISE)):
+    d = DPP()
+    assert run(d, sit(large_alongside=True), Mode.PRIMARY_BOTH, 3.0).mode == Mode.PRIMARY_LAT
+    assert run(d, sit(large_alongside=True, **danger), Mode.PRIMARY_BOTH, 0.2).mode == mode
