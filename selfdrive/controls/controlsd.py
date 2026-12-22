@@ -213,7 +213,7 @@ class Controls:
     else:
       self._soc_proposal = None
     if proposals:
-      new_desired_curvature += arbitrate(proposals, *lane_room(model_v2)).offset_m * BIAS_PER_METER
+      new_desired_curvature -= arbitrate(proposals, *lane_room(model_v2)).offset_m * BIAS_PER_METER  # left-positive too
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
 
     actuators.curvature = self.desired_curvature

@@ -66,6 +66,14 @@ def _run(c, n=1):
   return CC
 
 
+@pytest.mark.parametrize("side,sign", [("rightBlindspot", -1), ("leftBlindspot", 1)])
+def test_soc_moves_the_command_away_from_the_neighbour(controls, side, sign):
+  c, sm = controls(SOCControllerEnabled=True)
+  setattr(sm['carState'], side, True)
+  CC = _run(c, 400)
+  assert CC.latActive and CC.actuators.curvature * sign > 1e-5  # curvature is right-positive
+
+
 @pytest.mark.parametrize("right_edge,sign", [(True, -1), (False, 1)])
 def test_red_moves_the_command_away_from_the_road_edge(controls, right_edge, sign):
   c, sm = controls(RedControllerEnabled=True)
