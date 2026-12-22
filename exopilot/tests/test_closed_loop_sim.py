@@ -123,7 +123,6 @@ def test_braking_is_not_released_in_one_step_mid_cut_in(kind):
   assert r['fault_accel_step'] <= LIMITS['accel_step']
 
 
-@pytest.mark.xfail(strict=True, reason='pathd.PathD.step: a stale gridObjects reads as free room, so the car nudges toward an obstacle it had measured')
 def test_a_stale_grid_does_not_open_the_side_it_had_closed():
   sc = scenarios()['bike_and_barrier']
   assert simulate(sc, BOTH)['min_barrier'] >= LIMITS['min_barrier']
@@ -157,7 +156,6 @@ def test_hard_braking_lead_gets_the_rule_channels_earlier_braking():
   assert r['overlap_s'] == 0.0
 
 
-@pytest.mark.xfail(strict=True, reason='controlsd.py: RED curvature_nudge() is left positive but is added to the right-positive desired curvature')
 @pytest.mark.parametrize('side', (1, -1))
 def test_road_edge_nudge_moves_away_from_the_edge(side):
   """RED's output through controlsd's own line (read from the source, so the test follows a fix on either side)."""
