@@ -86,7 +86,7 @@ int OffroadAlert::refresh() {
       alerts[key] = l;
       l->setMargin(60);
       l->setWordWrap(true);
-      l->setStyleSheet(severity
+      l->setStyleSheet(severity > 0
           ? QString("background-color: %1; color: %2; border-radius: 12px;").arg(theme::DANGER.name(), theme::TEXT_ON_ACCENT.name())
           : QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 12px;").arg(theme::SURFACE_ELEVATED.name(), theme::TEXT_PRIMARY.name(), theme::BORDER.name()));
       scrollable_layout->addWidget(l);

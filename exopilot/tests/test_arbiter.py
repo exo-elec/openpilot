@@ -1,4 +1,6 @@
-from exopilot.selfdrive.controls.lib.arbiter import MAX_OFFSET_M, Proposal, arbitrate
+import math
+
+from exopilot.selfdrive.controls.lib.arbiter import MAX_OFFSET_M, Proposal, arbitrate, merge_curvature
 
 
 def test_speed_is_the_minimum_and_never_raised():
@@ -33,3 +35,9 @@ def test_non_finite_offsets_ignored_and_empty():
   assert r.offset_m == 0.1
   r = arbitrate([], 0.5, 0.5)
   assert r.offset_m == 0.0 and r.speed_cap is None and not r.conflict
+
+
+def test_road_edge_and_offset_requests_cancel_or_take_the_larger_never_add():
+  assert merge_curvature(0.001, -0.0004) == 0.0
+  assert merge_curvature(0.001, 0.0004) == 0.001 and merge_curvature(-0.0002, -0.0004) == -0.0004
+  assert merge_curvature(math.nan, 0.0004) == 0.0004 and merge_curvature(0.0, 0.0) == 0.0

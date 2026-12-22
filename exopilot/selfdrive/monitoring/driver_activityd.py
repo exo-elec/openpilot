@@ -7,7 +7,7 @@ Drop-in for `dmonitoringd`: same message, same 20 Hz, so `selfdrived` (events), 
 """
 import cereal.messaging as messaging
 from cereal import log
-from openpilot.common.realtime import DT_DMON, Ratekeeper
+from openpilot.common.realtime import DT_DMON, Ratekeeper, config_realtime_process
 from exopilot.selfdrive.controls.lib.driver_activity import DEFAULT_POLICY, DriverActivityMonitor, MonitorStatus
 
 EventName = log.OnroadEvent.EventName
@@ -46,17 +46,26 @@ class DriverActivityD:
   def __init__(self, policy: str = DEFAULT_POLICY):
     self.monitor = DriverActivityMonitor(policy, DT_DMON)
 
-  def step(self, CS, enabled: bool) -> MonitorStatus:
-    return self.monitor.update(CS.vEgo, enabled, bool(CS.standstill), driver_engaged(CS))
+  def step(self, CS, enabled: bool, fresh: bool = True) -> MonitorStatus:
+    """`fresh` False (carState or selfdriveState missing): keep draining, and let no old wheel or pedal press refill."""
+    return self.monitor.update(CS.vEgo, enabled, bool(CS.standstill), fresh and driver_engaged(CS))
+
+
+def steering_or_engaged(sm) -> bool:
+  """openpilot drives, or ALCC steers alone: the driver is watched in both."""
+  return bool(sm['selfdriveState'].enabled or (sm.alive['controlsState'] and sm['controlsState'].alccActive))
 
 
 def main():
   from openpilot.common.params import Params
+  config_realtime_process([0, 1, 2, 3], 5)  # as dmonitoringd
   params = Params()
   policy = (params.get("DriverActivityPolicy") or DEFAULT_POLICY)
   policy = policy.decode() if isinstance(policy, bytes) else str(policy)
   daemon = DriverActivityD(policy)
-  sm = messaging.SubMaster(['carState', 'selfdriveState'], frequency=1.0 / DT_DMON)
+  # controlsState only adds ALCC: a missing one must not make the monitor's own output invalid
+  sm = messaging.SubMaster(['carState', 'selfdriveState', 'controlsState'], ignore_alive=['controlsState'], ignore_valid=['controlsState'],
+                           ignore_avg_freq=['controlsState'], frequency=1.0 / DT_DMON)
   pm = messaging.PubMaster(['driverMonitoringState'])
   rk = Ratekeeper(1.0 / DT_DMON, print_delay_threshold=None)
   frame = 0
@@ -68,8 +77,9 @@ def main():
       # No driver camera to see which side the wheel is on, so the driving side comes from the DeviceIsRhd param.
       # modeld turns isRHD into the model's traffic_convention input (True = drive on the left, as in Thailand).
       is_rhd = params.get_bool("DeviceIsRhd")
-    status = daemon.step(sm['carState'], bool(sm['selfdriveState'].enabled))
-    pm.send('driverMonitoringState', state_msg(status, sm.all_checks(['carState', 'selfdriveState']), is_rhd))
+    fresh = sm.all_checks(['carState', 'selfdriveState'])
+    status = daemon.step(sm['carState'], steering_or_engaged(sm), fresh)
+    pm.send('driverMonitoringState', state_msg(status, fresh, is_rhd))
     rk.keep_time()
     frame += 1
 

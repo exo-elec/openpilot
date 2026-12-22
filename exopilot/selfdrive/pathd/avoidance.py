@@ -71,6 +71,7 @@ from cereal import log
 
 from openpilot.system.hardware import HARDWARE
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from exopilot.selfdrive.pathd.grid_hazard import GridHazard, path_ahead
 from exopilot.selfdrive.pathd.track import ObjectTracker
 from exopilot.selfdrive.controls.lib.predict import predict as predict_clusters
 from exopilot.selfdrive.controls.lib.speed_reduction import compute_speed_reduction as _shared_speed_reduction
@@ -163,6 +164,9 @@ class OccupancyGridView:
 
     if occ_layer is None or not occ_layer.data:
       raise ValueError("Occupancy layer missing in occupancyGrid")
+    scales = [v for layer in (occ_layer, cost_layer) if layer is not None for v in (layer.scale, layer.offset)]
+    if width <= 0 or height <= 0 or resolution <= 0.0 or not all(math.isfinite(v) for v in (resolution, origin_x, origin_y, *scales)):
+      raise ValueError("occupancyGrid has no usable geometry or scale")
 
     occ_raw = np.frombuffer(occ_layer.data, dtype=np.uint8, count=width * height)
     occ = occ_raw.reshape((height, width)).astype(np.float32)
@@ -238,7 +242,7 @@ class OccupancyGridView:
     """First trajectory point whose swept ego footprint (`lat +/- half_width_m`,
     after Autoware `costmap_generator` vehicle footprint checking) hits a cell
     with `score >= score_threshold`. Pass `half_width_m=0.0` for centerline-only."""
-    if not distances or not laterals:
+    if len(distances) == 0 or len(laterals) == 0:
       return None
     if half_width_m > 0.0:
       step = max(0.25, self.resolution * 0.9)
@@ -488,10 +492,11 @@ class PathD:
         'drivableArea',       # surfaced: BEV drivable area for planning
         'mapdOut',            # offline mapd: speed limits, matched way
         'mapdExtendedOut',    # offline mapd: road path ahead (500m long-horizon planner)
+        'radar2d',            # side radar health: no nudge toward a silent side
         'modelV2', 'radarState', 'stereoObjects',   # shared planner (exopilot.selfdrive.pathd.pathd): policy, radar leads, gridd's fused objects
       ],
       poll='modelV2',   # one pass per model frame (20 Hz): the filters and timers below assume it
-      ignore_alive=['modelV2', 'radarState', 'stereoObjects'],
+      ignore_alive=['modelV2', 'radarState', 'stereoObjects', 'radar2d'],
     )
 
     try:
@@ -548,6 +553,8 @@ class PathD:
     nudge_enabled = self.params.get_bool("NudgeEnabled")
     self._stereo_enabled: bool = stereo_enabled and nudge_enabled
     self._grid_tracks: list[Any] = []
+    self._grid_hazard = GridHazard()
+    self._grid_hazard_dt: float | None = None   # time since the previous grid, while a new one waits to be tracked
 
     # Lateral offset controller for fast-closing objects
     self._soc_ctrl = SOC()
@@ -704,14 +711,15 @@ class PathD:
 
     return (False, "safe")
 
-  def _check_grid_collision(self, trajectory_x: list[float], trajectory_y: list[float], grid_view: OccupancyGridView | None) -> tuple[bool, str]:
+  def _check_grid_collision(self, trajectory_x, trajectory_y, grid_view: OccupancyGridView | None, ego_velocity: float) -> tuple[bool, str]:
     """
-    Check if trajectory collides with occupancy grid obstacles (CRITICAL safety check).
+    Check whether an obstacle on our path needs firm braking now (CRITICAL safety check), see grid_hazard.py.
 
     Args:
       trajectory_x: Forward positions in trajectory (meters)
-      trajectory_y: Lateral positions in trajectory (meters)
+      trajectory_y: Lateral positions in trajectory (meters, right positive), from the present curvature
       grid_view: Occupancy grid from gridd
+      ego_velocity: m/s
 
     Returns:
       (collision: bool, reason: str)
@@ -719,22 +727,18 @@ class PathD:
     if grid_view is None:
       return (False, "no_grid")
 
-    GRID_COLLISION_THRESHOLD = 0.7  # High confidence obstacles only
-    hit = grid_view.first_high_score_along_path(
-      trajectory_x,
-      trajectory_y,
-      score_threshold=GRID_COLLISION_THRESHOLD,
-      max_distance=None,
-      half_width_m=PATH_WIDTH / 2.0,
-    )
-    if hit is not None:
-      dist, hit_lat, score = hit
-      return (True, f"grid_obstacle x={dist:.1f} y={hit_lat:.1f} score={score:.2f}")
-
-    return (False, "safe")
+    if self.sm.valid['modelV2']:
+      position = self.sm['modelV2'].position
+      trajectory_y = path_ahead(trajectory_x, trajectory_y, position.x, position.y)
+    if self._grid_hazard_dt is not None:
+      self._grid_hazard.track(grid_view, trajectory_x, trajectory_y, self._grid_hazard_dt)
+      self._grid_hazard_dt = None
+    reason = self._grid_hazard.check(grid_view, trajectory_x, trajectory_y, PATH_WIDTH / 2.0, ego_velocity, time.monotonic())
+    return (False, "safe") if reason is None else (True, f"grid_obstacle {reason}")
 
   def _validate_trajectory_safety(
-    self, trajectory_x: list[float], trajectory_y: list[float], ground_objects, grid_view: OccupancyGridView | None
+    self, trajectory_x: list[float], trajectory_y: list[float], ground_objects, grid_view: OccupancyGridView | None,
+    ego_velocity: float,
   ) -> tuple[bool, str, str]:
     """
     Multi-layer safety validation for lead trajectory.
@@ -751,6 +755,7 @@ class PathD:
       trajectory_y: Lateral positions (meters from center)
       ground_objects: groundObjects message
       grid_view: Occupancy grid from gridd
+      ego_velocity: m/s
 
     Returns:
       (is_safe: bool, reason: str, alert_level: str)
@@ -770,7 +775,7 @@ class PathD:
       return (False, f"corridor_boundary: {corridor_reason}", "critical")
 
     # Layer 2: Grid obstacle collision (CRITICAL - reject trajectory)
-    grid_collision, grid_reason = self._check_grid_collision(trajectory_x, trajectory_y, grid_view)
+    grid_collision, grid_reason = self._check_grid_collision(trajectory_x, trajectory_y, grid_view, ego_velocity)
     if grid_collision:
       return (False, f"grid_obstacle: {grid_reason}", "critical")
 
@@ -811,6 +816,7 @@ class PathD:
         now_track = time.monotonic()
         track_dt = max(0.0, now_track - self._last_track_time)
         self._last_track_time = now_track
+        self._grid_hazard_dt = (self._grid_hazard_dt or 0.0) + track_dt
         # EOP: Only run tracker if enabled
         if self._tracker_enabled and self._tracker is not None:
           try:
@@ -880,6 +886,8 @@ class PathD:
       grid_view = self.grid_view
     if grid_view is None:
       self._grid_tracks = []  # Expired/invalid grid cannot keep supplying fresh tracks.
+      self._grid_hazard.reset()
+      self._grid_hazard_dt = None
 
     # stereoGround stale check
     stereo_ground_valid = (self._stereo_ground_last_time > 0 and
@@ -893,7 +901,7 @@ class PathD:
 
     # Build nav_data from navInstruction cereal message (NAVD v2)
     nav_data = None
-    if self.sm.valid.get('navInstruction', False):
+    if self.sm.valid.get('navInstruction', False) and self.sm.alive.get('navInstruction', False):
         nav_data = _nav_data_from_cereal(self.sm['navInstruction'])
 
     # Tracked objects come from internal gridd-based tracker (track.py)
@@ -1042,6 +1050,7 @@ class PathD:
       self.last_speed_reduction = speed_reduction
     else:
       speed_reduction = float('inf')
+      self.last_speed_reduction = 0.0  # the next reduction starts from zero, not from an old one
 
     # Apply lane change blocked emergency brake if needed
     # EOP: Only apply emergency braking if AEB is enabled
@@ -1053,7 +1062,7 @@ class PathD:
 
     # Trajectory safety validation (road boundaries + grid obstacles)
     is_safe, safety_reason, safety_alert = self._validate_trajectory_safety(
-      path_x, path_y, ground_objects, grid_view
+      path_x, path_y, ground_objects, grid_view, ego_velocity
     )
     trajectory_safety_reason = safety_reason
 
@@ -1157,7 +1166,7 @@ class PathD:
     speed_adjustments = []
     if math.isfinite(speed_reduction):
       # Have speed reduction - apply with distance-based fade
-      if path_x:
+      if len(path_x):
         for i in range(num_points):
           # Get distance at this trajectory point
           dist = path_x[i] if i < len(path_x) else 0.0

@@ -62,6 +62,15 @@ MIN_LINE_PROB = 0.5
 LOOKAHEAD_IDX = 5          # modelV2 lane line point used for the room (a few metres ahead)
 
 
+def merge_curvature(red: float, soc: float) -> float:
+  """One curvature delta from the road-edge nudge and the offset bias: opposite requests cancel, equal ones do not add up."""
+  red = red if math.isfinite(red) else 0.0
+  soc = soc if math.isfinite(soc) else 0.0
+  if red * soc < 0.0:
+    return 0.0
+  return red if abs(red) >= abs(soc) else soc
+
+
 def lane_room(model) -> tuple[float, float]:
   """(room_left, room_right) in metres we may shift inside the lane, from modelV2 lane lines.
 
@@ -70,9 +79,12 @@ def lane_room(model) -> tuple[float, float]:
   """
   try:
     lines, probs = model.laneLines, model.laneLineProbs
-    left, right = lines[1].y[LOOKAHEAD_IDX], lines[2].y[LOOKAHEAD_IDX]
-  except (AttributeError, IndexError):
+    left, right = float(lines[1].y[LOOKAHEAD_IDX]), float(lines[2].y[LOOKAHEAD_IDX])
+    prob_left, prob_right = float(probs[1]), float(probs[2])
+  except (AttributeError, IndexError, TypeError, ValueError):
     return 0.0, 0.0
-  room_left = max(0.0, -left - EGO_HALF_WIDTH_M - LINE_MARGIN_M) if probs[1] >= MIN_LINE_PROB and left < 0 else 0.0
-  room_right = max(0.0, right - EGO_HALF_WIDTH_M - LINE_MARGIN_M) if probs[2] >= MIN_LINE_PROB and right > 0 else 0.0
+  room_left = (max(0.0, -left - EGO_HALF_WIDTH_M - LINE_MARGIN_M)
+               if math.isfinite(left) and math.isfinite(prob_left) and prob_left >= MIN_LINE_PROB and left < 0 else 0.0)
+  room_right = (max(0.0, right - EGO_HALF_WIDTH_M - LINE_MARGIN_M)
+                if math.isfinite(right) and math.isfinite(prob_right) and prob_right >= MIN_LINE_PROB and right > 0 else 0.0)
   return room_left, room_right

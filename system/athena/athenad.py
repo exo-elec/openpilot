@@ -341,10 +341,10 @@ def _do_upload(upload_item: UploadItem, callback: Callable = None) -> requests.R
 @dispatcher.add_method
 def setNavDestination(latitude: float, longitude: float) -> dict[str, int | str]:
   # as upstream openpilot's athenad (nav alpha, #39066): finite, in range
-  if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (latitude, longitude)) or \
-     not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+  if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (latitude, longitude)) or \
+     not (-85.0511 <= latitude <= 85.0511 and -180 <= longitude <= 180):
     return {"success": 0, "error": "Invalid destination coordinates"}
-  Params().put("NavDestination", {"latitude": latitude, "longitude": longitude})
+  Params().put("NavDestination", {"latitude": float(latitude), "longitude": float(longitude)})
   return {"success": 1}
 
 

@@ -226,7 +226,9 @@ public:
   }
 
   void setCheckedButton(int id) {
-    button_group->button(id)->setChecked(true);
+    if (auto *btn = button_group->button(id)) {
+      btn->setChecked(true);
+    }
   }
 
 signals:
@@ -256,7 +258,11 @@ public:
 
   void refresh() {
     int value = atoi(params.get(key).c_str());
-    button_group->button(value)->setChecked(true);
+    int n = button_group->buttons().size();
+    if (value < 0 || value >= n) {
+      value = 0;
+    }
+    setCheckedButton(value);
   }
 
   void showEvent(QShowEvent *event) override {

@@ -25,7 +25,7 @@ from exopilot.selfdrive.controls.lib.driver_activity import monitoring_force_dec
 from exopilot.selfdrive.controls.lib.dlat import DLAT, DLATSuggestion
 from exopilot.selfdrive.controls.lib.red import RED, curvature_nudge
 from exopilot.selfdrive.controls.lib.alcc import ALCCInput, ALCC, BrakeMode
-from exopilot.selfdrive.controls.lib.lateral_authorization import lateral_authorized
+from exopilot.selfdrive.controls.lib.lateral_authorization import car_steering_ok, event_disables, lateral_authorized
 from openpilot.selfdrive.controls.lib.radar_zones import RadarZoneMonitor, ZoneSide
 from openpilot.selfdrive.controls.lib.side_units import SideUnits, SideUnitsCache, read_installed_pairs
 from openpilot.selfdrive.controls.lib.aeb import AEB
@@ -38,6 +38,8 @@ LaneChangeState = log.LaneChangeState
 ButtonType = car.CarState.ButtonEvent.Type
 ALCC_ENGAGE_BUTTONS = (ButtonType.lkas, ButtonType.setCruise, ButtonType.resumeCruise)
 LaneChangeDirection = log.LaneChangeDirection
+Gear = car.CarState.GearShifter
+ALCC_GEARS = (Gear.drive, Gear.sport, Gear.low, Gear.eco, Gear.manumatic, Gear.brake)
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
@@ -147,16 +149,17 @@ class Controls:
     # Update VehicleModel — apply CAT corrections if confident
     lp = self.sm['liveParameters']
     cat_status = self.cat.update(self.sm)
-    if cat_status.adaptive:
-      x  = max(cat_status.stiffness_factor, 0.1)
-      sr = max(cat_status.steer_ratio, 0.1)
-    else:
-      x  = max(lp.stiffnessFactor, 0.1)
-      sr = max(lp.steerRatio, 0.1)
+    x = max(lp.stiffnessFactor, 0.1) if math.isfinite(lp.stiffnessFactor) else 1.0
+    sr = max(lp.steerRatio, 0.1) if math.isfinite(lp.steerRatio) else self.CP.steerRatio
+    if cat_status.adaptive and math.isfinite(cat_status.stiffness_factor) and math.isfinite(cat_status.steer_ratio):
+      x, sr = max(cat_status.stiffness_factor, 0.1), max(cat_status.steer_ratio, 0.1)
     self.VM.update_params(x, sr)
 
-    steer_angle_without_offset = math.radians(CS.steeringAngleDeg - lp.angleOffsetDeg)
-    self.curvature = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, lp.roll)
+    angle_offset = lp.angleOffsetDeg if math.isfinite(lp.angleOffsetDeg) else 0.0
+    roll = lp.roll if math.isfinite(lp.roll) else 0.0
+    steer_angle_without_offset = math.radians(CS.steeringAngleDeg - angle_offset)
+    curv = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, roll)
+    self.curvature = curv if math.isfinite(curv) else 0.0
 
     # Update Torque Params
     if self.CP.lateralTuning.which() == 'torque':
@@ -262,19 +265,18 @@ class Controls:
     # Panda's live authorization.
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
     calibrated = self.sm['liveCalibration'].calStatus == log.LiveCalibrationData.Status.calibrated
-    gear_ok = CS.gearShifter not in (car.CarState.GearShifter.park,
-                                     car.CarState.GearShifter.neutral,
-                                     car.CarState.GearShifter.reverse)
-    safety_ok = not (CS.steerFaultTemporary or CS.steerFaultPermanent or
-                     CS.seatbeltUnlatched or CS.doorOpen)
+    gear_ok = CS.gearShifter in ALCC_GEARS
+    immediate_event, soft_event = event_disables(self.sm['onroadEvents'])
+    safety_ok = (not self.CP.passive and car_steering_ok(CS) and not immediate_event and
+                 self.sm.alive['modelV2'] and self.sm.alive['selfdriveState'])
     self.alcc_status = self.alcc.update(ALCCInput(
       feature_enabled=self.alcc_enabled,
       engage_request=CS.cruiseState.available,
       user_disable=not CS.cruiseState.available,
       immediate_disable=not safety_ok,
-      soft_disable=self.sm['selfdriveState'].state == State.softDisabling,
+      soft_disable=soft_event or self.sm['selfdriveState'].state == State.softDisabling,
       pause_condition=standstill and not self.CP.steerAtStandstill,
-      steering_override=abs(CS.steeringTorque) > 1.0,
+      steering_override=CS.steeringPressed or CS.steeringDisengage or abs(CS.steeringTorque) > 1.0,
       calibrated=calibrated,
       gear_ok=gear_ok,
       safety_ok=safety_ok,
@@ -364,15 +366,21 @@ class Controls:
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
-    new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    model_curv = model_v2.action.desiredCurvature
+    new_desired_curvature = model_curv if (CC.latActive and math.isfinite(model_curv)) else self.curvature
+    if not math.isfinite(self.desired_curvature):
+      self.desired_curvature = self.curvature
     # shared parallel rule channel (pathadjustd + DPP): policy curvature unless DPP gave it lateral authority
     new_desired_curvature = apply_curvature(self.rule_consumer, self.sm, new_desired_curvature, CC.latActive,
                                             CS.steeringPressed or CS.brakePressed or CS.gasPressed, DT_CTRL)
 
     # RED: push away from a close road edge (zero unless laneless and an edge is within 1 m); the nudge is left positive
-    new_desired_curvature -= curvature_nudge(red_output)
+    if CC.latActive:
+      new_desired_curvature -= curvature_nudge(red_output)
 
-    self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
+    self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, roll)
+    if not math.isfinite(self.desired_curvature):
+      self.desired_curvature = self.curvature
 
     actuators.curvature = self.desired_curvature
     if hasattr(self.LaC, 'set_model_data'):
@@ -426,13 +434,15 @@ class Controls:
       hudControl.leftLaneDepart = self.sm['driverAssistance'].leftLaneDeparture
       hudControl.rightLaneDepart = self.sm['driverAssistance'].rightLaneDeparture
 
-    if self.sm['selfdriveState'].active:
+    if CC.latActive:
       CO = self.sm['carOutput']
       if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
         self.steer_limited_by_safety = abs(CC.actuators.steeringAngleDeg - CO.actuatorsOutput.steeringAngleDeg) > \
                                               STEER_ANGLE_SATURATION_THRESHOLD
       else:
         self.steer_limited_by_safety = abs(CC.actuators.torque - CO.actuatorsOutput.torque) > 1e-2
+    else:
+      self.steer_limited_by_safety = False
 
     # TODO: both controlsState and carControl valids should be set by
     #       sm.all_checks(), but this creates a circular dependency

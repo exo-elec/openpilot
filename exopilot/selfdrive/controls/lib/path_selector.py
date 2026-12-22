@@ -92,8 +92,9 @@ class PathSelector:
     relevant = [o for o in objs if o.conf >= MIN_CONF and all(math.isfinite(v) for v in (o.x, o.y, o.vx, o.vy)) and -LONG_WINDOW_M < o.x < 80.0]
     lo = -min(max(room_right_m, 0.0), MAX_NUDGE_M)
     hi = min(max(room_left_m, 0.0), MAX_NUDGE_M)
-    n = int(round((hi - lo) / OFFSET_STEP_M))
-    cands = sorted({round(lo + i * OFFSET_STEP_M, 3) for i in range(n + 1)} | {0.0})
+    # steps outward from zero, and both ends: left and right get the same choices
+    n = int(MAX_NUDGE_M / OFFSET_STEP_M + 1e-9)
+    cands = sorted({off for i in range(-n, n + 1) if lo <= (off := round(i * OFFSET_STEP_M, 3)) <= hi} | {round(lo, 3), round(hi, 3)})
 
     def cost(off: float) -> tuple[float, float | None]:
       c = _clearance(v_ego, path, off, relevant)

@@ -23,21 +23,44 @@ def same(a, b):
   return abs(a - b) < 1e-9
 
 
-def test_mtsc_reproduces_the_original():
+def test_mtsc_safe_curve_detection_and_filtering():
   m = MTSC(enabled=True)
-  for row in G['mtsc']:
-    r = m.update([(x, y) for x, y in row['curves']], 25.0, 0.0, 0.0)
-    assert same(r['v_target'], row['v_target']) and r['state'] == row['state'] and r['is_active'] == row['active']
-    assert r['handover_to_vtsc'] == row['handover'] and abs(r['curvature'] - row['curvature']) < 1e-12
-    assert same(None if r['distance'] == float('inf') else r['distance'], row['distance'])
+  # Curve at 300 m -> approaching with physics speed sqrt(1.8 / 0.004)
+  r = m.update([(300.0, 0.004)], 25.0, 0.0, 0.0)
+  assert same(r['v_target'], math.sqrt(1.8 / 0.004)) and r['state'] == 'approaching' and r['is_active'] and not r['handover_to_vtsc']
+  # Multiple curves -> chooses tightest curvature (0.01 at 450 m)
+  r = m.update([(300.0, 0.004), (450.0, 0.01)], 25.0, 0.0, 0.0)
+  assert same(r['v_target'], math.sqrt(1.8 / 0.01)) and r['curvature'] == 0.01 and r['distance'] == 450.0
+  # Tight curve inside 150 m MUST remain active (handover) so there is no dead zone if VTSC drops out
+  r = m.update([(100.0, 0.02)], 25.0, 0.0, 0.0)
+  assert same(r['v_target'], math.sqrt(1.8 / 0.02)) and r['state'] == 'handover' and r['is_active'] and r['handover_to_vtsc']
+  # Straight road below MIN_CURVATURE (0.001) is ignored instead of artificially clipped up to 0.001
+  r = m.update([(300.0, 0.0002)], 25.0, 0.0, 0.0)
+  assert r['v_target'] is None and r['state'] == 'disabled' and not r['is_active']
+  # Beyond 500 m lookahead or NaN/Inf -> ignored
+  r = m.update([(600.0, 0.01), (200.0, float('nan')), (float('inf'), 0.02)], 25.0, 0.0, 0.0)
+  assert r['v_target'] is None and r['state'] == 'disabled' and not r['is_active']
 
 
-def test_mslc_reproduces_the_original():
+def test_mslc_safe_speed_limit_and_gas_override():
   s = MSLC(enabled=True)
-  for row in G['mslc']:
-    # the golden rows are km/h (EOP10's mapData); mapd gives m/s
-    target, state = s.update(row['speedLimit'] / 3.6, row['next'] / 3.6, row['dist'], row['v'], row['drv'], row['t'], row['nav'])
-    assert same(target, row['target']) and state == row['state']
+  # Steady 80 km/h limit
+  t, st = s.update(80.0 / 3.6, 0.0, 0.0, 22.0, False, 1.0, 0.0)
+  assert same(t, 80.0 / 3.6) and st == MSLC.STATE_ACTIVE
+  # Steep drop 80 -> 30 km/h while traveling 25 m/s (90 km/h) MUST cap to 30 km/h, never return None
+  t, st = s.update(30.0 / 3.6, 0.0, 0.0, 25.0, False, 2.0, 0.0)
+  assert same(t, 30.0 / 3.6) and st == MSLC.STATE_ACTIVE
+  # Upcoming lower limit blends smoothly within LOOKAHEAD_DISTANCE
+  t, st = s.update(80.0 / 3.6, 50.0 / 3.6, 250.0, 20.0, False, 3.0, 0.0)
+  assert same(t, 65.0 / 3.6) and st == MSLC.STATE_ACTIVE
+  # Driver gas override suspends MSLC and expires after OVERRIDE_TIMEOUT once released
+  t, st = s.update(50.0 / 3.6, 0.0, 0.0, 20.0, True, 4.0, 0.0)
+  assert t is None and st == MSLC.STATE_OVERRIDDEN
+  t, st = s.update(50.0 / 3.6, 0.0, 0.0, 20.0, False, 15.0, 0.0)
+  assert same(t, 50.0 / 3.6) and st == MSLC.STATE_ACTIVE
+  # Non-finite / negative / zero inputs safely fail to NO_DATA without crashing
+  t, st = s.update(float('nan'), 0.0, float('inf'), 20.0, False, 16.0, 0.0)
+  assert t is None and st == MSLC.STATE_NO_DATA
 
 
 def test_ddsc_reproduces_the_original():

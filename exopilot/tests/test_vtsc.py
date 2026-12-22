@@ -63,3 +63,22 @@ def test_leaving_curve_returns_toward_enabled():
   result = feed(ctrl, rate_z=0.0, n=5)
   assert result.state == VTSCState.ENABLED
   assert result.target_speed is None
+
+
+def test_sees_a_curve_beyond_the_first_second_and_the_models_own_braking_does_not_hide_it():
+  # straight for the first second, then a 50 m radius while the plan slows to 9 m/s
+  v = [25.0] * 11 + [9.0] * 22
+  m = SimpleNamespace(orientationRate=SimpleNamespace(z=[0.0] * 11 + [9.0 / 50] * 22), velocity=SimpleNamespace(x=v))
+  ctrl = VTSC()
+  for _ in range(5):
+    result = ctrl.update(25.0, m, enabled=True)
+  assert result.target_speed is not None and result.target_speed < 15.0
+
+
+def test_yaw_noise_in_a_plan_that_stops_is_not_a_curve():
+  v = [12.0 - 0.5 * i for i in range(22)] + [1.05] * 11
+  m = SimpleNamespace(orientationRate=SimpleNamespace(z=[0.0] * 20 + [0.01] * 13), velocity=SimpleNamespace(x=v))
+  ctrl = VTSC()
+  for _ in range(10):
+    result = ctrl.update(12.0, m, enabled=True)
+  assert result.target_speed is None

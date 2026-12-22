@@ -258,6 +258,8 @@ class GridD:
             'valid': False,
         }
 
+        self._mono_seen = False      # monod has delivered: from then on its loss makes the objects unknown
+
         # Fault tracking; segmentation_degraded is not a fault
         self.frame_id = 0
         self._last_stereo_timestamp = 0
@@ -834,6 +836,12 @@ class GridD:
         """
         return [], []
 
+    def _objects_known(self) -> bool:
+        """Whether an empty object list means an empty road: some source delivers, and the cameras have not stopped."""
+        ok = {s: self.sm.alive[s] and self.sm.valid[s] for s in ('monoDetections', 'modelV2', 'radar3d', 'radar2d', 'radar4d')}
+        self._mono_seen |= ok['monoDetections']
+        return any(ok.values()) and (ok['monoDetections'] or not self._mono_seen)
+
     def _publish(
         self,
         ts: int,
@@ -877,7 +885,7 @@ class GridD:
 
         # stereoObjects - fused detections (mono + modeld)
         obj_msg = messaging.new_message('stereoObjects')
-        obj_msg.valid = not getattr(self, 'fault', False)
+        obj_msg.valid = not getattr(self, 'fault', False) and self._objects_known()
 
         if objects:
             self._cam_tracks.annotate(objects)

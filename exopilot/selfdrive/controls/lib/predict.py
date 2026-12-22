@@ -27,6 +27,10 @@ class PredictedCluster:
     time_to_collision: float  # seconds until z crosses 0 (negative = behind)
     threat_level: int        # 0=none, 1=caution, 2=warning, 3=critical
 
+    @property
+    def trackId(self) -> int:
+        return self.track_id
+
 
 def predict(tracks: list[TrackedCluster], v_ego: float = 0.0) -> list[PredictedCluster]:
     """

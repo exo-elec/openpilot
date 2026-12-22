@@ -78,7 +78,7 @@ class MapHorizon:
       ttl_s = float(d.get('ttl_s', DEFAULT_TTL_S))
       hid = int(d['horizon_id'])
       route_id = str(d['route_id'])
-    except (ValueError, KeyError, TypeError, IndexError) as e:
+    except (ValueError, KeyError, TypeError, IndexError, OverflowError) as e:
       raise BadHorizon(f'unreadable horizon: {e}') from e
     if not (math.isfinite(start_s) and math.isfinite(length_m) and math.isfinite(ttl_s) and ttl_s > 0.0):
       raise BadHorizon('non-finite start_s/length_m or non-positive ttl_s')
@@ -105,10 +105,13 @@ class MapHorizon:
                                 for m in d.get('maneuvers', [])), key=lambda m: m.s))
       lanes = tuple(sorted(((float(x['s']), int(x['count']), tuple(int(v) for v in x.get('recommended', ()))) for x in d.get('lanes', [])), key=lambda t: t[0]))
       limits = tuple(sorted(((float(x['s']), float(x['kph'])) for x in d.get('speed_limits', [])), key=lambda t: t[0]))
-    except (ValueError, KeyError, TypeError) as e:
+    except (ValueError, KeyError, TypeError, OverflowError) as e:  # json reads NaN and Infinity; int(inf) overflows
       raise BadHorizon(f'bad maneuver, lane or limit: {e}') from e
     if any(n < 0 for m in maneuvers for n in m.lane_hint) or any(c < 0 or any(n < 0 for n in r) for _, c, r in lanes):
       raise BadHorizon('a negative lane number or count')
+    kphs = [k for _, k in limits] + [m.speed_limit_kph for m in maneuvers if m.speed_limit_kph is not None]
+    if not all(math.isfinite(s) for s, *_ in lanes + limits) or not all(math.isfinite(k) and k >= 0.0 for k in kphs):
+      raise BadHorizon('a lane position or speed limit is not a usable number')
     for m in maneuvers:
       if not start_s - 1.0 <= m.s <= start_s + length_m + 1.0:
         raise BadHorizon(f'a maneuver at s={m.s} is outside the window')

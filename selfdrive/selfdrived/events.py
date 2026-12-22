@@ -1032,6 +1032,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
 
   EventName.bigModelFailed: {
     ET.SOFT_DISABLE: soft_disable_alert("Big Model Failed"),
+    ET.NO_ENTRY: NoEntryAlert("Big Model Failed"),
     ET.PERMANENT: NormalPermanentAlert("Big Model Failed", "Small model is still available", duration=20.),
   },
 

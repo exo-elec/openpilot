@@ -160,7 +160,9 @@ def test_cat_caps_valid_samples_guards_nan_and_resets_when_disabled():
 
 def test_curve_speed_handover_and_stateful_blend():
   tgt, _ = blend_mtsc_vtsc(10.0, 18.0, 120.0, 25.0, True, 0.05)
-  assert tgt == 18.0
+  assert tgt == 10.0  # conservative min(MTSC, VTSC) inside 150 m
+  tgt_only_mtsc, _ = blend_mtsc_vtsc(10.0, None, 120.0, 25.0, True, 0.05)
+  assert tgt_only_mtsc == 10.0  # MTSC never dropped when VTSC is None inside 150 m
 
   now = [0.0]
   params = _DictParams({'MTSCEnabled': True})
@@ -476,3 +478,194 @@ def test_longitudinal_planner_negative_speed_offset_clamped_to_zero():
             'liveParameters': lp, 'radarState': rs, 'modelV2': mdl})
   planner.update(sm)
   assert all(math.isfinite(v) and v >= -1e-6 for v in planner.v_desired_trajectory)
+
+
+def test_alcc_300_tick_soft_disable_override_priority_and_lateral_authorization():
+  from exopilot.selfdrive.controls.lib.alcc import BrakeMode
+  from exopilot.selfdrive.controls.lib.lateral_authorization import lateral_authorized
+
+  # 300 ticks of 0.01s soft_disable must expire cleanly without float drift
+  alcc = ALCC(BrakeMode.MAINTAIN)
+  assert alcc.update(ALCCInput(feature_enabled=True, engage_request=True)).state is ALCCState.ENABLED
+  res = None
+  for _ in range(300):
+    res = alcc.update(ALCCInput(feature_enabled=True, engage_request=True, soft_disable=True, dt=0.01))
+  assert res is not None and res.state is ALCCState.DISABLED
+
+  # Steering override must take priority over soft_disable (so steering torque is suppressed, not active)
+  alcc2 = ALCC(BrakeMode.PAUSE)
+  assert alcc2.update(ALCCInput(feature_enabled=True, engage_request=True)).state is ALCCState.ENABLED
+  res_ov = alcc2.update(ALCCInput(feature_enabled=True, engage_request=True, soft_disable=True,
+                                  steering_override=True))
+  assert res_ov.state is ALCCState.OVERRIDING and res_ov.active_suggestion is False
+
+  # Lateral authorization rejects excess active panda, relayMalfunction, heartbeatLost, safetyRxChecksInvalid
+  cfg = NS(safetyModel='hondaNidec', safetyParam=0)
+  good = NS(safetyModel='hondaNidec', safetyParam=0, alternativeExperience=0, controlsAllowed=True,
+            safetyRxChecksInvalid=False, heartbeatLost=False, faults=[])
+  assert lateral_authorized([good], [cfg], 0, True) is True
+  extra_active = NS(safetyModel='hondaNidec')
+  assert lateral_authorized([good, extra_active], [cfg], 0, True) is False
+  extra_silent = NS(safetyModel='noOutput')
+  assert lateral_authorized([good, extra_silent], [cfg], 0, True) is True
+  faulted = NS(safetyModel='hondaNidec', safetyParam=0, alternativeExperience=0, controlsAllowed=True,
+               safetyRxChecksInvalid=False, heartbeatLost=False, faults=['relayMalfunction'])
+  assert lateral_authorized([faulted], [cfg], 0, True) is False
+  hb_lost = NS(safetyModel='hondaNidec', safetyParam=0, alternativeExperience=0, controlsAllowed=True,
+               safetyRxChecksInvalid=False, heartbeatLost=True, faults=[])
+  assert lateral_authorized([hb_lost], [cfg], 0, True) is False
+
+
+def test_cat_manual_sr_dlat_nan_and_steering_resume_ramp():
+  from exopilot.selfdrive.controls.lib.dlat import DLAT
+  from exopilot.selfdrive.controls.lib.steering_policy import reduce_steer
+
+  # CAT manual_sr stays valid even when liveParameters updates at 4 Hz (>0.1s)
+  flt = SteerRatioFilter(base_steer_ratio=15.0)
+  st1 = flt.step(now=1.0, gated=False, steer_ratio=15.0, stiffness=1.0, angle_offset_deg=0.0, manual_sr=13.0)
+  st2 = flt.step(now=1.25, gated=False, steer_ratio=15.0, stiffness=1.0, angle_offset_deg=0.0, manual_sr=13.0)
+  assert st1.adaptive and st2.adaptive and st2.steer_ratio == pytest.approx(13.0)
+
+  # DLAT NaN lane probabilities must yield 0.0 confidence, never 1.0 via min(1.0, NaN)
+  dlat = DLAT()
+  mdl_nan = NS(
+    laneLineProbs=[float('nan'), float('nan'), float('nan'), float('nan')],
+    orientationRate=NS(z=[float('nan')] * 33),
+  )
+  res = dlat.update_model(mdl_nan, v_ego=20.0, curve_assist_enabled=True)
+  assert math.isfinite(res.lane_confidence) and res.lane_confidence == 0.0
+
+  # SteeringResumeRamp / reduce_steer must never produce complex numbers on negative resume_diff
+  s, a = reduce_steer(0.5, 10.0, 2.0, -0.05)
+  assert isinstance(s, float) and isinstance(a, float) and math.isfinite(s) and math.isfinite(a)
+  # an angle command of exactly 0.0 ramps like any other: no jump past the ramp on angle cars
+  assert reduce_steer(0.0, 0.0, 8.0, 0.0) == (0.0, 8.0)
+
+
+def _offset_prefs(kph):
+  from openpilot.selfdrive.controls.lib.driver_prefs import DriverPrefs
+  prefs = DriverPrefs()
+  prefs._read_params = lambda: None
+  prefs.speed_offset_kph = kph
+  return prefs
+
+
+def test_speed_limit_offset_never_exceeds_v_cruise_max_or_safety_caps():
+  """SpeedLimitOffset=+20 km/h must be applied BEFORE V_CRUISE_MAX and all safety caps (VTSC/DDSC/forceDecel)."""
+  from cereal import car
+  import cereal.messaging as messaging
+  from openpilot.common.constants import CV
+  from openpilot.system.socketd.vehicle.car.cruise import V_CRUISE_MAX
+  from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
+  from openpilot.selfdrive.modeld.constants import ModelConstants
+
+  CP = car.CarParams.new_message()
+  CP.openpilotLongitudinalControl = True
+  CP.longitudinalActuatorDelay = 0.15
+  CP.deprecated.vEgoStopping = 0.5
+  CP.steerRatio = 15.0
+  CP.wheelbase = 2.72
+
+  planner = LongitudinalPlanner(CP, init_v=25.0, init_a=0.0, dt=DT_MDL)
+  planner.driver_prefs = _offset_prefs(20)
+  planner._vtsc_params = NS(get_bool=lambda key: key == 'VTSCEnabled')
+  cs = messaging.new_message('carState').carState
+  cs.vEgo = 25.0
+  cs.vCruise = float(V_CRUISE_MAX)
+  ctrl = messaging.new_message('controlsState').controlsState
+  ctrl.longControlState = LongCtrlState.pid
+  sd = messaging.new_message('selfdriveState').selfdriveState
+  sd.enabled = True
+  cc = messaging.new_message('carControl').carControl
+  cc.orientationNED = [0.0, 0.0, 0.0]
+  lp = messaging.new_message('liveParameters').liveParameters
+  rs = messaging.new_message('radarState').radarState
+  mdl = messaging.new_message('modelV2').modelV2
+  n = ModelConstants.IDX_N
+  mdl.position.x = [float(25.0 * t) for t in ModelConstants.T_IDXS]
+  mdl.velocity.x = [25.0] * n
+  mdl.acceleration.x = [0.0] * n
+  # Strong curve so VTSC caps well below cruise speed
+  mdl.orientationRate.z = [0.5] * n
+  sm = _SM({'carState': cs, 'controlsState': ctrl, 'selfdriveState': sd, 'carControl': cc,
+            'liveParameters': lp, 'radarState': rs, 'modelV2': mdl})
+
+  # 1. The curve cap must not be raised by the +20 km/h offset: the MPC gets the cap itself
+  seen = []
+  mpc_update = planner.mpc.update
+  planner.mpc.update = lambda radar, v_cruise, *a, **k: (seen.append(v_cruise), mpc_update(radar, v_cruise, *a, **k))[1]
+  for _ in range(5):  # VTSC needs a few frames to enter the curve state
+    planner.update(sm)
+  assert planner.vtsc_v_target is not None and planner.vtsc_v_target < 20.0
+  assert seen[-1] <= planner.vtsc_v_target + 1e-6
+
+  # 2. On straight road at V_CRUISE_MAX, offset must never exceed V_CRUISE_MAX
+  mdl.orientationRate.z = [0.0] * n
+  planner2 = LongitudinalPlanner(CP, init_v=float(V_CRUISE_MAX * CV.KPH_TO_MS), init_a=0.0, dt=DT_MDL)
+  planner2.driver_prefs = _offset_prefs(20)
+  cs.vEgo = float(V_CRUISE_MAX * CV.KPH_TO_MS)
+  planner2.update(sm)
+  assert max(planner2.v_desired_trajectory) <= V_CRUISE_MAX * CV.KPH_TO_MS + 0.25
+
+
+def test_adaptive_follow_gap_closing_and_nan_safety():
+  from exopilot.selfdrive.controls.lib.longitudinal_policy import adaptive_follow_gap
+
+  # Closing on a slower lead must NEVER shrink time headway below t_follow_base
+  t_gap, jerk = adaptive_follow_gap(v_ego=25.0, d_rel=30.0, v_lead=10.0, t_follow_base=1.45,
+                                    jerk_base=1.0, stop_distance=4.0, comfort_brake=2.5)
+  assert t_gap is not None and t_gap >= 1.45 and t_gap <= 2.5
+  assert jerk is not None and jerk >= 1.0
+  # NaN / Inf / negative inputs return (None, None)
+  assert adaptive_follow_gap(float('nan'), 30.0, 10.0, 1.45, 1.0, 4.0, 2.5) == (None, None)
+  assert adaptive_follow_gap(25.0, float('inf'), 10.0, 1.45, 1.0, 4.0, 2.5) == (None, None)
+  assert adaptive_follow_gap(-1.0, 30.0, 10.0, 1.45, 1.0, 4.0, 2.5) == (None, None)
+
+
+def test_radard_lead_probability_recovers_after_a_non_finite_model_value():
+  import cereal.messaging as messaging
+  from cereal import car
+  from openpilot.selfdrive.controls.radard import RadarD
+
+  rd = RadarD()
+  tracks = car.RadarData.new_message()
+
+  def run(prob):
+    mdl = messaging.new_message('modelV2').modelV2
+    mdl.velocity.x = [20.0] * 33
+    leads = mdl.init('leadsV3', 2)
+    for lead in leads:
+      lead.prob = prob
+      lead.x, lead.y, lead.v, lead.a = [40.0] * 6, [0.0] * 6, [15.0] * 6, [0.0] * 6
+      lead.xStd, lead.yStd, lead.vStd, lead.aStd = [1.0] * 6, [1.0] * 6, [1.0] * 6, [1.0] * 6
+    sm = _SM({'modelV2': mdl, 'carState': messaging.new_message('carState').carState})
+    sm.all_checks = lambda *_: True
+    sm.seen, sm.logMonoTime, sm.recv_frame = {'modelV2': True}, {'modelV2': 1, 'carState': 1}, {'carState': 1}
+    rd.update(sm, tracks)
+
+  run(0.9)
+  run(float('nan'))
+  run(0.9)
+  assert rd.radar_state.leadOne.status and math.isfinite(rd.lead_prob_filters[0].x)
+
+
+def test_ddsc_priority_should_stop_and_unconscious_beat_fast_lead():
+  from exopilot.selfdrive.controls.lib.ddsc import DMS_BASE_LIMIT_MPS, UNCONSCIOUS_CRAWL_MPS
+
+  ddsc = DDSC()
+  cs = NS(gasPressed=False, vEgo=20.0, standstill=False)
+  # Fast lead (25 m/s -> lead_cap=22.5) MUST NOT raise cap above should_stop (0 m/s), unconscious crawl, or urban DMS base
+  assert ddsc.update(NS(safeSpeedLimitMps=15.0, unconsciousActive=False), cs,
+                     lead_speed=25.0, should_stop=True) == 0.0
+  assert ddsc.update(NS(safeSpeedLimitMps=15.0, unconsciousActive=True), cs,
+                     lead_speed=25.0, should_stop=False) <= UNCONSCIOUS_CRAWL_MPS + 1e-6
+  assert ddsc.update(NS(safeSpeedLimitMps=15.0, unconsciousActive=False), cs,
+                     lead_speed=25.0, should_stop=False) <= DMS_BASE_LIMIT_MPS + 1e-6
+
+
+def test_device_policy_filters_mock_and_body_overrides():
+  from exopilot.system.manager.device_policy import vehicle_override
+
+  assert vehicle_override('MOCK', {'MOCK', 'HONDA CIVIC 2016'}) is None
+  assert vehicle_override('COMMA_BODY', {'COMMA_BODY', 'HONDA CIVIC 2016'}) is None
+  assert vehicle_override('HONDA CIVIC 2016', {'HONDA CIVIC 2016'}) == 'HONDA CIVIC 2016'
