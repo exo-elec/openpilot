@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import math
 import os
 
 import numpy as np
@@ -32,7 +33,7 @@ def set_banner(instruction, banners, distance_to_maneuver):
   instruction.maneuverType = primary.get('type') or ''
   instruction.maneuverModifier = primary.get('modifier') or ''
   if banner.get('secondary') is not None:
-    instruction.maneuverSecondaryText = banner['secondary']['text']
+    instruction.maneuverSecondaryText = banner['secondary'].get('text') or ''
 
 
 class RouteEngine:
@@ -53,7 +54,7 @@ class RouteEngine:
     self.reroute_counter = 0
 
     valhalla_param = self.params.get("ValhallaUrl", return_default=True) if self.params is not None else None
-    self.routing_host = (valhalla_param.decode() if isinstance(valhalla_param, bytes) else str(valhalla_param or "")).strip() or VALHALLA_URL
+    self.routing_host = ((valhalla_param.decode() if isinstance(valhalla_param, bytes) else str(valhalla_param or "")).strip() or VALHALLA_URL).rstrip('/')
 
   def update(self):
     self.sm.update(0)
@@ -81,7 +82,14 @@ class RouteEngine:
       self.clear_route()
       self.recompute_hold = 0
       return
-    new_destination = (destination['longitude'], destination['latitude'])
+    try:
+      lon, lat = float(destination['longitude']), float(destination['latitude'])
+      if not (math.isfinite(lon) and math.isfinite(lat) and -180.0 <= lon <= 180.0 and -85.0511 <= lat <= 85.0511):
+        raise ValueError("out of range")
+      new_destination = (lon, lat)
+    except (KeyError, TypeError, ValueError):
+      self.clear_route()
+      return
 
     # Don't recompute when GPS drifts in tunnels
     if not gps_ok and self.step_idx is not None:
@@ -96,14 +104,13 @@ class RouteEngine:
   def calculate_route(self, destination):
     assert self.last_position is not None
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
-    self.nav_destination = destination
 
     lang = self.params.get('LanguageSetting')
     if lang is not None:
       lang = lang.replace('main_', '')
 
     start = {'lon': self.last_position[0], 'lat': self.last_position[1]}
-    if self.last_bearing is not None:
+    if self.last_bearing is not None and math.isfinite(self.last_bearing):
       start.update(heading=round((self.last_bearing + 360) % 360) % 360, heading_tolerance=90)
     body = {
       'locations': [start, {'lon': destination[0], 'lat': destination[1]}],
@@ -123,15 +130,21 @@ class RouteEngine:
       resp.raise_for_status()
 
       r = resp.json()
-      if len(r['routes']):
-        self.route = r['routes'][0]['legs'][0]['steps']
-        self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
+      routes = r.get('routes') if isinstance(r, dict) else None
+      steps = routes[0]['legs'][0]['steps'] if routes else []
+      if steps:
+        geom = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in steps]
+        if any(len(g) == 0 or not np.all(np.isfinite(g)) for g in geom):
+          raise ValueError("empty or non-finite step geometry")
+        self.route = steps
+        self.route_geometry = geom
         self.step_idx = 0
+        self.nav_destination = destination
       else:
         cloudlog.warning("Got empty route response")
         self.clear_route()
 
-    except requests.exceptions.RequestException:
+    except (requests.exceptions.RequestException, ValueError, KeyError, TypeError, IndexError):
       cloudlog.exception("failed to get route")
       self.clear_route()
 
@@ -179,7 +192,7 @@ class RouteEngine:
           self.clear_route()
 
   def send_route(self):
-    coords = np.concatenate(self.route_geometry) if self.route_geometry is not None else np.empty((0, 2))
+    coords = np.concatenate(self.route_geometry) if self.route_geometry else np.empty((0, 2))
     msg = messaging.new_message('navRoute', valid=True)
     msg.navRoute.coordinates = [{'longitude': lon, 'latitude': lat} for lon, lat in coords.tolist()]
     self.pm.send('navRoute', msg)

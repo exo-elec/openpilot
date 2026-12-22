@@ -35,6 +35,10 @@ def cumulative_distance(route: np.ndarray) -> np.ndarray:
 def along_path(path: np.ndarray, point) -> tuple[float, float]:
   """(meters along a (longitude, latitude) path to a point, and the point's distance from the path):
   the path up to the start of the nearest segment, then straight to the point."""
+  if len(path) == 0:
+    return 0.0, float('inf')
+  if len(path) == 1:
+    return 0.0, float(np.linalg.norm(local_meters(point, path[0])))
   local, p = local_meters(path, path[0]), local_meters(point, path[0])
   segment, _, lateral = nearest_segment(local[:-1], local[1:], p)
   return float(cumulative_distance(path)[segment] + np.linalg.norm(local_meters(point, path[segment]))), lateral

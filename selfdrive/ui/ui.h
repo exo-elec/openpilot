@@ -14,6 +14,7 @@
 #include "common/util.h"
 #include "system/hardware/hw.h"
 #include "selfdrive/ui/qt/prime_state.h"
+#include "selfdrive/ui/qt/util.h"
 
 const int UI_BORDER_SIZE = 30;
 const int UI_HEADER_HEIGHT = 250;
@@ -120,6 +121,7 @@ private slots:
 
 private:
   QTimer *timer;
+  ParamWatcher *param_watcher = nullptr;
   bool started_prev = false;
   bool engaged_prev = false;
 };

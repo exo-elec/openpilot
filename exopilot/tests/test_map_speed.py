@@ -225,3 +225,12 @@ def test_learned_curve_speed_is_used_where_one_is_given():
   ms = MapSpeed(lambda k: bools.get(k, False), lambda k: None, clk, learned_speed=lambda lat, lon, k: 12.0)
   r = ms.update(sm(curve(), updated=True), 25.0, 25.0, None, False, 0.05)
   assert r.mtsc_using_learned and r.cap is not None
+
+
+def test_stale_monitoring_keeps_the_unresponsive_driver_latch():
+  ms, _ = make(flags=('ddsc',))
+  ms._critical_s = 9.0
+  stale = sm(awareness=0.0, v=0.0)
+  stale.valid['driverMonitoringState'] = False
+  ms.update(stale, 0.0, 30.0, None, False, 0.05)
+  assert ms._critical_s == 9.0

@@ -242,8 +242,11 @@ class RadarD:
     leads_v3 = sm['modelV2'].leadsV3
     if len(leads_v3) > 1:
       for i in range(2):
-        # Asymmetric filter on lead prob to keep lead when uncertain
-        lead_prob = leads_v3[i].prob
+        # Asymmetric filter on lead prob to keep lead when uncertain; guard non-finite prob so NaN cannot latch forever
+        raw_prob = float(leads_v3[i].prob)
+        lead_prob = raw_prob if math.isfinite(raw_prob) else 0.0
+        if not math.isfinite(self.lead_prob_filters[i].x):
+          self.lead_prob_filters[i].x = 0.0
         if lead_prob > self.lead_prob_filters[i].x:
           self.lead_prob_filters[i].x = lead_prob
         else:

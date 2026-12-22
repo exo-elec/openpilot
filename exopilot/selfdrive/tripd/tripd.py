@@ -12,6 +12,7 @@ Reference: TRIPD.md design document
 """
 
 import json
+import math
 import time
 from datetime import datetime, timedelta
 from typing import Any
@@ -157,8 +158,8 @@ class TripD:
     # Update rate
     UPDATE_RATE = 1.0  # Hz
 
-    # Persistence interval
-    SAVE_INTERVAL = 5.0  # seconds
+    # Persistence interval (avoid excessive NVMe/flash fsyncs onroad; matches hardwared 60s cadence)
+    SAVE_INTERVAL = 60.0  # seconds
 
     def __init__(self, keys=None):
         """`keys(suffix) -> param name` maps a stat to its param, `TripTotalDistance` by default."""
@@ -166,7 +167,7 @@ class TripD:
         self.params = Params()
 
         # Messaging
-        self.sm = messaging.SubMaster(['carState', 'controlsState', 'selfdriveState', 'deviceState'])
+        self.sm = messaging.SubMaster(['carState', 'selfdriveState', 'deviceState'])
 
         # Drive detection
         self.drive_detector = DriveDetector()
@@ -185,10 +186,13 @@ class TripD:
         self._override_free_distance: float = 0.0  # current engaged-no-override segment
         self._max_override_free_distance: float = 0.0
 
-        # Timing
+        # Timing & persistence guards
+        now = time.monotonic()
         self.last_update_time = 0.0
-        self.last_save_time = 0.0
+        self.last_save_time = now
         self.session_start_time = 0.0
+        self._loaded_ok = False
+        self._dirty = False
 
         # Load persisted data
         self._load_stats()
@@ -221,6 +225,7 @@ class TripD:
 
             # Load daily stats for past 7 days
             self._load_daily_stats()
+            self._loaded_ok = True
 
         except Exception as e:
             cloudlog.error(f"TripD: Failed to load stats: {e}")
@@ -248,32 +253,43 @@ class TripD:
                 pass
             self.daily_stats[date_str] = daily
 
-    def _save_stats(self):
-        """Persist statistics to params."""
+    def _save_stats(self, blocking: bool = True):
+        """Persist statistics to params (never overwrite persisted lifetime data if initial load failed)."""
+        if not self._loaded_ok:
+            return
+        put = self.params.put if blocking else getattr(self.params, 'put_nonblocking', self.params.put)
         try:
             # Lifetime stats
-            self.params.put(self._key("TotalDistance"), float(self.lifetime.distance))
-            self.params.put(self._key("UptimeOnroad"), float(self.lifetime.onroad_time))
-            self.params.put(self._key("UptimeEngaged"), float(self.lifetime.engaged_time))
-            self.params.put(self._key("TotalDrives"), self.lifetime.drives)
+            put(self._key("TotalDistance"), float(self.lifetime.distance))
+            put(self._key("UptimeOnroad"), float(self.lifetime.onroad_time))
+            put(self._key("UptimeEngaged"), float(self.lifetime.engaged_time))
+            put(self._key("TotalDrives"), self.lifetime.drives)
 
             # Calculate and save engagement ratio
             engagement_ratio = self.lifetime.engagement_ratio
-            self.params.put(self._key("LifetimeEngagementRatio"), float(engagement_ratio))
+            put(self._key("LifetimeEngagementRatio"), float(engagement_ratio))
 
             # Save current daily stats
-            self._save_daily_stats()
+            self._save_daily_stats(blocking=blocking)
+            self._dirty = False
 
         except Exception as e:
             cloudlog.error(f"TripD: Failed to save stats: {e}")
 
-    def _save_daily_stats(self):
-        """Save the last 7 days of daily statistics as one JSON param."""
-        today = datetime.now().date()
+    def _save_daily_stats(self, blocking: bool = True):
+        """Save the last 7 days of daily statistics as one JSON param; skip pruning if wall clock is unsynced."""
+        now_dt = datetime.now()
+        if now_dt.year < 2024:
+            return
+        today = now_dt.date()
         keep = {(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)}
-        blob = {d: [float(s.distance), float(s.onroad_time), float(s.engaged_time), int(s.drives)]
-                for d, s in self.daily_stats.items() if d in keep}
-        self.params.put(self._key("DailyStats"), json.dumps(blob))
+        existing = self._read_daily_blob()
+        blob = {d: v for d, v in existing.items() if d in keep}
+        for d, s in self.daily_stats.items():
+            if d in keep:
+                blob[d] = [float(s.distance), float(s.onroad_time), float(s.engaged_time), int(s.drives)]
+        put = self.params.put if blocking else getattr(self.params, 'put_nonblocking', self.params.put)
+        put(self._key("DailyStats"), json.dumps(blob))
 
     def _get_or_create_daily_stats(self, date_str: str) -> DailyStats:
         """Get or create daily stats for date."""
@@ -283,12 +299,15 @@ class TripD:
 
     def _update_distance(self, v_ego: float, dt: float):
         """Update distance traveled."""
+        if not (math.isfinite(v_ego) and math.isfinite(dt)) or v_ego <= 0.0 or dt <= 0.0:
+            return
         # Simple integration: distance = speed * time
         distance_delta = v_ego * dt
 
         if distance_delta > 0:
             self.lifetime.distance += distance_delta
             self.current_session.distance += distance_delta
+            self._dirty = True
 
             # Update today's daily stats
             today_str = datetime.now().strftime("%Y-%m-%d")
@@ -297,9 +316,12 @@ class TripD:
 
     def _update_time(self, is_onroad: bool, is_engaged: bool, dt: float):
         """Update time statistics."""
+        if not math.isfinite(dt) or dt <= 0.0:
+            return
         if is_onroad:
             self.lifetime.onroad_time += dt
             self.current_session.onroad_time += dt
+            self._dirty = True
 
             if is_engaged:
                 self.lifetime.engaged_time += dt
@@ -327,7 +349,7 @@ class TripD:
 
     def _update_max_accel(self, a_ego: float):
         """Track peak positive acceleration."""
-        if a_ego > self.current_session.max_accel:
+        if math.isfinite(a_ego) and a_ego > self.current_session.max_accel:
             self.current_session.max_accel = a_ego
 
     def _update_override_free_distance(self, v_ego: float, is_engaged: bool,
@@ -335,7 +357,8 @@ class TripD:
         """Track longest engaged segment without driver override."""
         overridden = gas_pressed or brake_pressed
         if is_engaged and not overridden:
-            self._override_free_distance += v_ego * dt
+            if math.isfinite(v_ego) and math.isfinite(dt) and v_ego > 0.0 and dt > 0.0:
+                self._override_free_distance += v_ego * dt
         else:
             # Segment ended — record max if applicable
             if self._override_free_distance > self._max_override_free_distance:
@@ -469,21 +492,22 @@ class TripD:
 
         current_time = time.monotonic()
 
-        # Calculate delta time
+        # Calculate delta time (clamped to prevent huge jumps across stalls)
         if self.last_update_time == 0:
             dt = 0.0
         else:
-            dt = current_time - self.last_update_time
+            dt = min(max(current_time - self.last_update_time, 0.0), 2.0)
         self.last_update_time = current_time
 
-        # Get inputs
+        # Get inputs (gate kinematics on valid+alive carState)
+        car_valid = bool(getattr(self.sm, 'valid', {}).get('carState', True) and getattr(self.sm, 'alive', {}).get('carState', True))
         car_state = self.sm['carState']
-        controls_state = self.sm['controlsState']
         selfdrive_state = self.sm['selfdriveState']
 
-        v_ego = car_state.vEgo
+        raw_v = float(car_state.vEgo) if car_valid else 0.0
+        v_ego = raw_v if (math.isfinite(raw_v) and raw_v >= 0.0) else 0.0
         is_onroad = bool(self.sm['deviceState'].started)  # SelfdriveState has no isOnroad
-        is_engaged = selfdrive_state.enabled  # ControlsState has no `enabled`; it is on SelfdriveState
+        is_engaged = bool(selfdrive_state.enabled)  # ControlsState has no `enabled`; it is on SelfdriveState
 
         # Update drive detection
         drive_started, drive_ended = self.drive_detector.update(
@@ -496,19 +520,19 @@ class TripD:
         if drive_ended:
             self._handle_drive_end()
 
-        # Update statistics (only if we're in a drive or onroad)
-        if is_onroad or self.is_driving:
+        # Update statistics (only if we're in a drive or onroad and carState is valid)
+        if (is_onroad or self.is_driving) and car_valid:
             self._update_distance(v_ego, dt)
             self._update_time(is_onroad, is_engaged, dt)
-            self._update_max_accel(car_state.aEgo)
+            self._update_max_accel(float(car_state.aEgo))
             self._update_override_free_distance(
                 v_ego, is_engaged, car_state.gasPressed, car_state.brakePressed, dt
             )
             self._update_personality_time(selfdrive_state.personality, current_time)
 
-        # Periodic save
-        if current_time - self.last_save_time >= self.SAVE_INTERVAL:
-            self._save_stats()
+        # Periodic save (non-blocking and only when stats changed)
+        if self._dirty and current_time - self.last_save_time >= self.SAVE_INTERVAL:
+            self._save_stats(blocking=False)
             self.last_save_time = current_time
 
     def run(self):

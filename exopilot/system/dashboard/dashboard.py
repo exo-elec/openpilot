@@ -1,6 +1,11 @@
 """Loopback-only, read-only ExoPilot status viewer; no vehicle commands or parameter writes."""
 import json
+import math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class _DaemonHTTPServer(ThreadingHTTPServer):
+  daemon_threads = True
 
 PAGE = b'''<!doctype html><html><meta name="viewport" content="width=device-width"><title>ExoPilot Status</title>
 <style>body{background:#101318;color:#edf0f4;font:20px sans-serif;margin:32px}
@@ -21,6 +26,8 @@ def snapshot(params):
     value = params.get(key)
     if isinstance(value, bytes):
       value = value.decode('utf-8', errors='replace')
+    elif isinstance(value, float) and not math.isfinite(value):
+      value = None
     result[field] = value
   return result
 
@@ -31,7 +38,7 @@ def handler(params):
       if self.path == '/':
         body, content_type = PAGE, 'text/html; charset=utf-8'
       elif self.path == '/api/state':
-        body, content_type = json.dumps(snapshot(params)).encode(), 'application/json'
+        body, content_type = json.dumps(snapshot(params), allow_nan=False).encode(), 'application/json'
       else:
         self.send_error(404)
         return
@@ -49,7 +56,7 @@ def handler(params):
 
 def main():
   from openpilot.common.params import Params
-  with ThreadingHTTPServer(('127.0.0.1', 9091), handler(Params())) as server:
+  with _DaemonHTTPServer(('127.0.0.1', 9091), handler(Params())) as server:
     server.serve_forever()
 
 

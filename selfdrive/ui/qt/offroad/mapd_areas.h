@@ -9,6 +9,7 @@
 
 #include "cereal/messaging/messaging.h"
 #include "common/params.h"
+#include "selfdrive/ui/qt/util.h"
 #include "selfdrive/ui/qt/widgets/controls.h"
 #include "selfdrive/ui/qt/widgets/input.h"
 
@@ -98,6 +99,7 @@ private:
   ListWidget *list;
   QList<MapdArea> menu;
   MapdDownloader *mapd;
+  ParamWatcher *watch = nullptr;
   ButtonControl *areas_btn;
   ButtonControl *download_btn;
 };

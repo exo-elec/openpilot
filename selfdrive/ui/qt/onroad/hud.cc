@@ -130,6 +130,8 @@ void HudRenderer::drawSetSpeed(QPainter &p, const QRect &surface_rect) {
       max_color = QColor(255, 255, 255);
     } else if (status == STATUS_OVERRIDE) {
       max_color = QColor(0x91, 0x9b, 0x95, 0xff);
+    } else if (status == STATUS_ALCC) {
+      max_color = QColor(0x50, 0xaa, 0xeb, 0xff);
     } else {
       max_color = QColor(0x80, 0xd8, 0xa6, 0xff);
     }
