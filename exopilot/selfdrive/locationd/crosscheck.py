@@ -74,6 +74,8 @@ def _fix_ok(fix: Fix | None, now: float) -> bool:
     return False
   if not all(math.isfinite(v) for v in (fix.t, fix.lat, fix.lon, fix.h_acc_m, fix.speed_mps, fix.bearing_deg)):
     return False
+  if not (-89.9 <= fix.lat <= 89.9 and -180.0 <= fix.lon <= 180.0):
+    return False
   return abs(now - fix.t) <= FRESH_S and fix.h_acc_m >= 0.0
 
 
@@ -106,7 +108,7 @@ def combine(comma: Fix | None, phone: Fix | None, now: float, side: str, offset_
     return Position(AGREE, lat, lon, 1.0 / math.sqrt(wc + wp), sep, False, 'both')
 
   # they disagree: the previous position, carried forward, says which one to believe
-  if prior is not None and prior.lat is not None:
+  if prior is not None and prior.lat is not None and prior.lon is not None and math.isfinite(prior.lat) and math.isfinite(prior.lon):
     dc = lever_arm.distance_m(prior.lat, prior.lon, c.lat, c.lon)
     dp = lever_arm.distance_m(prior.lat, prior.lon, p.lat, p.lon)
     if dc < dp:
