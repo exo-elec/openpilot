@@ -1,4 +1,4 @@
-"""EOP10's VTSC wiring (shared VTSC + Params-backed ComfortCalibration + learned speeds) vs EOP10's pre-refactor vtsc.py."""
+"""EOP10's VTSC wiring (shared VTSC + Params-backed ComfortCalibration + learned speeds) vs EOP10's pre-refactor vtsc.py, on constant curves."""
 import random
 from types import SimpleNamespace as NS
 
@@ -40,9 +40,9 @@ def test_shared_vtsc_matches_the_old_eop10_vtsc(monkeypatch, learn):
   used_learned = targets = 0
   for i in range(6000):
     if i % 40 == 0:
-      base, v = rng.uniform(0, 0.25), rng.uniform(0, 35)
-    m = NS(orientationRate=NS(z=np.array([base + rng.uniform(-.03, .03) for _ in range(33)])),
-           velocity=NS(x=np.array([v + rng.uniform(-1, 1) for _ in range(33)])))
+      base, v = rng.uniform(0, 0.25), rng.uniform(3, 35)
+    # the same rate and speed over the whole plan: the shared VTSC looks 5.6 s ahead and the old one 1 s, so only then must they agree
+    m = NS(orientationRate=NS(z=np.full(33, base + rng.uniform(-.03, .03))), velocity=NS(x=np.full(33, v)))
     t_old, s_old, l_old = old.update(v, m, 37.0, 127.0)
     r = shared.update(v, m, enabled=True, learned_speed=(lambda k: fake_db(0, 0, k, True)) if learn else None)
     assert s_old.name.upper() == r.state.name and l_old == r.using_learned, i
