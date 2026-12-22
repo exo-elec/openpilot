@@ -163,6 +163,9 @@ class ModelState:
     self.chestnut = chestnut
 
     stride, y_height, uv_height, _ = get_nv12_info(cam_w, cam_h)
+    self.cam_w, self.cam_h = cam_w, cam_h
+    self.stride, self.y_height, self.uv_height = stride, y_height, uv_height
+    self.uv_offset = stride * y_height
     self.frame_copy_size = stride * (y_height + uv_height)
     self.pack_inputs()
     with open(MODELS_DIR / f'{"big_" if chestnut else ""}driving_warp_{cam_w}x{cam_h}_tinygrad.pkl', 'rb') as f:
@@ -199,10 +202,35 @@ class ModelState:
   def slice_outputs(self, model_outputs: np.ndarray, output_slices: dict[str, slice]) -> dict[str, np.ndarray]:
     return {k: model_outputs[np.newaxis, v] for k,v in output_slices.items()}
 
+  def _copy_nv12_frame(self, dst: np.ndarray, buf: VisionBuf | np.ndarray) -> None:
+    if isinstance(buf, np.ndarray):
+      np.copyto(dst, np.frombuffer(buf.data, dtype=np.uint8, count=self.frame_copy_size))
+      return
+    buf_stride = getattr(buf, 'stride', self.stride)
+    buf_uv_offset = getattr(buf, 'uv_offset', self.uv_offset)
+    buf_len = len(buf.data)
+    if buf_stride == self.stride and buf_uv_offset == self.uv_offset and buf_len >= self.frame_copy_size:
+      np.copyto(dst, np.frombuffer(buf.data, dtype=np.uint8, count=self.frame_copy_size))
+      return
+    # Strided copy for tightly packed / non-Venus VisionBufs (tests, replay, simulators)
+    src = np.frombuffer(buf.data, dtype=np.uint8)
+    dst[:] = 0
+    w = min(self.cam_w, buf_stride, self.stride)
+    y_rows = min(self.cam_h, self.y_height, buf_uv_offset // max(buf_stride, 1))
+    dst_y = dst[:self.uv_offset].reshape(self.y_height, self.stride)
+    src_y = src[:y_rows * buf_stride].reshape(y_rows, buf_stride)
+    dst_y[:y_rows, :w] = src_y[:, :w]
+    uv_avail_rows = max(0, (buf_len - buf_uv_offset) // max(buf_stride, 1))
+    uv_rows = min(self.cam_h // 2, self.uv_height, uv_avail_rows)
+    if uv_rows > 0:
+      dst_uv = dst[self.uv_offset:].reshape(self.uv_height, self.stride)
+      src_uv = src[buf_uv_offset:buf_uv_offset + uv_rows * buf_stride].reshape(uv_rows, buf_stride)
+      dst_uv[:uv_rows, :w] = src_uv[:, :w]
+
   def run(self, bufs: Mapping[str, VisionBuf | np.ndarray], transforms: dict[str, np.ndarray],
-          inputs: dict[str, np.ndarray], after_enqueue: Callable[[], None] | None = None) -> dict[str, np.ndarray]:
+          inputs: dict[str, np.ndarray], after_enqueue: Callable[[], None] | None = None) -> dict[str, np.ndarray] | None:
     for i, key in enumerate(self.vision_input_names):
-      np.copyto(self.frames[i], np.frombuffer(bufs[key].data, dtype=np.uint8, count=self.frame_copy_size))
+      self._copy_nv12_frame(self.frames[i], bufs[key])
       self.npy['tfm'][i] = transforms[key]
 
     # Model decides when action is completed, so desire input is just a pulse triggered on rising edge
@@ -220,8 +248,14 @@ class ModelState:
     if after_enqueue is not None:
       after_enqueue()
     model_output = self.copy_outputs().numpy()[0]
-    if self.chestnut and not np.all(np.isfinite(model_output)):
-      raise RuntimeError("model output not finite")
+    if not np.all(np.isfinite(model_output)):
+      if self.chestnut:
+        raise RuntimeError("model output not finite")
+      cloudlog.error("small model output not finite, resetting recurrent state and skipping publish")
+      for key in self.state_pairs:
+        self.input_queues[key].assign(0).realize()
+      self.prev_desire[:] = 0
+      return None
     for name, next_name in self.state_pairs.items():
       self.input_queues[name], self.outputs[next_name] = self.outputs[next_name], self.input_queues[name]
     outputs_dict = self.parser.parse_outputs(self.slice_outputs(model_output, self.output_slices))
@@ -276,6 +310,10 @@ def main(demo=False):
 
   cam_w, cam_h = vipc_client_main.width, vipc_client_main.height
   assert cam_w is not None and cam_h is not None
+  if CHESTNUT and not chestnut_compiled(cam_w, cam_h):
+    cloudlog.warning(f"chestnut warp missing for {cam_w}x{cam_h}, using small model")
+    CHESTNUT = False
+    params.put_bool("ChestnutLoading", False)
   cloudlog.warning(f"connected main cam with buffer size: {vipc_client_main.buffer_len} ({cam_w} x {cam_h})")
   if use_extra_client:
     cloudlog.warning(f"connected extra cam with buffer size: {vipc_client_extra.buffer_len} ({vipc_client_extra.width} x {vipc_client_extra.height})")
@@ -307,6 +345,8 @@ def main(demo=False):
       params.put_bool("ChestnutActive", model is not None)
 
   small_model = ModelState(cam_w, cam_h, False) if model is None or CHESTNUT else None
+  if small_model is not None:
+    small_model.warmup()
   if model is None:
     model = small_model
   assert model is not None
@@ -331,8 +371,8 @@ def main(demo=False):
   last_vipc_frame_id = 0
   run_count = 0
 
-  model_transform_main = np.zeros((3, 3), dtype=np.float32)
-  model_transform_extra = np.zeros((3, 3), dtype=np.float32)
+  model_transform_main = np.eye(3, dtype=np.float32)
+  model_transform_extra = np.eye(3, dtype=np.float32)
   live_calib_seen = False
   buf_main, buf_extra = None, None
   meta_main = FrameMeta()
@@ -398,7 +438,7 @@ def main(demo=False):
     frame_id = sm["roadCameraState"].frameId
     v_ego = max(sm["carState"].vEgo, 0.)
     lat_delay = sm["liveDelay"].lateralDelay + LAT_SMOOTH_SECONDS
-    if sm.updated["liveCalibration"] and sm.seen['roadCameraState'] and sm.seen['deviceState']:
+    if (sm.updated["liveCalibration"] or not live_calib_seen) and sm.seen["liveCalibration"] and sm.seen['roadCameraState'] and sm.seen['deviceState']:
       device_from_calib_euler = np.array(sm["liveCalibration"].rpyCalib, dtype=np.float32)
       dc = DEVICE_CAMERAS[(str(sm['deviceState'].deviceType), str(sm['roadCameraState'].sensor))]
       main_intrinsics = dc.ecam.intrinsics if main_wide_camera else dc.fcam.intrinsics
@@ -447,7 +487,7 @@ def main(demo=False):
         raise
       # fallback to small model
       cloudlog.exception("big model failed, fall back to small")
-      params.put_bool("ChestnutActive", False)
+      params.put_bool_nonblocking("ChestnutActive", False)
       model = small_model
       assert model is not None
       if chestnut_state is not None:

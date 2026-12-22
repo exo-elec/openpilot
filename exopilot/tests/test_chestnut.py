@@ -145,3 +145,38 @@ def test_fetch_big_model_lists_upstream_artifacts():
   from openpilot.selfdrive.modeld import fetch_big_model
   assert set(fetch_big_model.ARTIFACTS) == {'big_driving_tinygrad.pkl', 'big_driving_warp_1344x760_tinygrad.pkl',
                                             'big_driving_warp_1928x1208_tinygrad.pkl'}
+
+
+def test_overheat_alert_survives_the_fallback_and_the_warp_must_match_the_camera(tmp_path, monkeypatch):
+  alerts = {}
+  st = ChestnutStatus()
+  fast_dev = [{'vendorId': 0xADD1, 'productId': 0x0001, 'speedMbps': 10000, 'product': CHESTNUT_USB_PRODUCT}]
+  hot_state = NS(supplyVoltage=12000, supplyFault=False, pcieLtssm=0x78, tempC=101.0, memoryTempC=80.0)
+  st.update(False, 'dev/NGP10', fast_dev, False, True, None, hot_state, lambda k, v, e=None: alerts.__setitem__(k, (v, e)))
+  assert alerts['Offroad_ChestnutOverheated'][0] is True
+  # After fallback (chestnut_state becomes None while USB device still present), overheat alert MUST remain set!
+  st.update(False, 'dev/NGP10', fast_dev, False, True, None, None, lambda k, v, e=None: alerts.__setitem__(k, (v, e)))
+  assert alerts['Offroad_ChestnutOverheated'][0] is True
+
+  # Resolution-specific warp check
+  monkeypatch.setattr(helpers, 'MODELS_DIR', tmp_path)
+  (tmp_path / 'big_driving_tinygrad.pkl').write_bytes(b'x')
+  (tmp_path / 'big_driving_warp_1928x1208_tinygrad.pkl').write_bytes(b'x')
+  assert helpers.chestnut_compiled(1928, 1208) is True
+  assert helpers.chestnut_compiled(1344, 760) is False
+
+
+def test_model_frame_copy_repacks_a_buffer_with_another_stride():
+  import numpy as np
+  from openpilot.selfdrive.modeld.modeld import ModelState
+
+  m = ModelState.__new__(ModelState)
+  m.cam_w, m.cam_h, m.stride, m.y_height, m.uv_height = 4, 4, 8, 6, 3
+  m.uv_offset, m.frame_copy_size = 48, 72
+  y, uv = np.arange(1, 17, dtype=np.uint8).reshape(4, 4), np.arange(101, 109, dtype=np.uint8).reshape(2, 4)
+  dst = np.full(72, 255, dtype=np.uint8)
+  m._copy_nv12_frame(dst, NS(data=np.concatenate([y.ravel(), uv.ravel()]), stride=4, uv_offset=16))
+  assert (dst[:48].reshape(6, 8)[:4, :4] == y).all() and (dst[48:].reshape(3, 8)[:2, :4] == uv).all()
+  same = np.arange(80, dtype=np.uint8)
+  m._copy_nv12_frame(dst, NS(data=same, stride=8, uv_offset=48))
+  assert (dst == same[:72]).all()

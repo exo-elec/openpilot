@@ -87,7 +87,11 @@ class ChestnutStatus:
     if state is not None:
       gpu_limit = GPU_TEMP_LIMIT - (TEMP_HYSTERESIS if self.overheated else 0.)
       memory_limit = MEMORY_TEMP_LIMIT - (TEMP_HYSTERESIS if self.overheated else 0.)
-      self.overheated = state.tempC >= gpu_limit or state.memoryTempC >= memory_limit
+      if state.tempC >= gpu_limit or state.memoryTempC >= memory_limit:
+        self.overheated = True
+      elif model_active is not False and (state.tempC > 0. or state.memoryTempC > 0.):
+        # Only clear overheat from genuinely populated GPU temps, not zeroed fallback packets
+        self.overheated = False
 
     release = branch in CHESTNUT_RELEASE_BRANCHES
     missing = self.usb_failed or (offroad and release and time.monotonic() - self.started > 10. and len(detected) != 1)

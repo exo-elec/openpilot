@@ -23,6 +23,7 @@ from openpilot.common.hardware.usb import (
   CHESTNUT_FW_VERSION,
   CHESTNUT_USB_PRODUCT,
   get_usb_state,
+  get_usb_topology,
   is_chestnut_usb_id,
   set_usb_state,
 )
@@ -78,6 +79,9 @@ class Chestnut:
     self.flashed = ret.returncode == 0
 
   def update(self, offroad: bool, usb_state: list[dict]) -> None:
+    if not TICI:
+      self.mismatch = False
+      return
     self.mismatch = any(is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True) and
                         d["product"] != CHESTNUT_USB_PRODUCT for d in usb_state)
     if not self.mismatch:
@@ -167,7 +171,19 @@ def hw_state_thread(end_event, hw_queue):
   modem_restarted = False
   modem_missing_count = 0
 
+  prev_usb_topology = None
+
   while not end_event.is_set():
+    # Track USB topology every DT_HW tick so Chestnut plug/unplug is never up to 10 s stale
+    usb_changed = False
+    try:
+      topo = get_usb_topology()
+      if topo != prev_usb_topology:
+        prev_usb_topology = topo
+        usb_changed = True
+    except Exception:
+      pass
+
     # these are expensive calls. update every 10s
     if (count % int(10. / DT_HW)) == 0:
       try:
@@ -218,6 +234,17 @@ def hw_state_thread(end_event, hw_queue):
         prev_hw_state = hw_state
       except Exception:
         cloudlog.exception("Error getting hardware state")
+    elif usb_changed and prev_hw_state is not None:
+      try:
+        hw_state = prev_hw_state._replace(usb_state=get_usb_state())
+        prev_hw_state = hw_state
+        try:
+          hw_queue.get_nowait()
+        except queue.Empty:
+          pass
+        hw_queue.put_nowait(hw_state)
+      except Exception:
+        cloudlog.exception("Error refreshing USB state")
 
     count += 1
     time.sleep(DT_HW)
@@ -474,8 +501,8 @@ def hardware_thread(end_event, hw_queue) -> None:
     statlog.sample("som_power_draw", som_power_draw)
     msg.deviceState.somPowerDrawW = som_power_draw
 
-    # Check if we need to shut down
-    if power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen):
+    # Check if we need to shut down (never cut power mid-Chestnut SPI flash)
+    if not chestnut.flashing and power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen):
       cloudlog.warning(f"shutting device down, offroad since {off_ts}")
       params.put_bool("DoShutdown", True)
 
