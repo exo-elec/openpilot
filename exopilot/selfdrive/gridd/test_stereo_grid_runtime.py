@@ -291,7 +291,7 @@ class TestStereoGridContracts(unittest.TestCase):
     costmap.mark_occluded(occluded)
     host = SimpleNamespace(bev=grid, frame_id=42,
                            pm=SimpleNamespace(send=lambda name, msg: messages.update({name: msg})),
-                           _extract_road_boundaries=lambda _: ([], []),
+                           _extract_road_boundaries=lambda _: ([], []), _objects_known=lambda: True,
                            drivable=SimpleNamespace(probability=lambda: np.ones_like(grid.log_odds)),
                            _stereo_observation=mapping.StereoObservation(np.array([[-1, -1, 10]]), occupied, ground, occluded))
     namespace['_publish'](host, 1_000_000_000, np.array([[-1, -1, 10]]), True, costmap.costmap, [])

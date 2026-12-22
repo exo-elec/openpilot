@@ -10,7 +10,7 @@ def test_platform_fusion_keeps_classes_on_real_wire_for_shared_planner(monkeypat
   module = sys.modules[GridD.__module__]
   monkeypatch.setattr(module, 'fill_grid_objects', lambda *args: None)
   messages = {}
-  host = NS(bev=NS(get_grid=lambda: None), frame_id=1,
+  host = NS(bev=NS(get_grid=lambda: None), frame_id=1, _objects_known=lambda: True,
             pm=NS(send=lambda name, msg: messages.update({name: msg})),
             _extract_road_boundaries=lambda points: ([], []),
             _cam_tracks=NS(annotate=lambda objects: None))
