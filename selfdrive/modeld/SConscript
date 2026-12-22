@@ -2,8 +2,6 @@ import ctypes.util
 import glob
 import os
 from SCons.Script import Action, Value
-from openpilot.common.transformations.camera import _ar_ox_fisheye, _os_fisheye
-from openpilot.common.transformations.model import MEDMODEL_INPUT_SIZE
 from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 
 
@@ -16,7 +14,10 @@ tinygrad_root = env.Dir("#").abspath
 tinygrad_files = ["#"+x for x in glob.glob(env.Dir("#tinygrad_repo").relpath + "/**", recursive=True, root_dir=tinygrad_root)
                   if 'pycache' not in x and os.path.isfile(os.path.join(tinygrad_root, x))]
 
-camera_configs = [(c.width, c.height) for c in (_ar_ox_fisheye, _os_fisheye)]
+# Plain numbers: importing common.transformations here needs transformations.so, which this same scons run builds,
+# so a fresh clone could not build. exopilot/tests/test_modeld_build_sizes.py keeps them equal to the runtime values.
+camera_configs = [(1928, 1208), (1344, 760)]  # _ar_ox_fisheye, _os_fisheye
+MEDMODEL_INPUT_SIZE = (512, 256)
 
 if arch == 'larch64':
   tg_flags = 'DEV=QCOM IMAGE=1 FLOAT16=1 NOLOCALS=1 JIT_BATCH_SIZE=0 OPENPILOT_HACKS=1'
