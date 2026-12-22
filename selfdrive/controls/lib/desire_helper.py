@@ -172,12 +172,12 @@ class DesireHelper:
           # EOP: Human-nudge is the default. Auto lane change (nudgeless) is opt-in.
           should_start = torque_applied and not blindspot_detected
 
-          if self.lca_enabled and self.auto_lane_change and not blindspot_detected:
-            # EOP: Nudgeless mode — start after delay timer expires
-            if self.lane_change_delay_start == 0.0:
+          if self.lca_enabled and self.auto_lane_change:
+            # EOP: Nudgeless mode — start when the side has been clear for the delay
+            if self.lane_change_delay_start == 0.0 or blindspot_detected:
               self.lane_change_delay_start = time.monotonic()
             elapsed = time.monotonic() - self.lane_change_delay_start
-            if elapsed >= self.lane_change_delay:
+            if elapsed >= self.lane_change_delay and not blindspot_detected:
               should_start = True
 
           # EOP: DLAT lane-confidence gate (always on, no toggle -- see docstring)

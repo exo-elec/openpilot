@@ -54,3 +54,24 @@ def test_lane_confidence_blocks_only_initiation(helper, confidence, expected):
 def test_turn_gate_preserved_even_with_inactive_lateral(helper, left, right, standstill, v, expected):
   helper.update(carstate(v, left, right, standstill=standstill), False, 0.0)
   assert helper.desire == expected
+
+
+def test_the_auto_lane_change_delay_starts_when_the_blind_spot_clears(helper, monkeypatch):
+  now = [100.0]
+  monkeypatch.setattr(module.time, 'monotonic', lambda: now[0])
+  monkeypatch.setattr(helper, '_load_params', lambda: None)
+  helper.lca_enabled = helper.auto_lane_change = True
+  helper.lane_change_delay = 1.0
+
+  def run(seconds, blocked):
+    cs = carstate()
+    cs.leftBlindspot = blocked
+    for _ in range(round(seconds / 0.05)):
+      helper.update(cs, True, 1.0, model_v2=model(0.9))
+      now[0] += 0.05
+    return helper.lane_change_state
+  waiting, starting = log.LaneChangeState.preLaneChange, log.LaneChangeState.laneChangeStarting
+  assert run(0.5, False) == waiting                    # blinker on, half of the delay
+  assert run(3.0, True) == waiting                     # a car comes past
+  assert run(0.9, False) == waiting                    # it has just left: the whole delay again
+  assert run(0.3, False) == starting

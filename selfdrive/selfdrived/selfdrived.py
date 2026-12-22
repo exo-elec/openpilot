@@ -172,12 +172,13 @@ class SelfdriveD:
     self._health_warning_active = False
     self._health_warn_start_time = 0.0
 
+    # the statistics and dashboard processes take no part in driving
+    self.ignored_processes = {'dashboard', 'tripd'}
     # some comma three with NVMe experience NVMe dropouts mid-drive that
     # cause loggerd to crash on write, so ignore it only on that platform
-    self.ignored_processes = set()
     nvme_expected = os.path.exists('/dev/nvme0n1') or (not os.path.isfile("/persist/comma/living-in-the-moment"))
     if HARDWARE.get_device_type() == 'tici' and nvme_expected:
-      self.ignored_processes = {'loggerd', }
+      self.ignored_processes.add('loggerd')
 
     # Determine startup event
     self.startup_event = EventName.startup if build_metadata.openpilot.comma_remote and build_metadata.tested_channel else EventName.startupMaster
@@ -332,13 +333,15 @@ class SelfdriveD:
     big_failed = big_active is False or model_unavailable or (self.big_model_active and not chestnut_present)
     if big_failed and not self.big_model_failed:
       self.events.add(EventName.bigModelFailed)
-      self.big_model_ready_t = time.monotonic()
+      if big_active is False:
+        self.big_model_ready_t = time.monotonic()
     self.big_model_failed = big_failed
 
-    # soft disable if the big model fails
+    # soft disable if the big model fails (track while either openpilot or ALCC is actively steering)
+    alcc_active = bool(self.sm.alive['controlsState'] and self.sm['controlsState'].alccActive)
     if big_active:
       self.big_model_active = True
-    if not self.enabled and not model_unavailable:
+    if not (self.enabled or alcc_active) and not model_unavailable:
       self.big_model_active = False
 
     # Add startup event
@@ -809,7 +812,8 @@ class SelfdriveD:
     CS = self.data_sample()
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
-      self.enabled, self.active = self.state_machine.update(self.events)
+      alcc_active = bool(self.sm.alive['controlsState'] and self.sm['controlsState'].alccActive)
+      self.enabled, self.active = self.state_machine.update(self.events, alcc_active=alcc_active)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)

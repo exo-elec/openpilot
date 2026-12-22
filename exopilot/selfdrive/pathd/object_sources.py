@@ -36,8 +36,12 @@ class GriddSource:
       category = str(o.obstacleType)
       name = OBSTACLE_NAMES.get(category)
       values = (float(o.dRel), float(o.yRel), float(o.vRel), float(getattr(o, 'vyRel', 0.0)), float(o.prob))
-      if name is None or not all(math.isfinite(v) for v in values) or not MIN_PROB <= values[-1] <= 1.0:
-        continue                                   # invalid geometry or non-road-user category cannot authorize a proposal
+      if name is None:
+        continue                                   # a non-road-user category cannot authorize a proposal
+      if not all(math.isfinite(v) for v in values):
+        return [], False                           # a road user we cannot place: perception is unhealthy, not the road empty
+      if not MIN_PROB <= values[-1] <= 1.0:
+        continue
       detail = str(getattr(o, 'className', '')).lower()
       if detail in CLASSES_BY_CATEGORY[category]:
         name = detail                              # retain truck/bus/bicycle semantics without changing the legacy enum

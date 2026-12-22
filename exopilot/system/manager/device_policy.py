@@ -32,6 +32,11 @@ def audible_alert(alert, mode):
   return 'none' if integer(mode, 0, 0, 1) == 1 and alert in ('engage', 'disengage') else alert
 
 
+NON_VEHICLE_MODELS = frozenset({'COMMA_BODY', 'MOCK'})
+
+
 def vehicle_override(value, available):
   value = value.decode() if isinstance(value, bytes) else value
-  return value if value and value in available else None
+  if not value or value in NON_VEHICLE_MODELS or value not in available:
+    return None
+  return value

@@ -123,6 +123,10 @@ class RoadConditionCap:
   def update(self, result: RoadConditionResult | None) -> RCSCState:
     """One cycle. `result` is None when no source has anything to say."""
     if result is None:
+      if not self.legacy_filter_bug:
+        self._history.clear()
+        self._cap_on = False
+        self._limit = 0.0
       return RCSCState(self.current_condition, self.current_confidence, self._limit, False, "No data source available")
     condition = self._hysteresis(result.condition)
     self.current_condition, self.current_confidence = condition, result.confidence

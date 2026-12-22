@@ -1,3 +1,4 @@
+import math
 import numpy as np
 
 from openpilot.common.constants import CV
@@ -20,18 +21,31 @@ def acceleration_profile_limit(v_ego: float, profile: str, speed_breakpoints, pr
 
 def adaptive_follow_gap(v_ego: float, d_rel: float, v_lead: float, t_follow_base: float,
                        jerk_base: float, stop_distance: float, comfort_brake: float):
-  """Return adaptive (time-gap, jerk) overrides from the current lead observation."""
+  """Return adaptive (time-gap, jerk) overrides from the current lead observation.
+
+  Safety invariants:
+  - Non-finite or invalid inputs return (None, None) so NaN never reaches Acados MPC.
+  - When closing on a slower lead (v_lead < v_ego), headway is NEVER reduced below t_follow_base
+    (instead slightly increased with closing speed, capped at 2.5 s) so stopping margin is preserved.
+  - When the lead accelerates away (v_lead > v_ego), any reduction stays above max(1.0 s, 0.75 * t_follow_base).
+  """
+  vals = (v_ego, d_rel, v_lead, t_follow_base, jerk_base, stop_distance, comfort_brake)
+  if not all(math.isfinite(float(v)) for v in vals):
+    return None, None
+  if t_follow_base <= 0.0 or jerk_base <= 0.0 or d_rel < 0.0 or v_ego < 0.0 or v_lead < 0.0:
+    return None, None
+
   if v_lead > v_ego:
     distance_factor = max(d_rel - (v_ego * t_follow_base), 1.0)
     offset = float(np.clip(stop_distance - v_ego, 1.0, distance_factor))
-    return max(t_follow_base / offset, 0.5), jerk_base / offset
+    t_floor = max(1.0, 0.75 * t_follow_base)
+    return max(t_follow_base / offset, t_floor), max(jerk_base / offset, 0.5)
 
   if v_lead < v_ego:
-    distance_factor = max(d_rel - (v_lead * t_follow_base), 1.0)
-    braking_offset = float(np.clip(min(v_ego - v_lead, v_lead) - comfort_brake, 1.0, distance_factor))
-    if d_rel >= 100.0:
-      braking_offset += max(d_rel - (v_ego * t_follow_base) - stop_distance, 0.0)
-    return max(t_follow_base / braking_offset, 0.5), jerk_base
+    closing = v_ego - v_lead
+    # Preserve or modestly widen headway when closing on a slower lead; never shrink below t_follow_base.
+    extra = min(0.5, 0.04 * max(0.0, closing - max(0.0, comfort_brake)))
+    return min(t_follow_base + extra, 2.5), jerk_base
 
   return None, None
 

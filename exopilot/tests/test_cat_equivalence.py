@@ -1,4 +1,5 @@
-"""EOP10's CAT (adapter over the shared core) must behave exactly like the pre-refactor implementation."""
+"""EOP10's CAT (adapter over the shared core) must behave like the pre-refactor implementation inside its input limits
+(stiffness 0.5 to 2.0, angle offset within 15 deg)."""
 import json
 import random
 import time
@@ -45,7 +46,7 @@ class _SM:
 def _lp(rng):
   ok = lambda: rng.random() > 0.08  # noqa: E731
   return NS(valid=ok(), posenetValid=ok(), sensorValid=ok(), steerRatioValid=ok(), stiffnessFactorValid=ok(),
-            steerRatio=rng.uniform(5, 40), stiffnessFactor=rng.uniform(0.3, 2.0), angleOffsetDeg=rng.uniform(-3, 3))
+            steerRatio=rng.uniform(5, 40), stiffnessFactor=rng.uniform(0.5, 2.0), angleOffsetDeg=rng.uniform(-3, 3))
 
 
 def _cs(rng):
@@ -78,7 +79,8 @@ def test_old_and_new_cat_agree_on_random_drives(monkeypatch, fingerprint, seed_s
     cs = NS(vEgo=rng.uniform(8, 30), steeringAngleDeg=rng.uniform(-20, 20)) if (i // 400) % 2 == 0 else _cs(rng)
     lp = (NS(valid=True, posenetValid=True, sensorValid=True, steerRatioValid=True, stiffnessFactorValid=True,
              steerRatio=16.0, stiffnessFactor=1.1, angleOffsetDeg=0.3) if (i // 400) % 2 == 0 else _lp(rng))
-    sm = _SM(rng.random() > 0.15, cs, lp)
+    # a pinned steer ratio is now held between updates, where the old one dropped to the default: compare it on updates only
+    sm = _SM(rng.random() > 0.15 or manual, cs, lp)
     a, b = old.update(sm), cat.update(sm)
     assert _status_tuple(a) == _status_tuple(b), i
     saw_adaptive |= b.adaptive

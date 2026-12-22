@@ -55,15 +55,17 @@ def test_red_steers_away_from_a_close_road_edge(controls, left, right, away):
   cs = messaging.new_message('carState')
   cs.valid = True
   cs.carState.vEgo = 20.0
+  sd = messaging.new_message('selfdriveState')
+  sd.valid = sd.selfdriveState.enabled = sd.selfdriveState.active = True
   for _ in range(10):
-    feed(controls, carState=cs, modelV2=road_model(left, right))
+    feed(controls, carState=cs, modelV2=road_model(left, right), selfdriveState=sd)
     controls.state_control()
   assert controls.desired_curvature * away > 1e-5
 
 
 def test_a_dead_pathd_does_not_keep_braking(controls):
   """SubMaster.valid keeps the last message's flag forever: a critical alert must end when pathd stops publishing."""
-  controls.CP = NS(**{k: getattr(controls.CP, k) for k in ('minSteerSpeed', 'steerAtStandstill', 'safetyConfigs', 'alternativeExperience',
+  controls.CP = NS(**{k: getattr(controls.CP, k) for k in ('passive', 'minSteerSpeed', 'steerAtStandstill', 'safetyConfigs', 'alternativeExperience',
                                                            'steerControlType', 'lateralTuning')}, openpilotLongitudinalControl=True)
   controls.LoC.pid = PIDController(0.0, 0.0, k_f=1.0, rate=100)       # the CarParams of this port carry no longitudinal gains
   cs = messaging.new_message('carState')

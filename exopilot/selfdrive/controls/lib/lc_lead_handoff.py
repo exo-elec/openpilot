@@ -10,6 +10,7 @@ Pure policy, like tja / brsc: no messaging or Params access here.
 Enable-gating is the caller's responsibility (see FeatureFlags.LC_LEAD_HANDOFF in
 longitudinal_planner.py), so this module stays a plain input/output class.
 """
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,38 +67,50 @@ class LeadHandoff:
     self._d_filter = FirstOrderFilter(0.0, HANDOFF_SMOOTHING_TAU, DT_MDL)
 
   def _pick_adjacent_lead(self, model_v2, direction: int, v_ego: float) -> _LeadProxy | None:
-    if model_v2 is None or len(model_v2.leadsV3) == 0:
+    if model_v2 is None or not math.isfinite(v_ego) or len(model_v2.leadsV3) == 0:
       return None
 
     picks = []
     for lead in model_v2.leadsV3:
-      if lead.prob < MIN_LEAD_PROB:
+      xs = getattr(lead, 'x', None)
+      ys = getattr(lead, 'y', None)
+      vs = getattr(lead, 'v', None)
+      if not (xs and ys and vs):
+        continue
+      prob, x0, y0, v0 = float(lead.prob), float(xs[0]), float(ys[0]), float(vs[0])
+      if not (math.isfinite(prob) and math.isfinite(x0) and math.isfinite(y0) and math.isfinite(v0)):
+        continue
+      if prob < MIN_LEAD_PROB:
         continue
       # modelV2 calibrated-frame y is right-positive; radarState yRel is left-positive.
-      y = -lead.y[0]
-      x = lead.x[0] - self._radar_to_camera
+      y = -y0
+      x = x0 - self._radar_to_camera
+      if x <= 0.0:
+        continue
       if direction == LaneChangeDirection.left and y > ADJACENT_LANE_Y_MIN:
-        picks.append((x, y, lead))
+        picks.append((x, y, v0, prob, lead))
       elif direction == LaneChangeDirection.right and y < -ADJACENT_LANE_Y_MIN:
-        picks.append((x, y, lead))
+        picks.append((x, y, v0, prob, lead))
 
     if not picks:
       return None
 
     picks.sort(key=lambda c: c[0])
-    x, y, lead = picks[0]
-    v_rel = lead.v[0] - v_ego
+    x, y, v0, prob, lead = picks[0]
+    v_rel = v0 - v_ego
+    a_raw = float(lead.a[0]) if getattr(lead, 'a', None) and len(lead.a) > 0 else 0.0
+    a_lead = a_raw if math.isfinite(a_raw) else 0.0
 
     return _LeadProxy(
       status=True,
       dRel=float(x),
       yRel=float(y),
       vRel=float(v_rel),
-      vLead=float(lead.v[0]),
-      vLeadK=float(lead.v[0]),
-      aLeadK=float(lead.a[0]) if len(lead.a) > 0 else 0.0,
+      vLead=float(v0),
+      vLeadK=float(v0),
+      aLeadK=a_lead,
       aLeadTau=0.3,
-      modelProb=float(lead.prob),
+      modelProb=prob,
     )
 
   def _wrap(self, base_radar, proxy: _LeadProxy):
@@ -131,7 +144,7 @@ class LeadHandoff:
     Returns either the original radar_state or a wrapped version with the
     adjacent lead injected as leadOne.
     """
-    if not enabled or v_ego < LANE_CHANGE_SPEED_MIN:
+    if not enabled or not math.isfinite(v_ego) or v_ego < LANE_CHANGE_SPEED_MIN:
       self._active = False
       self._proxy = None
       return radar_state
@@ -174,8 +187,17 @@ class LeadHandoff:
         self._proxy = None
 
     elif lc_state == LaneChangeState.laneChangeFinishing:
-      # Hand back once radar tracks the target-lane lead; otherwise keep updating kinematics live
-      if getattr(radar_state.leadOne, 'status', False):
+      # Hand back once radar tracks a consistent in-lane lead (not a much farther old-lane lead);
+      # otherwise keep updating target-lane kinematics live.
+      lead_one = getattr(radar_state, 'leadOne', None) if radar_state is not None else None
+      radar_ready = False
+      if lead_one is not None and getattr(lead_one, 'status', False):
+        r_d = float(getattr(lead_one, 'dRel', float('nan')))
+        r_y = float(getattr(lead_one, 'yRel', 0.0))
+        if math.isfinite(r_d) and math.isfinite(r_y) and abs(r_y) < ADJACENT_LANE_Y_MIN:
+          if self._proxy is None or r_d <= self._d_filter.x + 8.0:
+            radar_ready = True
+      if radar_ready:
         self._active = False
         self._proxy = None
       else:

@@ -109,17 +109,19 @@ void ui_update_params(UIState *s) {
 }
 
 void UIState::updateStatus() {
-  if (sm->updated("controlsState")) {
+  if (!sm->alive("controlsState")) {
+    scene.alcc_active = false;
+  } else if (sm->updated("controlsState")) {
     scene.alcc_active = (*sm)["controlsState"].getControlsState().getAlccActive();
   }
 
   if (scene.started && sm->updated("selfdriveState")) {
     auto ss = (*sm)["selfdriveState"].getSelfdriveState();
     auto state = ss.getState();
-    if (scene.alcc_active && !ss.getEnabled()) {
-      status = STATUS_ALCC;
-    } else if (state == cereal::SelfdriveState::OpenpilotState::PRE_ENABLED || state == cereal::SelfdriveState::OpenpilotState::OVERRIDING) {
+    if (state == cereal::SelfdriveState::OpenpilotState::PRE_ENABLED || state == cereal::SelfdriveState::OpenpilotState::OVERRIDING) {
       status = STATUS_OVERRIDE;
+    } else if (scene.alcc_active && !ss.getEnabled()) {
+      status = STATUS_ALCC;
     } else {
       status = ss.getEnabled() ? STATUS_ENGAGED : STATUS_DISENGAGED;
     }
@@ -132,6 +134,7 @@ void UIState::updateStatus() {
 
   // Handle onroad/offroad transition
   if (scene.started != started_prev || sm->frame == 1) {
+    scene.alcc_active = false;
     if (scene.started) {
       status = STATUS_DISENGAGED;
       scene.started_frame = sm->frame;
@@ -153,6 +156,19 @@ UIState::UIState(QObject *parent) : QObject(parent) {
   });
   prime_state = new PrimeState(this);
   language = QString::fromStdString(Params().get("LanguageSetting"));
+
+  ui_update_params(this);
+  param_watcher = new ParamWatcher(this);
+  auto watch_ui_params = [this]() {
+    param_watcher->addParam("IsMetric");
+    param_watcher->addParam("UIBrightness");
+    param_watcher->addParam("UIHideHudSpeedKph");
+  };
+  watch_ui_params();
+  QObject::connect(param_watcher, &ParamWatcher::paramChanged, this, [this, watch_ui_params](const QString &, const QString &) {
+    ui_update_params(this);
+    watch_ui_params();
+  });
 
   // update timer
   timer = new QTimer(this);

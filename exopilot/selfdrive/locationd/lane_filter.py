@@ -1,7 +1,9 @@
 """Which lane the car is in, and where it sits in it, from what the camera sees and what the map says.
 
-Camera model inputs (per update): the distance to the lane line on each side of the ego lane, and to the road edge on each side, each with a visibility flag; a completed lane
-change when the planner reports one. Map inputs: the number of lanes (from `lanes=` in OSM, when mapped). The state is a belief over lane indices, counted from the carriageway's
+Camera model inputs (per update): the distance to the lane line on each side of the ego lane, and to the road edge on each side, each with a
+visibility flag; a completed lane
+change when the planner reports one. Map inputs: the number of lanes (from `lanes=` in OSM, when mapped). The state is a belief over lane indices,
+counted from the carriageway's
 left edge (0 is the leftmost lane): a small Bayes filter.
 
 - the lateral offset from the lane centre and the lane width come straight from the two lane lines;
@@ -52,9 +54,17 @@ class LaneFilter:
     if len(self._belief) != n:
       self._belief = [1.0 / n] * n
 
+  @staticmethod
+  def _valid_dist(v: float | None) -> bool:
+    return v is not None and math.isfinite(v) and 0.0 <= v <= 100.0
+
   def update(self, o: Observation) -> Estimate:
     # lane width and offset from the two lines
-    if o.left_line_m is not None and o.right_line_m is not None:
+    left_line_ok = self._valid_dist(o.left_line_m)
+    right_line_ok = self._valid_dist(o.right_line_m)
+    left_edge_ok = self._valid_dist(o.left_edge_m)
+    right_edge_ok = self._valid_dist(o.right_edge_m)
+    if left_line_ok and right_line_ok:
       w = o.left_line_m + o.right_line_m
       if MIN_LANE_W <= w <= MAX_LANE_W:
         self._width = w if self._width is None else self._width + WIDTH_ALPHA * (w - self._width)
@@ -65,9 +75,11 @@ class LaneFilter:
       self._offset = None
 
     n = o.lane_count
-    if n is None and self._width and o.left_edge_m is not None and o.right_edge_m is not None and o.left_line_m is not None and o.right_line_m is not None:
-      n = max(1, round(self._belief_width_lanes(o)))      # unmapped: the camera's own count of the carriageway
-    if n is None or n < 1:
+    if n is None and self._width and left_edge_ok and right_edge_ok and left_line_ok and right_line_ok:
+      est_lanes = self._belief_width_lanes(o)
+      if math.isfinite(est_lanes):
+        n = max(1, min(12, round(est_lanes)))      # unmapped: the camera's own count of the carriageway
+    if n is None or n < 1 or n > 12:
       return Estimate(None, None, self._offset, self._width, 0.0)
     self._resize(n)
 
@@ -80,10 +92,10 @@ class LaneFilter:
 
     # the edges say how many lanes are beyond the ego lane on each side
     w = self._width
-    if w and o.left_edge_m is not None and o.left_line_m is not None:
+    if w and left_edge_ok and left_line_ok:
       est_left = (o.left_edge_m - o.left_line_m) / w                     # lanes to the left of the ego lane
       self._multiply(lambda i: math.exp(-0.5 * ((i - est_left) / SIGMA_LANES) ** 2))
-    if w and o.right_edge_m is not None and o.right_line_m is not None:
+    if w and right_edge_ok and right_line_ok:
       est_right = (o.right_edge_m - o.right_line_m) / w                  # lanes to the right
       self._multiply(lambda i: math.exp(-0.5 * (((n - 1 - i) - est_right) / SIGMA_LANES) ** 2))
 

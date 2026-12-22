@@ -1,4 +1,5 @@
 """Byte ranges of the hosted PMTiles basemap, cached on disk."""
+import os
 import re
 import time
 from pathlib import Path
@@ -71,7 +72,10 @@ class RemoteTiles:
       raise OSError('Unable to fetch map tiles') from None
 
   def _store(self, offset: int, data: bytes):
-    (self.cache / f'{offset}-{len(data)}').write_bytes(data)
+    dst = self.cache / f'{offset}-{len(data)}'
+    tmp = self.cache / f'.{offset}-{len(data)}.{os.getpid()}.tmp'
+    tmp.write_bytes(data)
+    os.replace(tmp, dst)
 
   def _trim(self):
     files = [(cached.stat().st_mtime, cached.stat().st_size, cached) for cached in self.cache.iterdir() if re.fullmatch(r'\d+-\d+', cached.name)]

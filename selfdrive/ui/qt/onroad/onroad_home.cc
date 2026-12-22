@@ -665,6 +665,10 @@ void OnroadWindow::updatePairingOverlay() {
 void OnroadWindow::offroadTransition(bool offroad) {
   alerts->clear();
   speed_popup_->reset();
+  if (offroad) {
+    navigation->setVisible(false);
+    navigation->reset();
+  }
 }
 
 void OnroadWindow::paintEvent(QPaintEvent *event) {

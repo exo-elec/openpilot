@@ -6,9 +6,11 @@ the highway, with a well-formed lane (four confident, evenly spaced lane lines) 
 persisted for a while. It never fights lane centering: it is added to the desired curvature as a tiny bias.
 ExoPilot extends it with tracked objects from its own cameras and radar (closing speed, large vehicles) in `pathd`.
 
-Sign: `offset_m` is positive to the LEFT (the curvature convention); a threat on the left gives a negative offset.
-modelV2 y is right-positive, so model leads are flipped once in `threats_from`.
+Sign: `offset_m` and `curvature_bias` are positive to the LEFT; a threat on the left gives a negative offset.
+modelV2 y is right-positive, so model leads are flipped once in `threats_from`. controlsd converts once to openpilot's
+right-positive desired curvature by subtracting.
 """
+import math
 from dataclasses import dataclass
 
 from exopilot.common.speed_zones import HIGHWAY_SPEED_MPS
@@ -36,9 +38,16 @@ def threats_from(carstate, model_v2) -> tuple[bool, bool]:
   left = bool(getattr(carstate, 'leftBlindspot', False))
   right = bool(getattr(carstate, 'rightBlindspot', False))
   for lead in getattr(model_v2, 'leadsV3', ()) or ():
-    if lead.prob < MIN_LEAD_PROB or not (0.0 < lead.x[0] < ADJACENT_X_MAX):
+    xs = getattr(lead, 'x', None)
+    ys = getattr(lead, 'y', None)
+    if not xs or not ys:
       continue
-    y_left = -lead.y[0]  # modelV2 y is right-positive
+    prob, x0, y0 = float(lead.prob), float(xs[0]), float(ys[0])
+    if not (math.isfinite(prob) and math.isfinite(x0) and math.isfinite(y0)):
+      continue
+    if prob < MIN_LEAD_PROB or not (0.0 < x0 < ADJACENT_X_MAX):
+      continue
+    y_left = -y0  # modelV2 y is right-positive
     if ADJACENT_Y_MIN < y_left < ADJACENT_Y_MAX:
       left = True
     elif -ADJACENT_Y_MAX < y_left < -ADJACENT_Y_MIN:
@@ -53,15 +62,27 @@ class SOC:
     self.confirmation_frames = max(1, int(confirmation_frames))
     self._valid_frames = 0
     self._offset = 0.0
+    self._last_side = 0
+
+  def reset(self) -> None:
+    self._valid_frames = 0
+    self._offset = 0.0
+    self._last_side = 0
 
   geometry_valid = staticmethod(geometry_valid)
 
   def update(self, sample: SOCInput) -> SOCResult:
     geometry_valid = self.geometry_valid(sample)
     one_sided = sample.left_threat != sample.right_threat
-    eligible = sample.v_ego >= HIGHWAY_SPEED_MPS and geometry_valid and one_sided
-    self._valid_frames = self._valid_frames + 1 if eligible else 0
-    confirmed = self._valid_frames >= self.confirmation_frames
+    v_ok = math.isfinite(sample.v_ego) and sample.v_ego >= HIGHWAY_SPEED_MPS
+    eligible = v_ok and geometry_valid and one_sided
+    side = (-1 if sample.left_threat else 1) if eligible else 0
+    if not eligible or (self._last_side != 0 and side != self._last_side):
+      self._valid_frames = 1 if eligible else 0
+    else:
+      self._valid_frames += 1
+    self._last_side = side
+    confirmed = eligible and self._valid_frames >= self.confirmation_frames
     target = (-self.OFFSET_M if sample.left_threat else self.OFFSET_M) if confirmed else 0.0
     step = RAMP_M_PER_S * DT
     self._offset += max(-step, min(step, target - self._offset))
@@ -72,4 +93,6 @@ class SOC:
 
 def curvature_bias(result: SOCResult) -> float:
   """Curvature delta (1/m, positive = left) for the offset."""
-  return result.offset_m * BIAS_PER_METER if result.active_suggestion else 0.0
+  if not result.active_suggestion or not math.isfinite(result.offset_m):
+    return 0.0
+  return result.offset_m * BIAS_PER_METER

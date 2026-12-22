@@ -26,9 +26,18 @@ class TrackedCluster:
     age_frames: int = 0
     missed_frames: int = 0
     last_seen: float = field(default_factory=time.monotonic)
+    # Edges of the cluster's cells in the last grid it was seen in (same axes as x and z)
+    x_min: float = 0.0
+    x_max: float = 0.0
+    z_near: float = 0.0
+    z_far: float = 0.0
 
     # Kalman filter state for debugging
     state_covariance: np.ndarray = field(default_factory=lambda: np.eye(4))
+
+    @property
+    def trackId(self) -> int:
+        return self.track_id
 
     @property
     def dRel(self) -> float:
@@ -62,6 +71,7 @@ class KalmanTrack:
         self.age_frames = 0
         self.missed_frames = 0
         self.last_seen = time.monotonic()
+        self.box = (0.0, 0.0, 0.0, 0.0)
 
         # State vector: [x, z, vx, vz]
         self.x = np.array([x, z, 0.0, 0.0], dtype=np.float32)
@@ -150,6 +160,7 @@ class KalmanTrack:
             age_frames=self.age_frames,
             missed_frames=self.missed_frames,
             last_seen=self.last_seen,
+            x_min=self.box[0], x_max=self.box[1], z_near=self.box[2], z_far=self.box[3],
             state_covariance=self.P.copy(),
         )
 
@@ -167,6 +178,9 @@ class KalmanTrack:
         return dist
 
 
+Box = tuple[float, float, float, float]   # x_min, x_max, z_near, z_far: cell edges
+
+
 def _extract_clusters(
     grid: np.ndarray,
     resolution_m: float,
@@ -178,6 +192,17 @@ def _extract_clusters(
     Find connected components of occupied cells in the BEV grid.
     Returns list of (x_m, z_m, prob) cluster centroids.
     """
+    return [cluster for cluster, _ in _extract_boxed_clusters(grid, resolution_m, half_w, threshold, min_cells)]
+
+
+def _extract_boxed_clusters(
+    grid: np.ndarray,
+    resolution_m: float,
+    half_w: int,
+    threshold: float = 0.5,
+    min_cells: int = 2,
+) -> list[tuple[tuple[float, float, float], Box]]:
+    """_extract_clusters with each cluster's bounding box."""
     import cv2
     binary = (grid >= threshold).astype(np.uint8)
     n_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary, connectivity=8)
@@ -190,7 +215,10 @@ def _extract_clusters(
         z_m = float(row) * resolution_m           # row -> forward distance
         x_m = (float(col) - half_w) * resolution_m  # col -> lateral (left positive)
         prob = float(np.mean(grid[labels == i]))
-        clusters.append((x_m, z_m, prob))
+        left, top, width, height = (int(v) for v in stats[i, :4])
+        box = ((left - half_w) * resolution_m, (left + width - half_w) * resolution_m,
+               top * resolution_m, (top + height) * resolution_m)
+        clusters.append(((x_m, z_m, prob), box))
     return clusters
 
 
@@ -218,9 +246,11 @@ class ObjectTracker:
         resolution_m: float,
         half_w: int,
         dt: float,
+        near_face: bool = False,
     ) -> list[TrackedCluster]:
         """
         Update tracker with new BEV grid. Returns confirmed active tracks.
+        near_face: z follows the cluster's nearest edge instead of its centroid.
 
         Steps:
         1. Predict all existing tracks forward in time
@@ -235,7 +265,8 @@ class ObjectTracker:
             track.predict(dt)
 
         # ---- 2. Extract detections from grid ----
-        detections = _extract_clusters(grid, resolution_m, half_w)
+        boxed = _extract_boxed_clusters(grid, resolution_m, half_w)
+        detections = [(x, box[2] if near_face else z, prob) for (x, z, prob), box in boxed]
 
         # ---- 3. Association: Hungarian algorithm or greedy nearest-neighbor ----
         # Use greedy for simplicity (good enough for small N)
@@ -273,6 +304,7 @@ class ObjectTracker:
                 measurement = np.array([dx, dz], dtype=np.float32)
                 track.update(measurement)
                 track.prob = dp
+                track.box = boxed[j][1]
                 track.age_frames += 1
                 track.missed_frames = 0
                 track.last_seen = time.monotonic()
@@ -296,6 +328,7 @@ class ObjectTracker:
             if j not in matched_dets and len(self._tracks) < self.MAX_TRACKS:
                 track = KalmanTrack(self._next_id, dx, dz, dp)
                 track.age_frames = 1
+                track.box = boxed[j][1]
                 self._tracks[self._next_id] = track
                 self._next_id += 1
 

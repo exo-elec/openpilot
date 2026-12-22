@@ -163,6 +163,8 @@ class MapRenderer:
 
   def view_tiles(self, longitude: float, latitude: float) -> list[tuple[int, int]]:
     """Tiles covering the view at a point for every heading."""
+    if not (math.isfinite(longitude) and math.isfinite(latitude)) or abs(latitude) > 85.0511:
+      return []
     origin = mercator(np.array([[longitude, latitude]]))[0]
     # A bounding circle includes all headings, forward offset and road stroke widths.
     radius = (SIZE / math.sqrt(2) + FORWARD_OFFSET + 16) / (EARTH_CIRCUMFERENCE * math.cos(math.radians(latitude)))
@@ -183,6 +185,8 @@ class MapRenderer:
   def render(self, longitude: float, latitude: float, bearing: float, route: np.ndarray) -> tuple[np.ndarray, bool]:
     """The map image at a position and bearing, and whether every tile was present with a road near the ego."""
     image = np.full((SIZE, SIZE), BACKGROUND, dtype=np.uint8)
+    if not (math.isfinite(longitude) and math.isfinite(latitude) and math.isfinite(bearing)) or abs(latitude) > 85.0511:
+      return image, False
     loaded = [self.roads(x, y) for x, y in self.view_tiles(longitude, latitude)]
     tiles = [tile for tile in loaded if tile is not None]
     # The training renderer's latitude-dependent style zoom: the web mercator zoom with one meter per pixel

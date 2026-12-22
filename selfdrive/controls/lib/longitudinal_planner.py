@@ -321,9 +321,14 @@ class LongitudinalPlanner:
       self.brsc_result = None
     self.tja_result = self.tja.update(v_ego, sm['radarState'].leadOne)
     tja_result = self.tja_result
-    v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
-    v_cruise = v_cruise_kph * CV.KPH_TO_MS
     v_cruise_initialized = sm['carState'].vCruise != V_CRUISE_UNSET
+    v_cruise_kph = float(sm['carState'].vCruise)
+    # The driver's speed offset goes on the set speed, before V_CRUISE_MAX and every cap, so it can never lift one.
+    self.driver_prefs.update(sm)
+    if v_cruise_initialized and math.isfinite(v_cruise_kph):
+      v_cruise_kph = self.driver_prefs.get_speed_with_offset(v_cruise_kph)
+    v_cruise_kph = max(0.0, min(v_cruise_kph, V_CRUISE_MAX)) if math.isfinite(v_cruise_kph) else 0.0
+    v_cruise = v_cruise_kph * CV.KPH_TO_MS
 
     long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
     force_slow_decel = sm['controlsState'].forceDecel
@@ -336,6 +341,8 @@ class LongitudinalPlanner:
     # No change cost when user is controlling the speed, or when standstill
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
+    angle_offset = sm['liveParameters'].angleOffsetDeg
+    steer_angle_without_offset = sm['carState'].steeringAngleDeg - (angle_offset if math.isfinite(angle_offset) else 0.0)
     if mode == 'acc':
       # Apply adaptive accel limit to the profile curve before clamping by speed_zones
       # so low-speed acceleration is not double-clamped at standstill.
@@ -345,7 +352,6 @@ class LongitudinalPlanner:
         accel_scale = min(max(self.brsc_result.accel_max, 0.0), 1.0)
         max_accel = max_accel * accel_scale
       accel_clip = [ACCEL_MIN, max_accel]
-      steer_angle_without_offset = sm['carState'].steeringAngleDeg - sm['liveParameters'].angleOffsetDeg
       accel_clip = limit_accel_in_turns(v_ego, steer_angle_without_offset, accel_clip, self.CP, self.VM)
     else:
       accel_clip = [ACCEL_MIN, ACCEL_MAX]
@@ -401,9 +407,6 @@ class LongitudinalPlanner:
       v_cruise = min(v_cruise, self.map_speed_result.cap)
     self._announce_speed_limit_change()
 
-    # EOP: Driver Preferences
-    self.driver_prefs.update(sm)
-
     # EOP: SQSC - Surface Quality Speed Controller
     self.sqsc_v_target = self.sqsc.update(v_ego, sm)
     v_cruise = self._apply_speed_limit(v_cruise, self.sqsc_v_target)
@@ -456,12 +459,6 @@ class LongitudinalPlanner:
           self.lhlc_v_target = target_speed
           self.lhlc_active = True
           v_cruise = self._apply_speed_limit(v_cruise, target_speed)
-
-    # Apply speed offset to final v_cruise (after all other limits)
-    if not force_slow_decel:
-      v_cruise_kph = v_cruise * CV.MS_TO_KPH
-      v_cruise_kph_with_offset = self.driver_prefs.get_speed_with_offset(v_cruise_kph)
-      v_cruise = v_cruise_kph_with_offset * CV.KPH_TO_MS
 
     # Apply adaptive-gap adjusted jerk factor to MPC weights
     jerk_override = self._adaptive_gap_jerk_factor if self._adaptive_gap_jerk_factor is not None else None
@@ -520,7 +517,7 @@ class LongitudinalPlanner:
       output_a_target = output_a_target_mpc
       self.output_should_stop = output_should_stop_mpc
     else:
-      output_a_target = min(output_a_target_mpc, output_a_target_e2e)
+      output_a_target = min(output_a_target_mpc, output_a_target_e2e) if math.isfinite(output_a_target_e2e) else output_a_target_mpc
       self.output_should_stop = output_should_stop_e2e or output_should_stop_mpc
 
     # EOP: DLON force stop override — forces full stop at traffic lights/signs

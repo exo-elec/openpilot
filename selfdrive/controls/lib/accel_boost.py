@@ -1,3 +1,4 @@
+import math
 import numpy as np
 from cereal import log
 from openpilot.common.filter_simple import FirstOrderFilter
@@ -29,14 +30,25 @@ class AccelBoost:
 
   def update(self, sm, output_a_target_e2e, curve_offset):
     bias, gain = get_accel_boost(sm['selfdriveState'].personality)
+    v_ego = float(sm['carState'].vEgo)
+    if not (math.isfinite(float(output_a_target_e2e)) and math.isfinite(float(curve_offset)) and math.isfinite(v_ego)):
+      self.reset()
+      return float(output_a_target_e2e) if math.isfinite(float(output_a_target_e2e)) else 0.0
     pos = sm['modelV2'].position
     # m/s the plan's average speed over the next 10 s (distance / time) runs ahead of the current speed
     # a plan with positions but no (or zero) times must not divide by zero and take the planner down
-    plan_ahead = pos.x[-1] / pos.t[-1] - max(sm['carState'].vEgo, 1.0) if len(pos.x) and len(pos.t) and pos.t[-1] > 0 else PLAN_GATE[0]
+    if len(pos.x) and len(pos.t) and math.isfinite(float(pos.x[-1])) and math.isfinite(float(pos.t[-1])) and float(pos.t[-1]) > 0.0:
+      plan_ahead = float(pos.x[-1]) / float(pos.t[-1]) - max(v_ego, 1.0)
+    else:
+      plan_ahead = PLAN_GATE[0]
+    if not math.isfinite(self.plan_ahead_filter.x):
+      self.plan_ahead_filter.initialized = False
+    if not math.isfinite(self.bias_filter.x):
+      self.bias_filter.x = 0.0
     self.plan_ahead_filter.update(plan_ahead)
-    gate = np.interp(self.plan_ahead_filter.x, PLAN_GATE, [0.0, 1.0]) if curve_offset == 0.0 else 0.0  # clear road ahead, none while slowing for a curve
+    gate = float(np.interp(self.plan_ahead_filter.x, PLAN_GATE, [0.0, 1.0])) if curve_offset == 0.0 else 0.0  # clear road ahead, none while slowing for a curve
     self.bias_filter.x = min(self.bias_filter.x, bias * gate)  # drop at once when a slowdown shows up in the plan
     self.bias_filter.update(bias * gate)  # come back slowly once it clears
 
-    gas_boost = gate * gain * max(output_a_target_e2e, 0.0)  # boost gas only while the road ahead is clear, braking is left to the model
-    return output_a_target_e2e + gas_boost + self.bias_filter.x
+    gas_boost = gate * gain * max(float(output_a_target_e2e), 0.0)  # boost gas only while the road ahead is clear, braking is left to the model
+    return float(output_a_target_e2e) + gas_boost + self.bias_filter.x

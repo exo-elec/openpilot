@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from exopilot.selfdrive.controls.lib.mslc import SpeedLimitConfirmation, SpeedLimitOffset
+from exopilot.selfdrive.controls.lib.mslc import MIN_SPEED_LIMIT_MS, SpeedLimitConfirmation, SpeedLimitOffset
 
 
 class NSLC:
@@ -23,8 +23,8 @@ class NSLC:
 
   def update(self, nav_limit_ms: float, driver_overriding: bool, t: float) -> float | None:
     """`nav_limit_ms` is navInstruction.speedLimit (m/s, 0 = none). Returns the limit to cap at, or None."""
-    if not (math.isfinite(nav_limit_ms) and nav_limit_ms > 0.0):
+    if not (math.isfinite(nav_limit_ms) and nav_limit_ms > 0.0 and math.isfinite(t)):
       self._confirmation.update(None, driver_overriding, t)
       return None
-    limit_ms = nav_limit_ms + self._offset.get_offset_ms(nav_limit_ms)
+    limit_ms = max(MIN_SPEED_LIMIT_MS, nav_limit_ms + self._offset.get_offset_ms(nav_limit_ms))
     return self._confirmation.update(limit_ms, driver_overriding, t)

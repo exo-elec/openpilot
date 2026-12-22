@@ -15,7 +15,7 @@ try:
     set_usb_state,
   )
 except ModuleNotFoundError:
-  from common.hardware.usb import (
+  from common.hardware.usb import (  # noqa: TID251
     CHESTNUT_USB_PRODUCT,
     is_chestnut_usb_id,
     set_usb_state,
@@ -54,7 +54,7 @@ def test_cereal_chestnut_schema_and_services():
     body = m.group(0)
     for field_name in required:
       assert field_name in body
-    ords = sorted(set(int(x) for x in re.findall(r'@(\d+)', body)))
+    ords = sorted({int(x) for x in re.findall(r'@(\d+)', body)})
     assert ords == list(range(max(ords) + 1)), f'Non-contiguous ordinals in {struct_hdr}'
 
   try:
@@ -144,3 +144,22 @@ def test_fetch_big_model_lists_upstream_artifacts():
   from openpilot.selfdrive.modeld import fetch_big_model
   assert set(fetch_big_model.ARTIFACTS) == {'big_driving_tinygrad.pkl', 'big_driving_warp_1344x760_tinygrad.pkl',
                                             'big_driving_warp_1928x1208_tinygrad.pkl'}
+
+
+def test_overheat_alert_survives_the_fallback_and_the_warp_must_match_the_camera(tmp_path, monkeypatch):
+  alerts = {}
+  st = ChestnutStatus()
+  fast_dev = [{'vendorId': 0xADD1, 'productId': 0x0001, 'speedMbps': 10000, 'product': CHESTNUT_USB_PRODUCT}]
+  hot_state = NS(supplyVoltage=12000, supplyFault=False, pcieLtssm=0x78, tempC=101.0, memoryTempC=80.0)
+  st.update(False, 'dev/NGP10', fast_dev, False, True, None, hot_state, lambda k, v, e=None: alerts.__setitem__(k, (v, e)))
+  assert alerts['Offroad_ChestnutOverheated'][0] is True
+  # After fallback (chestnut_state becomes None while USB device still present), overheat alert MUST remain set!
+  st.update(False, 'dev/NGP10', fast_dev, False, True, None, None, lambda k, v, e=None: alerts.__setitem__(k, (v, e)))
+  assert alerts['Offroad_ChestnutOverheated'][0] is True
+
+  # Resolution-specific warp check
+  monkeypatch.setattr(helpers, 'MODELS_DIR', tmp_path)
+  (tmp_path / 'big_driving_tinygrad.pkl').write_bytes(b'x')
+  (tmp_path / 'big_driving_warp_1928x1208_tinygrad.pkl').write_bytes(b'x')
+  assert helpers.chestnut_compiled(1928, 1208) is True
+  assert helpers.chestnut_compiled(1344, 760) is False

@@ -151,3 +151,47 @@ def test_navpilot_fixture_is_accepted_and_followed():
   assert len(h.maneuvers) == 1 and h.maneuvers[0].type == 'turn_left'
   s, cross = h.locate(*h.points[len(h.points) // 2])
   assert abs(cross) < 1.0 and h.start_s < s < h.end_s
+
+
+@pytest.mark.parametrize('bad', [
+  dict(lanes=[{'s': math.nan, 'count': 2}]), dict(lanes=[{'s': 0, 'count': math.inf}]), dict(horizon_id=math.inf),
+  dict(speed_limits=[{'s': 0, 'kph': math.nan}]), dict(speed_limits=[{'s': 0, 'kph': -50}]), dict(speed_limits=[{'s': math.inf, 'kph': 50}]),
+  dict(maneuvers=[{'s': 10, 'type': 'x', 'speed_limit_kph': math.nan}]),
+])
+def test_non_finite_numbers_are_refused(bad):  # json.loads accepts NaN and Infinity
+  with pytest.raises(M.BadHorizon):
+    parse(line(**bad))
+
+
+def test_a_position_that_is_not_a_number_is_off_the_route():
+  t = M.HorizonTracker()
+  t.offer(parse(line()))
+  assert t.guidance(math.nan, LON0, 101.0).state == M.OFF_ROUTE
+
+
+def test_distance_across_the_antimeridian_and_at_a_pole():
+  from exopilot.selfdrive.locationd.lever_arm import distance_m, metres_per_degree
+  assert abs(distance_m(0.0, 179.9999, 0.0, -179.9999) - distance_m(0.0, 0.0, 0.0, 0.0002)) < 1e-6
+  assert metres_per_degree(90.0)[1] >= 1.0
+
+
+def test_route_with_no_or_one_point():
+  import math
+  import numpy as np
+  from openpilot.selfdrive.navigation.route import along_path
+  assert along_path(np.empty((0, 2)), (0.0, 0.0)) == (0.0, math.inf)
+  assert along_path(np.array([[0.0, 0.0]]), (0.0, 0.0)) == (0.0, 0.0)
+
+
+def test_navd_drops_a_destination_that_is_not_a_place():
+  from openpilot.selfdrive.navigation.navd import RouteEngine
+  cleared = []
+  for bad in ({'latitude': float('nan'), 'longitude': 0.0}, {'latitude': 95.0, 'longitude': 0.0}, {'latitude': 1.0}):
+    e = RouteEngine.__new__(RouteEngine)
+    e.last_position = (0.0, 0.0)
+    e.nav_destination = None
+    e.params = type('P', (), {'get': lambda self, *a, bad=bad, **k: bad})()
+    e.clear_route = lambda: cleared.append(1)
+    e.calculate_route = lambda *a: (_ for _ in ()).throw(AssertionError('routed to a bad destination'))
+    e.recompute_route(True)
+  assert len(cleared) == 3

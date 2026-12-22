@@ -117,3 +117,9 @@ def test_speed_edges_use_hysteresis_without_resetting_decay(edge):
   assert m.awareness <= 0.6
   assert m.update(edge - 0.4, True, False, False).band == lower_band + 1
   assert m.update(edge - 0.6, True, False, False).band == lower_band
+
+
+def test_a_speed_that_is_not_a_number_drains_at_the_fastest_rate():
+  m = DriverActivityMonitor("strict", 0.05)
+  m.update(float('nan'), True, False, False)
+  assert m.band == len(m.table) - 1

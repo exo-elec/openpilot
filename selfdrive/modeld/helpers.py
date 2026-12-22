@@ -41,6 +41,10 @@ def wait_for_chestnut(timeout: float = 10.) -> None:
       raise TimeoutError("chestnut did not enumerate")
     time.sleep(0.1)
 
-def chestnut_compiled() -> bool:
+def chestnut_compiled(cam_w: int | None = None, cam_h: int | None = None) -> bool:
   # upstream's release build has none; here selfdrive/modeld/fetch_big_model.py installs them
-  return modeld_pkl_path(True).is_file() and any(MODELS_DIR.glob('big_driving_warp_*_tinygrad.pkl'))
+  if not modeld_pkl_path(True).is_file():
+    return False
+  if cam_w is not None and cam_h is not None:
+    return (MODELS_DIR / f'big_driving_warp_{cam_w}x{cam_h}_tinygrad.pkl').is_file()
+  return any(MODELS_DIR.glob('big_driving_warp_*_tinygrad.pkl'))
