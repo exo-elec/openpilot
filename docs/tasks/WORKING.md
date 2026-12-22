@@ -20,6 +20,7 @@ HUD fix and notes), `claude/determined-ramanujan-tjd3be` (pre-rewrite, supersede
 | NavPilot -> openpilot map-horizon link check | `dev/NGP10` (`map_horizon.py`), `dev/EOP10` (`plp/locate.py`), merged forward | Claude, thread "openpilot remaining jobs" | 2026-12-20 | done on openpilot; NavPilot side: resend the window before its 30 s life ends (handoff) |
 | BYD Atto 3 on NGP10 | `exo-elec/opendbc` `claude/ngp10-byd-4b203ff` (`b68a9485`, on `4b203ff`); `dev/NGP10` points `opendbc_repo` at it | Claude, thread "openpilot remaining jobs" | 2026-12-20 | done on host (opendbc tests, panda `3dc2138` F4+H7 firmware builds); not yet run on the clone or the car |
 | Scarab drifts left in the MetaDrive closed loop | `dev/EOP10` | Claude, thread "openpilot remaining jobs" | 2026-12-20 | done: the test had openpilot's curvature sign backwards (right positive); fixed with the same mix-up in the rule channel; the test passes, xfail removed |
+| NGP10 audit port, EOP10 pathd/rule-channel fixes, closed-loop fault simulation | `dev/NGP10`, merged forward | Claude | 2026-12-23 | done on host, not on a car (handoff 2026-12-23) |
 
 Open items for the owner to decide (driver activity monitor, 2026-12-20):
 - Below 11 m/s (about 40 km/h) the awareness timer does not run, so hands-off is unlimited in slow traffic.
