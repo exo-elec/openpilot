@@ -31,6 +31,7 @@ from exopilot.selfdrive.controls.lib.cutin_adapter import cutin_path
 from exopilot.selfdrive.pathd.object_sources import MonoDetectionsSource
 from exopilot.selfdrive.controls.lib.path_adapter import lane_room
 from exopilot.selfdrive.controls.lib.rule_channel import EXEC_TIME_BUDGET_S, RuleChannel, RuleOut
+from openpilot.selfdrive.controls.lib.side_units import Side, SideHealth, SideUnitsCache, read_installed_pairs
 
 
 _UNSET_GRID = object()
@@ -62,7 +63,8 @@ class PathD:
         return None
     return None
 
-  def step(self, sm, v_ego: float, grid_view=_UNSET_GRID):
+  def step(self, sm, v_ego: float, grid_view=_UNSET_GRID, unknown_left: bool = False, unknown_right: bool = False):
+    """`unknown_*`: a radar is installed on that side and does not report. Such a side is not clear: no nudge toward it."""
     objs, fresh = self._objects(sm)
     path = cutin_path(sm) or PlannedPath.straight()
     room = lane_room(sm['modelV2']) if sm.valid.get('modelV2', False) else (0.0, 0.0)
@@ -75,6 +77,7 @@ class PathD:
       g_left, g_right = grid_corridor_room(gv, path, v_ego=v_ego)
       room = (min(room[0], g_left), min(room[1], g_right))
       occ_factor = occlusion_spot_speed_factor(gv, path, v_ego)
+    room = (0.0 if unknown_left else room[0], 0.0 if unknown_right else room[1])
     sel = self.selector.update(v_ego, objs, path, room[0], room[1], enabled=True, fresh=fresh)
     if occ_factor < sel.speed_factor:
       sel = replace(sel, speed_factor=occ_factor, reason='slow')
@@ -169,6 +172,12 @@ class SharedPathdHost:
     self.extras_provider = extras_provider
     self.pathd = PathD(source)
     self.ceiling, self._ceiling_t, self._last_t = 0, 0.0, clock()
+    self._side_units = SideUnitsCache()
+
+  def _unknown_sides(self, sm, now: float) -> tuple[bool, bool]:
+    units = self._side_units.get(lambda: read_installed_pairs(self.params), now)
+    health = units.health_from_submaster(sm) if 'radar2d' in sm.alive else units.health((), False)
+    return health[Side.LEFT] == SideHealth.UNKNOWN, health[Side.RIGHT] == SideHealth.UNKNOWN
 
   def tick(self, sm, extras: Extras | None = None, grid_view=_UNSET_GRID) -> bool:
     if not sm.updated['modelV2'] or not sm.valid['carState']:
@@ -180,7 +189,7 @@ class SharedPathdHost:
       self.ceiling, self._ceiling_t = int(self.params.get("DPPMaxMode") or 0), now
     cs = sm['carState']
     v_ego = float(cs.vEgo)
-    sel, room, n = self.pathd.step(sm, v_ego, grid_view=grid_view)
+    sel, room, n = self.pathd.step(sm, v_ego, grid_view, *self._unknown_sides(sm, now))
     if extras is None and self.extras_provider is not None:
       extras = self.extras_provider(sm, self.pathd._last[0], v_ego)
     sel = merge_extras(sel, room, extras)
@@ -201,9 +210,9 @@ def run(source=None) -> None:
   from cereal.messaging import PubMaster, SubMaster
   from openpilot.common.params import Params
 
-  sm = SubMaster(['modelV2', 'carState', 'radarState', 'monoDetections', 'stereoObjects', 'gridObjects'],
+  sm = SubMaster(['modelV2', 'carState', 'radarState', 'monoDetections', 'stereoObjects', 'gridObjects', 'radar2d'],
                  poll='modelV2',
-                 ignore_alive=['monoDetections', 'radarState', 'stereoObjects', 'gridObjects'])
+                 ignore_alive=['monoDetections', 'radarState', 'stereoObjects', 'gridObjects', 'radar2d'])
   params = Params()
   provider = None
   if params.get_bool("PathdNudgesEnabled"):        # EOP10's LatNudge/LonNudge/speed-reduction cores as extra proposers, camera-only inputs

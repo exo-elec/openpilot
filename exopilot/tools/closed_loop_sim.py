@@ -73,7 +73,7 @@ FAULTS = {
   'objects_latency': 'objects are `value` seconds old, not compensated',
   'objects_nan': 'every object field is NaN',
   'grid_stop': 'gridObjects stops',
-  'side_radar_silent': 'objects beside us on the side `value` (+1 left, -1 right) are not reported',
+  'side_radar_silent': 'the radars of the side `value` (+1 left, -1 right) are stale and their objects are not reported',
   'model_nan': 'modelV2 lane lines and path are NaN; the policy action stays good',
   'driver_steer': 'carState.steeringPressed',
 }
@@ -142,6 +142,16 @@ class _Clock:
 
   def __call__(self) -> float:
     return self.t
+
+
+class _Params(dict):
+  """Params stand-in: a car with all four corner radars."""
+
+  def __init__(self, ceiling: int):
+    super().__init__({'DPPMaxMode': ceiling, 'BluetoothRadarEnabled': True, 'BLECornerPairs': {'left': [0, 2], 'right': [1, 3]}})
+
+  def get_bool(self, key: str) -> bool:
+    return bool(self.get(key))
 
 
 class _Outbox:
@@ -343,6 +353,14 @@ class Sensors:
     self.gridd.tick(self.sm_g, box, new_message=self.new)
     return box.take()
 
+  def side_radars(self):
+    """radar2d with one return per corner radar (0 LF, 1 LR, 2 RF, 3 RR); all four are installed (_Params)."""
+    msg = self.new('radar2d', valid=True)
+    silent = self.active('side_radar_silent')
+    for ret, side in zip(msg.radar2d.init('returns', 4), range(4), strict=True):
+      ret.side, ret.stale = side, silent is not None and (side < 2) == (silent.value > 0.0)
+    return msg
+
   def grid(self):
     if self.w.sc.barrier is None or self.active('grid_stop'):
       return None
@@ -383,10 +401,10 @@ def simulate(sc: Scenario, ceiling: int = 0, faults: tuple[Fault, ...] = (), see
   clock = _Clock()
   w = world or World(sc)
   sensors = Sensors(w, active, random.Random(seed), noise, tracker, clock)
-  sm_p = sim_submaster(['modelV2', 'carState', 'radarState', 'monoDetections', 'stereoObjects', 'gridObjects'])
+  sm_p = sim_submaster(['modelV2', 'carState', 'radarState', 'monoDetections', 'stereoObjects', 'gridObjects', 'radar2d'])
   sm_l, sm_c = sim_submaster(['pathAdjust', 'carState']), sim_submaster(['pathAdjust', 'carState'])
   outbox = _Outbox()
-  host = SharedPathdHost({'DPPMaxMode': ceiling}, outbox, source=GriddSource(), clock=clock, new_message=messaging.new_message)
+  host = SharedPathdHost(_Params(ceiling), outbox, source=GriddSource(), clock=clock, new_message=messaging.new_message)
   lat, lon = rule_channel.RuleChannelConsumer(), rule_channel.RuleChannelConsumer()
 
   grid_view, grid_t = None, -math.inf
@@ -409,7 +427,7 @@ def simulate(sc: Scenario, ceiling: int = 0, faults: tuple[Fault, ...] = (), see
     cs = cs.as_reader()
     if k % FRAME == 0:
       p_curv, p_acc = stand_in_policy(w, sc.speed)
-      frame = [sensors.model(p_curv, p_acc), sensors.objects(), sensors.grid()]
+      frame = [sensors.model(p_curv, p_acc), sensors.objects(), sensors.grid(), sensors.side_radars()]
       sm_p.update_msgs(clock.t, [cs] + [x.as_reader() for x in frame if x is not None])
       if sm_p.updated['gridObjects'] and sm_p.valid['gridObjects']:
         grid_view, grid_t = grid_view_from_message(sm_p['gridObjects']), clock.t

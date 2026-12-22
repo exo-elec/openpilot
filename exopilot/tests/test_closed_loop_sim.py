@@ -128,7 +128,6 @@ def test_a_stale_grid_does_not_open_the_side_it_had_closed():
   assert simulate(sc, BOTH, (Fault('grid_stop', 3.0),))['min_barrier'] >= LIMITS['min_barrier']
 
 
-@pytest.mark.xfail(strict=True, reason='pathd does not read side radar health: a silent side is treated as empty (radar_zones treats it as unknown)')
 def test_no_nudge_toward_a_side_whose_radar_is_silent():
   sc = scenarios()['between_bike_and_truck']
   base = simulate(sc, 0)

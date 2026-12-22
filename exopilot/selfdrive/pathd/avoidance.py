@@ -492,10 +492,11 @@ class PathD:
         'drivableArea',       # surfaced: BEV drivable area for planning
         'mapdOut',            # offline mapd: speed limits, matched way
         'mapdExtendedOut',    # offline mapd: road path ahead (500m long-horizon planner)
+        'radar2d',            # side radar health: no nudge toward a silent side
         'modelV2', 'radarState', 'stereoObjects',   # shared planner (exopilot.selfdrive.pathd.pathd): policy, radar leads, gridd's fused objects
       ],
       poll='modelV2',   # one pass per model frame (20 Hz): the filters and timers below assume it
-      ignore_alive=['modelV2', 'radarState', 'stereoObjects'],
+      ignore_alive=['modelV2', 'radarState', 'stereoObjects', 'radar2d'],
     )
 
     try:
