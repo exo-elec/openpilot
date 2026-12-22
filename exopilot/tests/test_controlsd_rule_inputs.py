@@ -1,0 +1,59 @@
+"""controlsd's boundary with the rule-based inputs, driven through the real Controls.state_control()."""
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+
+from cereal import messaging
+from exopilot.selfdrive.controls.lib.dlat import DLATSuggestion
+from exopilot.selfdrive.controls.lib.red import RED
+from openpilot.common.params import Params
+from openpilot.system.socketd.vehicle.car.card import Car
+
+
+class _Params:
+  def get(self, key, *args, **kwargs):
+    return None
+
+  def get_bool(self, key, *args, **kwargs):
+    return False
+
+
+@pytest.fixture
+def controls(tmp_path, monkeypatch):
+  import openpilot.selfdrive.controls.lib.surface_quality_db as sq
+  monkeypatch.setattr(sq.SurfaceQualityDB, 'DB_PATH', tmp_path / 'surface.db')
+  car = Car.__new__(Car)
+  car.params = _Params()
+  Params().put("CarParams", Car._get_vehicle_params(car).to_bytes())
+  from openpilot.selfdrive.controls.controlsd import Controls
+  return Controls()
+
+
+def feed(controls, **msgs):
+  controls.sm.update_msgs(time.monotonic(), [m.as_reader() for m in msgs.values()])
+
+
+def road_model(left, right):
+  m = messaging.new_message('modelV2')
+  m.valid = True
+  edges = m.modelV2.init('roadEdges', 2)
+  for edge, y in zip(edges, (left, right), strict=True):
+    edge.x = [float(i) for i in range(33)]
+    edge.y = [y] * 33                                  # modelV2: y right positive
+  m.modelV2.roadEdgeStds = [0.1, 0.1]
+  return m
+
+
+@pytest.mark.parametrize('left, right, away', [(-5.0, 0.6, -1), (-0.6, 5.0, 1)])
+def test_red_steers_away_from_a_close_road_edge(controls, left, right, away):
+  """desiredCurvature is positive to the RIGHT: an edge on the right must make it negative, and the reverse."""
+  controls.red = RED(lambda key: True)
+  controls.dlat = NS(update_model=lambda *a, **k: NS(suggestion=DLATSuggestion.LANELESS, lane_confidence=0.0))
+  cs = messaging.new_message('carState')
+  cs.valid = True
+  cs.carState.vEgo = 20.0
+  for _ in range(10):
+    feed(controls, carState=cs, modelV2=road_model(left, right))
+    controls.state_control()
+  assert controls.desired_curvature * away > 1e-5

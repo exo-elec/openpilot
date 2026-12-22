@@ -369,8 +369,9 @@ class Controls:
     new_desired_curvature = apply_curvature(self.rule_consumer, self.sm, new_desired_curvature, CC.latActive,
                                             CS.steeringPressed or CS.brakePressed or CS.gasPressed, DT_CTRL)
 
-    # RED: push away from a close road edge (zero unless laneless and an edge is within 1 m)
-    new_desired_curvature += curvature_nudge(red_output)
+    # RED: push away from a close road edge (zero unless laneless and an edge is within 1 m).
+    # curvature_nudge is left positive, desired curvature is right positive
+    new_desired_curvature -= curvature_nudge(red_output)
 
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
 
