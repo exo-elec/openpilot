@@ -4,9 +4,8 @@ Moved from EOP10's `selfdrive/controls/lib/mtsc.py` with its logic unchanged (go
 original). Differences: no Params/realtime (configuration is passed in; the adapter reads params), the learned-speed lookup is
 injected, and `calculate_speed_for_curvature` lives in curve_speed.py. Pure: no cereal.
 """
+import math
 from enum import Enum
-
-import numpy as np
 
 from exopilot.selfdrive.controls.lib.curve_speed import calculate_speed_for_curvature
 
@@ -26,11 +25,12 @@ class MTSC:
   Complements VTSC which handles 0-250m range.
   """
 
-  # Range constants
-  # MTSC operates from 500m down to 150m
-  # VTSC takes over from 150m to 0m (vision is most precise close up)
-  MTSC_MIN_DISTANCE = 150  # meters - handover to VTSC (was 250m)
-  MTSC_MAX_DISTANCE = 500  # meters - max lookahead
+  # Range constants: keep MTSC active from 500 m all the way through the curve (0 m)
+  # so there is never an unprotected gap between 150 m and VTSC's close-up horizon;
+  # blend_mtsc_vtsc takes the more conservative of MTSC and VTSC inside 150 m.
+  MTSC_MIN_DISTANCE = 0.0  # meters
+  MTSC_MAX_DISTANCE = 500.0  # meters - max lookahead
+  MTSC_HANDOVER_DISTANCE = 150.0  # meters - VTSC blend zone boundary
 
   # Thresholds
   MIN_CURVATURE = 0.001  # 1/m - ignore straighter than this
@@ -62,27 +62,27 @@ class MTSC:
   # duplicated in vtsc.py. Now using speed_utils.get_learned_speed().
 
   def extract_upcoming_curvature(self, curves) -> list:
-    """The (distance, curvature) pairs within MTSC's range, curvature capped."""
-    return [(d, float(np.clip(abs(k), self.MIN_CURVATURE, self.MAX_CURVATURE)))
-            for d, k in curves if self.MTSC_MIN_DISTANCE <= d <= self.MTSC_MAX_DISTANCE]
+    """The finite (distance, curvature) pairs within MTSC's range above MIN_CURVATURE, upper-capped."""
+    out = []
+    for d, k in curves:
+      df, kf = float(d), float(k)
+      if not (math.isfinite(df) and math.isfinite(kf)):
+        continue
+      ak = abs(kf)
+      if self.MTSC_MIN_DISTANCE <= df <= self.MTSC_MAX_DISTANCE and ak >= self.MIN_CURVATURE:
+        out.append((df, min(ak, self.MAX_CURVATURE)))
+    return out
 
   # EOP-CLEANUP: calculate_speed_target() moved to speed_utils.calculate_speed_for_curvature().
 
   def update_state_machine(self, has_upcoming_curve: bool, distance_to_curve: float):
     """Update MTSC state machine."""
-    if self.state == MTSCState.disabled:
-      if has_upcoming_curve and distance_to_curve > self.MTSC_MIN_DISTANCE:
-        self.state = MTSCState.approaching
-
-    elif self.state == MTSCState.approaching:
-      if not has_upcoming_curve:
-        self.state = MTSCState.disabled
-      elif distance_to_curve <= self.MTSC_MIN_DISTANCE:
-        self.state = MTSCState.handover
-
-    elif self.state == MTSCState.handover:
-      # VTSC takes over - return to disabled
+    if not has_upcoming_curve:
       self.state = MTSCState.disabled
+    elif distance_to_curve <= self.MTSC_HANDOVER_DISTANCE:
+      self.state = MTSCState.handover
+    else:
+      self.state = MTSCState.approaching
 
   def update(self, curves, v_ego: float, lat: float = 0.0, lon: float = 0.0) -> dict:
     """
@@ -139,11 +139,11 @@ class MTSC:
     # Try learned speed first (priority over physics)
     learned_speed_ms = self._learned_speed(lat, lon, curvature) if self.curve_learn_enabled else 0.0
 
-    if learned_speed_ms > 0:
+    if learned_speed_ms is not None and math.isfinite(float(learned_speed_ms)) and float(learned_speed_ms) > 0.0:
       # Use learned driver speed
-      self.v_target = learned_speed_ms
+      self.v_target = float(learned_speed_ms)
       self.using_learned_speed = True
-      self.learned_speed_kph = learned_speed_ms * 3.6
+      self.learned_speed_kph = self.v_target * 3.6
     else:
       # Fall back to physics calculation
       self.v_target = calculate_speed_for_curvature(curvature, self.a_comfort, self.MIN_CURVATURE)
@@ -152,7 +152,7 @@ class MTSC:
     # Update state machine
     self.update_state_machine(True, distance)
 
-    is_active = self.state == MTSCState.approaching
+    is_active = self.state in (MTSCState.approaching, MTSCState.handover) and math.isfinite(self.v_target)
     handover = self.state == MTSCState.handover
 
     self.frame += 1

@@ -131,7 +131,9 @@ def test_cat_caps_valid_samples_guards_nan_and_resets_when_disabled():
 
 def test_curve_speed_handover_and_stateful_blend():
   tgt, _ = blend_mtsc_vtsc(10.0, 18.0, 120.0, 25.0, True, 0.05)
-  assert tgt == 18.0
+  assert tgt == 10.0  # conservative min(MTSC, VTSC) inside 150 m
+  tgt_only_mtsc, _ = blend_mtsc_vtsc(10.0, None, 120.0, 25.0, True, 0.05)
+  assert tgt_only_mtsc == 10.0  # MTSC never dropped when VTSC is None inside 150 m
 
   now = [0.0]
   params = _DictParams({'MTSCEnabled': True})
@@ -501,3 +503,17 @@ def test_radard_lead_probability_recovers_after_a_non_finite_model_value():
   run(float('nan'))
   run(0.9)
   assert rd.radar_state.leadOne.status and math.isfinite(rd.lead_prob_filters[0].x)
+
+
+def test_ddsc_priority_should_stop_and_unconscious_beat_fast_lead():
+  from exopilot.selfdrive.controls.lib.ddsc import DMS_BASE_LIMIT_MPS, UNCONSCIOUS_CRAWL_MPS
+
+  ddsc = DDSC()
+  cs = NS(gasPressed=False, vEgo=20.0, standstill=False)
+  # Fast lead (25 m/s -> lead_cap=22.5) MUST NOT raise cap above should_stop (0 m/s), unconscious crawl, or urban DMS base
+  assert ddsc.update(NS(safeSpeedLimitMps=15.0, unconsciousActive=False), cs,
+                     lead_speed=25.0, should_stop=True) == 0.0
+  assert ddsc.update(NS(safeSpeedLimitMps=15.0, unconsciousActive=True), cs,
+                     lead_speed=25.0, should_stop=False) <= UNCONSCIOUS_CRAWL_MPS + 1e-6
+  assert ddsc.update(NS(safeSpeedLimitMps=15.0, unconsciousActive=False), cs,
+                     lead_speed=25.0, should_stop=False) <= DMS_BASE_LIMIT_MPS + 1e-6

@@ -26,6 +26,7 @@ PROLONGED UNRESPONSIVE MODE (legacy field name unconsciousActive):
 - Gas override works for first responders
 """
 
+import math
 from typing import cast
 
 from exopilot.common.speed_zones import HIGHWAY_SPEED_MPS
@@ -88,16 +89,18 @@ class DDSC:
     dms_limit = 0.0
     unconscious_active = False
     if driver_status is not None:
-      dms_limit = driver_status.safeSpeedLimitMps
-      unconscious_active = getattr(driver_status, 'unconsciousActive', False)
+      raw_lim = float(driver_status.safeSpeedLimitMps)
+      dms_limit = raw_lim if math.isfinite(raw_lim) else 0.0
+      unconscious_active = bool(getattr(driver_status, 'unconsciousActive', False))
 
     gas_pressed = False
     v_ego = 0.0
     standstill = False
     if car_state is not None:
-      gas_pressed = car_state.gasPressed
-      v_ego = max(0.0, car_state.vEgo)
-      standstill = getattr(car_state, 'standstill', False)
+      gas_pressed = bool(car_state.gasPressed)
+      raw_v = float(car_state.vEgo)
+      v_ego = max(0.0, raw_v) if math.isfinite(raw_v) else 0.0
+      standstill = bool(getattr(car_state, 'standstill', False))
 
     # Highway hysteresis: latch True at >= 24 m/s, clear below 20 m/s
     if v_ego >= HIGHWAY_VEGO_THRESHOLD_MPS:
@@ -132,24 +135,26 @@ class DDSC:
       self._a_limit = UNCONSCIOUS_DECEL_MPS2
       return 0.0
 
-    # Traffic-aware CAP
-    if lead_speed is not None and lead_speed > 0.0:
-      # Following a lead car: cap at lead speed with margin.
-      # ACC handles the actual following; DDSC just prevents passing.
-      cap = max(lead_speed * LEAD_SPEED_RATIO, ABSOLUTE_MIN_MPS)
-    elif should_stop:
-      # Traffic light, stop sign, or police vehicle ahead — stop
+    # Traffic-aware CAP: stop & unconscious caps ALWAYS take priority over lead speed,
+    # and lead following can only tighten (never raise) the distraction/unconscious cap.
+    if should_stop:
       cap = 0.0
-    elif unconscious_active:
-      # Unconscious mode: no lead, no stop signal — crawl to avoid being rear-ended
-      # But if we're already going slower than crawl, just maintain
-      cap = min(v_ego, UNCONSCIOUS_CRAWL_MPS) if v_ego > 0.0 else UNCONSCIOUS_CRAWL_MPS
-    elif self._highway_latched:
-      # Empty highway: higher cap so we don't become a stationary hazard
-      cap = HIGHWAY_CAP_MPS
     else:
-      # Urban with no lead: standard DMS cap
-      cap = DMS_BASE_LIMIT_MPS
+      if unconscious_active:
+        # Unconscious mode: crawl to avoid being rear-ended; never exceed crawl behind a fast lead
+        base_cap = min(v_ego, UNCONSCIOUS_CRAWL_MPS) if v_ego > 0.0 else UNCONSCIOUS_CRAWL_MPS
+      elif self._highway_latched:
+        # Empty highway: higher cap so we don't become a stationary hazard
+        base_cap = HIGHWAY_CAP_MPS
+      else:
+        # Urban with no lead: standard DMS cap
+        base_cap = DMS_BASE_LIMIT_MPS
+
+      if lead_speed is not None and math.isfinite(float(lead_speed)) and float(lead_speed) > 0.0:
+        lead_cap = max(float(lead_speed) * LEAD_SPEED_RATIO, ABSOLUTE_MIN_MPS)
+        cap = min(base_cap, lead_cap)
+      else:
+        cap = base_cap
 
     self._v_target = cap
     self._a_limit = UNCONSCIOUS_DECEL_MPS2 if unconscious_active else DDSC_MAX_DECEL_MPS2

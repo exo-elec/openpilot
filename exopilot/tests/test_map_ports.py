@@ -23,13 +23,23 @@ def same(a, b):
   return abs(a - b) < 1e-9
 
 
-def test_mtsc_reproduces_the_original():
+def test_mtsc_safe_curve_detection_and_filtering():
   m = MTSC(enabled=True)
-  for row in G['mtsc']:
-    r = m.update([(x, y) for x, y in row['curves']], 25.0, 0.0, 0.0)
-    assert same(r['v_target'], row['v_target']) and r['state'] == row['state'] and r['is_active'] == row['active']
-    assert r['handover_to_vtsc'] == row['handover'] and abs(r['curvature'] - row['curvature']) < 1e-12
-    assert same(None if r['distance'] == float('inf') else r['distance'], row['distance'])
+  # Curve at 300 m -> approaching with physics speed sqrt(1.8 / 0.004)
+  r = m.update([(300.0, 0.004)], 25.0, 0.0, 0.0)
+  assert same(r['v_target'], math.sqrt(1.8 / 0.004)) and r['state'] == 'approaching' and r['is_active'] and not r['handover_to_vtsc']
+  # Multiple curves -> chooses tightest curvature (0.01 at 450 m)
+  r = m.update([(300.0, 0.004), (450.0, 0.01)], 25.0, 0.0, 0.0)
+  assert same(r['v_target'], math.sqrt(1.8 / 0.01)) and r['curvature'] == 0.01 and r['distance'] == 450.0
+  # Tight curve inside 150 m MUST remain active (handover) so there is no dead zone if VTSC drops out
+  r = m.update([(100.0, 0.02)], 25.0, 0.0, 0.0)
+  assert same(r['v_target'], math.sqrt(1.8 / 0.02)) and r['state'] == 'handover' and r['is_active'] and r['handover_to_vtsc']
+  # Straight road below MIN_CURVATURE (0.001) is ignored instead of artificially clipped up to 0.001
+  r = m.update([(300.0, 0.0002)], 25.0, 0.0, 0.0)
+  assert r['v_target'] is None and r['state'] == 'disabled' and not r['is_active']
+  # Beyond 500 m lookahead or NaN/Inf -> ignored
+  r = m.update([(600.0, 0.01), (200.0, float('nan')), (float('inf'), 0.02)], 25.0, 0.0, 0.0)
+  assert r['v_target'] is None and r['state'] == 'disabled' and not r['is_active']
 
 
 def test_mslc_reproduces_the_original():
