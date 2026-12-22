@@ -673,46 +673,29 @@ class PathD:
 
   def _check_corridor_boundaries(self, trajectory_x: list[float], trajectory_y: list[float]) -> tuple[bool, str]:
     """
-    Check trajectory against fused corridor boundaries (multi-source: segmentation + vision).
+    Check a path (y right positive) against the fused corridor boundaries, 33 points at ModelConstants.X_IDXS.
 
-    Uses 33-point boundaries from path_corridor_fusion at ModelConstants.X_IDXS spacing.
-    Falls back to default safe corridor if boundaries are invalid.
+    Boundaries that are missing or implausible are unknown: they are no evidence of a violation, and "critical" makes
+    controlsd brake.
 
     Returns: (violation: bool, reason: str)
     """
     SAFETY_MARGIN = 0.3  # metres inside road edge
 
-    # Validate boundaries before use
     if not validate_corridor_boundaries(
         self._corridor_left_boundary,
         self._corridor_right_boundary
     ):
-      # Fall back to default safe corridor
-      left_limit = -1.5  # Conservative half-lane
-      right_limit = 1.5
+      return (False, "corridor_unknown")
 
-      for tx, ty in zip(trajectory_x, trajectory_y, strict=False):
-        if not (math.isfinite(tx) and math.isfinite(ty)):
-          continue
-        if ty < (left_limit + SAFETY_MARGIN):
-          return (True, f"default_left_boundary x={tx:.1f} y={ty:.2f}")
-        if ty > (right_limit - SAFETY_MARGIN):
-          return (True, f"default_right_boundary x={tx:.1f} y={ty:.2f}")
-      return (False, "safe")
-
-    # Use fused boundaries (33 points at X_IDXS spacing)
-    from openpilot.selfdrive.modeld.constants import ModelConstants
     x_idxs = ModelConstants.X_IDXS  # 33 points: 0-192m
 
     for tx, ty in zip(trajectory_x, trajectory_y, strict=False):
-      if not (math.isfinite(tx) and math.isfinite(ty)):
+      if not (math.isfinite(tx) and math.isfinite(ty)) or tx > x_idxs[-1]:
         continue
 
-      # Find nearest X index
-      idx = min(range(len(x_idxs)), key=lambda i: abs(x_idxs[i] - tx))
-
-      left_limit = float(self._corridor_left_boundary[idx])
-      right_limit = float(self._corridor_right_boundary[idx])
+      left_limit = float(np.interp(tx, x_idxs, self._corridor_left_boundary))
+      right_limit = float(np.interp(tx, x_idxs, self._corridor_right_boundary))
 
       if ty < (left_limit + SAFETY_MARGIN):
         return (True, f"corridor_left_boundary x={tx:.1f} y={ty:.2f} limit={left_limit:.2f}")
@@ -779,8 +762,10 @@ class PathD:
     if edge_violation:
       return (False, f"road_edge: {edge_reason}", "critical")
 
-    # Layer 1b: Road boundary violation via fused corridor boundaries (CRITICAL)
-    corridor_violation, corridor_reason = self._check_corridor_boundaries(trajectory_x, trajectory_y)
+    # Layer 1b: Road boundary violation via fused corridor boundaries (CRITICAL). The boundaries reach 192 m, so they are
+    # compared with the model's planned path: the present curvature extended that far leaves the road on any changing curve.
+    position = self.sm['modelV2'].position
+    corridor_violation, corridor_reason = self._check_corridor_boundaries(position.x, position.y)
     if corridor_violation:
       return (False, f"corridor_boundary: {corridor_reason}", "critical")
 
