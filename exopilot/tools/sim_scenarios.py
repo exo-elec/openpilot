@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Closed-loop toy simulation of the rule-based add-on layer, no vehicle and no MetaDrive needed.
 
-Point-mass ego with a stand-in "policy" (hold set speed, hold lane centre, follow an object once it is in the lane like the stock lead logic) and scripted traffic, with
+Point-mass ego with a stand-in "policy" (hold set speed, hold lane centre, follow an object once it is in the lane like the
+stock lead logic) and scripted traffic, with
 the add-ons in the loop: tracker-free ground-truth detections (optional noise), cut-in speed trim,
 path selector, tighten-only arbiter, slewed consumers. Reports the worst gap/TTC with the layer OFF
 and ON. It checks the control logic and its tuning direction, not the real car: ego dynamics are a
@@ -44,16 +45,28 @@ class Actor:
   cut_start: float | None = None   # time the lateral move starts
   cut_vy: float = 0.0
   cut_stop_y: float | None = None  # stop moving laterally at this y
+  brake_start: float | None = None  # closed_loop_sim only: time the actor starts braking
+  brake_decel: float = 0.0
 
 
 WIDTH = {'car': 1.8, 'truck': 2.5, 'motorcycle': 0.8, 'bicycle': 0.6, 'bus': 2.5}
+
+
+def lane_line(y: float) -> NS:
+  return NS(x=[0.0, 100.0], y=[y, y])
 
 
 def run(actors: list[Actor], set_speed: float = 25.0, layer: bool = True, seconds: float = 12.0,
         noise: float = 0.0, seed: int = 1, controller: str = 'policy', dropout: float = 0.0) -> dict:
   """controller: 'policy' = stand-in policy (+ the protection layer when `layer`), 'rule' = the rule planner drives accel
   and lateral offset, 'dpp' = the integrated system: stand-in policy + rule channel + DPP mode selection + arbiters, with
-  detection dropouts treated as a stale perception (`dropout` = per-frame probability of a lost frame)."""
+  detection dropouts treated as a stale perception (`dropout` = per-frame probability of a lost frame). 'dpp' moves the ego by the
+  offset request; it cannot see a wrong curvature. 'bicycle' = the same system through the production message path, its final
+  curvature and accel driving a kinematic bicycle (closed_loop_sim); it returns that module's metrics."""
+  if controller == 'bicycle':
+    from exopilot.tools.closed_loop_sim import Fault, Scenario, simulate
+    lost = (Fault('objects_dropout', 0.0, value=dropout),) if dropout else ()
+    return simulate(Scenario(actors, set_speed, seconds=seconds), ceiling=5 if layer else 0, faults=lost, seed=seed, noise=noise)
   rng = random.Random(seed)
   ex, ey, ev = 0.0, 0.0, set_speed       # ego world position, lateral offset (left +), speed
   sel = PathSelector()
@@ -109,7 +122,6 @@ def run(actors: list[Actor], set_speed: float = 25.0, layer: bool = True, second
         pobjs.append(PObj(i, a.name, rx, ry, a.v - ev, a.vy, 0.9))
       room_l = max(LANE_HALF - ey - 0.95 - 0.15, 0.0)
       room_r = max(LANE_HALF + ey - 0.95 - 0.15, 0.0)
-      lane_line = lambda y: NS(x=[0.0, 100.0], y=[y, y])
       model = NS(laneLines=[lane_line(-3.6), lane_line(-(LANE_HALF - ey)), lane_line(LANE_HALF + ey), lane_line(3.6)], laneLineProbs=[0.9] * 4)
       ext = nudges.update(model, pobjs, ev)
       merged = merge_extras(Selection(0.0, 1.0, None, 0.0, 'clear'), (room_l, room_r), ext)
@@ -168,7 +180,6 @@ def run(actors: list[Actor], set_speed: float = 25.0, layer: bool = True, second
       accel = (target_speed - ev) / SPEED_TAU_S
     if controller == 'dpp':
       policy_accel = max((target_speed - ev) / SPEED_TAU_S, -MAX_DECEL)
-      lane_line = lambda y: NS(x=[0.0, 100.0], y=[y, y])
       model = NS(laneLines=[lane_line(-3.6), lane_line(-(LANE_HALF - ey)), lane_line(LANE_HALF + ey), lane_line(3.6)],
                  laneLineProbs=[0.9, 0.9, 0.9, 0.9], position=NS(x=[0.0, 100.0], y=[ey * 0.0, ey * 0.0]),
                  action=NS(desiredCurvature=0.0, desiredAcceleration=policy_accel))
