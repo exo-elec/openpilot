@@ -4,6 +4,12 @@ Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's word
 
 ## 2026-12-23
 - EOP10 longitudinal gains: "set as fit properly openpilot behaviour". Uses upstream openpilot's Tesla values (`card.py`).
+- Three open questions of the 2026-12-23 handoff: "follow openpilot style". Applied on EOP10+ as:
+  - Cruise: `pcmCruise` is set, as in upstream's Tesla port. Engagement and set speed follow the car's cruise.
+  - MSLC: unchanged. Upstream has no map speed control, so it stays off by default; when switched on it only lowers the cruise
+    target, asks for confirmation of a changed limit (30 s, or a gas press) and a gas press suspends it.
+  - ALCC on EOP10+: stays unable to steer on its own. Upstream steers only when the safety layer allows it, and EOP10 runs no
+    panda process that could report that.
 - The local `backup/*` and `story/*` branches were deleted at the owner's request, without a backup. Finished local working branches are
   cleaned up; `dev/*` and remote branches are not touched.
 
