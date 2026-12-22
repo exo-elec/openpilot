@@ -196,7 +196,7 @@ class Controls:
     if CC.latActive:
       if model_updated:
         self._red_nudge = curvature_nudge(self.red.update(model_v2, (0.0, 0.0), CS.vEgo, [], self.dlat_use_laneless))
-      new_desired_curvature += self._red_nudge
+      new_desired_curvature -= self._red_nudge  # left-positive into right-positive
     else:
       self._red_nudge = 0.0
     # Lateral add-ons (SOC) are merged by the tighten-only arbiter inside the lane room
