@@ -3,9 +3,12 @@
 Params are plain files under Params().get_param_path(); the old names are no longer registered, so they cannot be
 read through the Params API. The stored files are renamed before the manager reads anything. A value already saved
 under the new name wins and the stale old file is dropped. Several old names map to one key where two settings of
-the same feature were merged (ngp_lon_mtsc and EOPMTSCEnabled -> MTSCEnabled); the first one found is kept.
+the same feature were merged (ngp_lon_mtsc and EOPMTSCEnabled -> MTSCEnabled); the newest file wins.
 """
+import math
 import os
+
+MAX_SLC_OFFSET_KPH = 30.0
 
 RENAMED = {
   "EOPDDSCEnabled": "DDSCEnabled",
@@ -74,18 +77,61 @@ RENAMED = {
 }
 
 
+def _safe_mtime(path: str) -> float:
+  try:
+    return os.stat(path).st_mtime
+  except OSError:
+    return -1.0
+
+
+def _atomic_write_text(dst: str, text: str) -> None:
+  tmp = f"{dst}.tmp.{os.getpid()}"
+  try:
+    with open(tmp, 'w') as f:
+      f.write(text)
+      f.flush()
+      os.fsync(f.fileno())
+    os.replace(tmp, dst)
+    try:
+      dir_fd = os.open(os.path.dirname(dst) or '.', os.O_RDONLY)
+      try:
+        os.fsync(dir_fd)
+      finally:
+        os.close(dir_fd)
+    except OSError:
+      pass
+  except OSError:
+    try:
+      if os.path.lexists(tmp):
+        os.remove(tmp)
+    except OSError:
+      pass
+    raise
+
+
 def migrate_renamed_params(param_dir: str) -> list[str]:
   """Rename stored old-name params to their new names. Returns the old names that were moved."""
   migrated = []
+  by_new: dict[str, list[str]] = {}
   for old, new in sorted(RENAMED.items()):
-    src, dst = os.path.join(param_dir, old), os.path.join(param_dir, new)
-    if not os.path.lexists(src):
+    by_new.setdefault(new, []).append(old)
+  for new, olds in sorted(by_new.items()):
+    dst = os.path.join(param_dir, new)
+    existing = [old for old in olds if os.path.lexists(os.path.join(param_dir, old))]
+    if not existing:
       continue
-    if os.path.lexists(dst):
-      os.remove(src)
-    else:
-      os.replace(src, dst)
-      migrated.append(old)
+    # Newest legacy file wins (ties prefer ngp_* over EOP* on NGP10)
+    existing.sort(key=lambda k: (_safe_mtime(os.path.join(param_dir, k)), 1 if k.startswith('ngp_') else 0), reverse=True)
+    for idx, old in enumerate(existing):
+      src = os.path.join(param_dir, old)
+      try:
+        if idx == 0 and not os.path.lexists(dst):
+          os.replace(src, dst)
+          migrated.append(old)
+        else:
+          os.remove(src)
+      except OSError:
+        continue
   if _split_slc_offsets(param_dir):
     migrated.append(SLC_OFFSET_STRINGS[0])
   return migrated
@@ -99,20 +145,33 @@ def _split_slc_offsets(param_dir: str) -> bool:
   found = [os.path.join(param_dir, n) for n in SLC_OFFSET_STRINGS if os.path.lexists(os.path.join(param_dir, n))]
   if not found:
     return False
-  try:
-    with open(found[0]) as f:
-      parts = f.read().split(',')
-  except (OSError, UnicodeDecodeError):
-    parts = []
+  parts: list[str] = []
+  for src in found:
+    try:
+      with open(src) as f:
+        raw_parts = f.read().strip().split(',')
+      if any(p.strip() for p in raw_parts):
+        parts = raw_parts
+        break
+    except (OSError, UnicodeDecodeError):
+      continue
   for i, raw in enumerate(parts[:7]):
     dst = os.path.join(param_dir, f"SLCOffset{i + 1}")
     try:
       value = float(raw)
     except ValueError:
       continue
+    if not math.isfinite(value):
+      continue
+    value = max(-MAX_SLC_OFFSET_KPH, min(MAX_SLC_OFFSET_KPH, value))
     if not os.path.lexists(dst):
-      with open(dst, 'w') as f:
-        f.write(str(value))
+      try:
+        _atomic_write_text(dst, str(value))
+      except OSError:
+        continue
   for src in found:
-    os.remove(src)
+    try:
+      os.remove(src)
+    except OSError:
+      pass
   return True

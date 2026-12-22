@@ -517,3 +517,11 @@ def test_ddsc_priority_should_stop_and_unconscious_beat_fast_lead():
                      lead_speed=25.0, should_stop=False) <= UNCONSCIOUS_CRAWL_MPS + 1e-6
   assert ddsc.update(NS(safeSpeedLimitMps=15.0, unconsciousActive=False), cs,
                      lead_speed=25.0, should_stop=False) <= DMS_BASE_LIMIT_MPS + 1e-6
+
+
+def test_device_policy_filters_mock_and_body_overrides():
+  from exopilot.system.manager.device_policy import vehicle_override
+
+  assert vehicle_override('MOCK', {'MOCK', 'HONDA CIVIC 2016'}) is None
+  assert vehicle_override('COMMA_BODY', {'COMMA_BODY', 'HONDA CIVIC 2016'}) is None
+  assert vehicle_override('HONDA CIVIC 2016', {'HONDA CIVIC 2016'}) == 'HONDA CIVIC 2016'

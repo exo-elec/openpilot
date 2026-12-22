@@ -28,7 +28,10 @@ def manager_init() -> None:
   build_metadata = get_build_metadata()
 
   params = Params()
-  migrate_renamed_params(params.get_param_path())  # saved params move to their unprefixed names (2026-11-12)
+  try:
+    migrate_renamed_params(params.get_param_path())  # saved params move to their unprefixed names (2026-11-12)
+  except OSError as e:
+    print(f"WARNING: param migration failed: {e}")
   params.clear_all(ParamKeyFlag.CLEAR_ON_MANAGER_START)
   params.clear_all(ParamKeyFlag.CLEAR_ON_ONROAD_TRANSITION)
   params.clear_all(ParamKeyFlag.CLEAR_ON_OFFROAD_TRANSITION)
@@ -56,7 +59,7 @@ def manager_init() -> None:
   # mapd's working directory (its offline map tiles)
   try:
     os.makedirs(Paths.mapd_root(), exist_ok=True)
-  except PermissionError:
+  except OSError:
     print(f"WARNING: failed to make {Paths.mapd_root()}")
 
   # set params
@@ -120,8 +123,9 @@ def manager_thread() -> None:
 
   params = Params()
   from opendbc.car.car_helpers import interfaces
+  from exopilot.system.manager.device_policy import NON_VEHICLE_MODELS
   import json
-  params.put("VehicleModelList", json.dumps(sorted(interfaces)))
+  params.put("VehicleModelList", json.dumps(sorted(k for k in interfaces if k not in NON_VEHICLE_MODELS)))
 
   ignore: list[str] = []
   if params.get("DongleId") in (None, UNREGISTERED_DONGLE_ID):

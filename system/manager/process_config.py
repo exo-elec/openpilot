@@ -111,7 +111,7 @@ procs = [
   PythonProcess("deleter", "system.loggerd.deleter", always_run),
   PythonProcess("driveractivityd", "exopilot.selfdrive.monitoring.driver_activityd", only_onroad),
   # OSM speed limits and curve lookahead for MTSC/MSLC (public Overpass servers + a local tile cache): default off, needs a GPS fix
-  NativeProcess("mapd", Paths.mapd_root(), [MAPD_BIN], mapd_enabled, enabled=os.path.isfile(MAPD_BIN)),
+  NativeProcess("mapd", Paths.mapd_root(), [MAPD_BIN], mapd_enabled, enabled=os.path.isfile(MAPD_BIN) and os.access(MAPD_BIN, os.X_OK)),
   PythonProcess("dashboard", "exopilot.system.dashboard.dashboard", dashboard_enabled),
   PythonProcess("tripd", "exopilot.selfdrive.tripd.tripd", tripd_enabled),   # trip statistics, not a driving function
   PythonProcess("qcomgpsd", "system.qcomgpsd.qcomgpsd", qcomgps, enabled=TICI),
