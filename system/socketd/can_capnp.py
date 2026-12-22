@@ -47,14 +47,12 @@ def encode_can_id(address: int) -> int:
 
 
 def _as_event(capnp_msg: bytes | log.Event) -> log.Event | None:
-    if isinstance(capnp_msg, log.Event):
-        return capnp_msg
     if isinstance(capnp_msg, (bytes, bytearray)):
         try:
-            return log.Event.from_bytes(capnp_msg)
+            return messaging.log_from_bytes(bytes(capnp_msg))
         except Exception:
             return None
-    return None
+    return capnp_msg if hasattr(capnp_msg, 'which') else None     # log.Event is not a type: isinstance() on it raises
 
 
 def can_capnp_to_list(can_capnp_data: RawCanInput, msgtype: str = 'can') -> list[CANMessageTuple]:
