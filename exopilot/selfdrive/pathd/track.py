@@ -31,6 +31,10 @@ class TrackedCluster:
     state_covariance: np.ndarray = field(default_factory=lambda: np.eye(4))
 
     @property
+    def trackId(self) -> int:
+        return self.track_id
+
+    @property
     def dRel(self) -> float:
         return self.z
 

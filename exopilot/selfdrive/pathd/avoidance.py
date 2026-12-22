@@ -893,7 +893,7 @@ class PathD:
 
     # Build nav_data from navInstruction cereal message (NAVD v2)
     nav_data = None
-    if self.sm.valid.get('navInstruction', False):
+    if self.sm.valid.get('navInstruction', False) and self.sm.alive.get('navInstruction', False):
         nav_data = _nav_data_from_cereal(self.sm['navInstruction'])
 
     # Tracked objects come from internal gridd-based tracker (track.py)
@@ -1042,6 +1042,7 @@ class PathD:
       self.last_speed_reduction = speed_reduction
     else:
       speed_reduction = float('inf')
+      self.last_speed_reduction = 0.0  # the next reduction starts from zero, not from an old one
 
     # Apply lane change blocked emergency brake if needed
     # EOP: Only apply emergency braking if AEB is enabled
@@ -1157,7 +1158,7 @@ class PathD:
     speed_adjustments = []
     if math.isfinite(speed_reduction):
       # Have speed reduction - apply with distance-based fade
-      if path_x:
+      if len(path_x):
         for i in range(num_points):
           # Get distance at this trajectory point
           dist = path_x[i] if i < len(path_x) else 0.0
