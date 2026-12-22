@@ -21,7 +21,7 @@ from exopilot.selfdrive.controls.lib.driver_activity import monitoring_force_dec
 from exopilot.selfdrive.controls.lib.arbiter import Proposal, arbitrate, lane_room
 from exopilot.selfdrive.controls.lib.soc import BIAS_PER_METER, SOC, SOCInput, threats_from
 from exopilot.selfdrive.controls.lib.alcc import ALCCInput, ALCC, BrakeMode
-from exopilot.selfdrive.controls.lib.lateral_authorization import lateral_authorized
+from exopilot.selfdrive.controls.lib.lateral_authorization import car_steering_ok, event_disables, lateral_authorized
 from exopilot.selfdrive.controls.lib.steering_policy import SteeringResumeRamp
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
@@ -35,6 +35,8 @@ LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
 ButtonType = car.CarState.ButtonEvent.Type
 ALCC_ENGAGE_BUTTONS = (ButtonType.lkas, ButtonType.setCruise, ButtonType.resumeCruise)
+Gear = car.CarState.GearShifter
+ALCC_GEARS = (Gear.drive, Gear.sport, Gear.low, Gear.eco, Gear.manumatic, Gear.brake)
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
@@ -136,19 +138,18 @@ class Controls:
     # Check which actuators can be enabled
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
     calibrated = self.sm['liveCalibration'].calStatus == log.LiveCalibrationData.Status.calibrated
-    gear_ok = CS.gearShifter not in (car.CarState.GearShifter.park,
-                                     car.CarState.GearShifter.neutral,
-                                     car.CarState.GearShifter.reverse)
-    safety_ok = not (CS.steerFaultTemporary or CS.steerFaultPermanent or
-                     CS.seatbeltUnlatched or CS.doorOpen)
+    gear_ok = CS.gearShifter in ALCC_GEARS
+    immediate_event, soft_event = event_disables(self.sm['onroadEvents'])
+    safety_ok = (not self.CP.passive and car_steering_ok(CS) and not immediate_event and
+                 self.sm.alive['modelV2'] and self.sm.alive['selfdriveState'])
     alcc_status = self.alcc.update(ALCCInput(
       feature_enabled=self.alcc_enabled,
       engage_request=CS.cruiseState.available,
       user_disable=not CS.cruiseState.available,
       immediate_disable=not safety_ok,
-      soft_disable=self.sm['selfdriveState'].state == State.softDisabling,
+      soft_disable=soft_event or self.sm['selfdriveState'].state == State.softDisabling,
       pause_condition=standstill and not self.CP.steerAtStandstill,
-      steering_override=abs(CS.steeringTorque) > 1.0,
+      steering_override=CS.steeringPressed or CS.steeringDisengage or abs(CS.steeringTorque) > 1.0,
       calibrated=calibrated,
       gear_ok=gear_ok,
       safety_ok=safety_ok,
@@ -264,13 +265,15 @@ class Controls:
       hudControl.leftLaneDepart = self.sm['driverAssistance'].leftLaneDeparture
       hudControl.rightLaneDepart = self.sm['driverAssistance'].rightLaneDeparture
 
-    if self.sm['selfdriveState'].active:
+    if CC.latActive:
       CO = self.sm['carOutput']
       if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
         self.steer_limited_by_safety = abs(CC.actuators.steeringAngleDeg - CO.actuatorsOutput.steeringAngleDeg) > \
                                               STEER_ANGLE_SATURATION_THRESHOLD
       else:
         self.steer_limited_by_safety = abs(CC.actuators.torque - CO.actuatorsOutput.torque) > 1e-2
+    else:
+      self.steer_limited_by_safety = False
 
     # TODO: both controlsState and carControl valids should be set by
     #       sm.all_checks(), but this creates a circular dependency

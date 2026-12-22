@@ -310,3 +310,39 @@ def test_longitudinal_planner_negative_speed_offset_clamped_to_zero():
             'liveParameters': lp, 'radarState': rs, 'modelV2': mdl})
   planner.update(sm, feature_flags=FeatureFlags.VTSC)
   assert all(math.isfinite(v) and v >= -1e-6 for v in planner.v_desired_trajectory)
+
+
+def test_alcc_300_tick_soft_disable_override_priority_and_lateral_authorization():
+  from exopilot.selfdrive.controls.lib.alcc import BrakeMode
+  from exopilot.selfdrive.controls.lib.lateral_authorization import lateral_authorized
+
+  # 300 ticks of 0.01s soft_disable must expire cleanly without float drift
+  alcc = ALCC(BrakeMode.MAINTAIN)
+  assert alcc.update(ALCCInput(feature_enabled=True, engage_request=True)).state is ALCCState.ENABLED
+  res = None
+  for _ in range(300):
+    res = alcc.update(ALCCInput(feature_enabled=True, engage_request=True, soft_disable=True, dt=0.01))
+  assert res is not None and res.state is ALCCState.DISABLED
+
+  # Steering override must take priority over soft_disable (so steering torque is suppressed, not active)
+  alcc2 = ALCC(BrakeMode.PAUSE)
+  assert alcc2.update(ALCCInput(feature_enabled=True, engage_request=True)).state is ALCCState.ENABLED
+  res_ov = alcc2.update(ALCCInput(feature_enabled=True, engage_request=True, soft_disable=True,
+                                  steering_override=True))
+  assert res_ov.state is ALCCState.OVERRIDING and res_ov.active_suggestion is False
+
+  # Lateral authorization rejects excess active panda, relayMalfunction, heartbeatLost, safetyRxChecksInvalid
+  cfg = NS(safetyModel='hondaNidec', safetyParam=0)
+  good = NS(safetyModel='hondaNidec', safetyParam=0, alternativeExperience=0, controlsAllowed=True,
+            safetyRxChecksInvalid=False, heartbeatLost=False, faults=[])
+  assert lateral_authorized([good], [cfg], 0, True) is True
+  extra_active = NS(safetyModel='hondaNidec')
+  assert lateral_authorized([good, extra_active], [cfg], 0, True) is False
+  extra_silent = NS(safetyModel='noOutput')
+  assert lateral_authorized([good, extra_silent], [cfg], 0, True) is True
+  faulted = NS(safetyModel='hondaNidec', safetyParam=0, alternativeExperience=0, controlsAllowed=True,
+               safetyRxChecksInvalid=False, heartbeatLost=False, faults=['relayMalfunction'])
+  assert lateral_authorized([faulted], [cfg], 0, True) is False
+  hb_lost = NS(safetyModel='hondaNidec', safetyParam=0, alternativeExperience=0, controlsAllowed=True,
+               safetyRxChecksInvalid=False, heartbeatLost=True, faults=[])
+  assert lateral_authorized([hb_lost], [cfg], 0, True) is False

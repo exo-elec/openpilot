@@ -85,3 +85,59 @@ def test_red_moves_the_command_away_from_the_road_edge(controls, right_edge, sig
   model.roadEdgeStds = [0.1, 0.1]
   CC = _run(c, 400)
   assert c.dlat_use_laneless and CC.latActive and CC.actuators.curvature * sign > 1e-6
+
+
+def test_maintain_keeps_steering_through_the_brake_events(controls):
+  c, sm = controls()
+  assert _run(c, 5).latActive
+  sm['carState'].brakePressed = True
+  sm.data['onroadEvents'] = [_event('pedalPressed', noEntry=True, userDisable=True)]
+  assert _run(c, 5).latActive
+
+
+def test_disengage_mode_is_not_undone_by_the_brake_events_or_a_fault(controls):
+  for event in (_event('pedalPressed', noEntry=True, userDisable=True), _event('controlsMismatch', immediateDisable=True, noEntry=True)):
+    c, sm = controls(ALCCBrakeMode=2)
+    assert _run(c, 5).latActive
+    sm['carState'].brakePressed = True
+    sm.data['onroadEvents'] = [event]
+    assert not _run(c, 5).latActive
+    sm['carState'].brakePressed = False
+    sm.data['onroadEvents'] = []
+    assert not _run(c, 50).latActive
+
+
+def test_soft_disable_event_ends_alcc_after_three_seconds_and_an_immediate_one_at_once(controls):
+  c, sm = controls()
+  assert _run(c, 5).latActive
+  sm.data['onroadEvents'] = [_event('commIssue', softDisable=True)]
+  assert _run(c, 290).latActive
+  assert not _run(c, 15).latActive
+  c, sm = controls()
+  assert _run(c, 5).latActive
+  sm.data['onroadEvents'] = [_event('controlsMismatch', immediateDisable=True)]
+  assert not _run(c).latActive
+
+
+def test_cruise_only_events_do_not_stop_alcc(controls):
+  # Honda raises cruiseDisabled for as long as cruise is armed but not set
+  c, sm = controls()
+  sm.data['onroadEvents'] = [_event('cruiseDisabled', immediateDisable=True)]
+  assert _run(c, 5).latActive
+
+
+@pytest.mark.parametrize("field", ["steeringPressed", "steeringDisengage"])
+def test_driver_at_the_wheel_takes_over_even_while_soft_disabling(controls, field):
+  c, sm = controls()
+  assert _run(c, 5).latActive
+  sm.data['onroadEvents'] = [_event('commIssue', softDisable=True)]
+  _run(c, 5)
+  setattr(sm['carState'], field, True)
+  assert not _run(c).latActive
+
+
+def test_dead_model_stops_alcc(controls):
+  c, sm = controls()
+  assert _run(c, 5).latActive
+  sm.alive['modelV2'] = False
+  assert not _run(c).latActive
