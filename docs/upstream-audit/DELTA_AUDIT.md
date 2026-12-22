@@ -53,8 +53,10 @@ af0dc850a  [SELFDRIVE] Controls, perception and UI logic for EOP edge platform
 (+ 7c6134902 [DOCS] rebuild record)
 ```
 
-> **Next session:** resume from `FINAL_AUDIT_2026-06-10/LEDGER.md` (single remaining
-> step: force-push after user confirmation). Per-commit reviews: `COMMIT_*_REVIEW.md`.
+> **Historical record.** The per-commit notes named below (`COMMIT_*`) were removed on 2026-12-23: they review
+> commits from before the 2026-12-16 history rewrite, which are no longer in any `dev/*` branch. Read one with
+> `git show e022bb2bf:docs/upstream-audit/<file>`. Their one finding not known to be closed:
+> `OnnxBackend.infer()` skips unknown input keys instead of failing (`system/inferenced/onnx_backend.py`).
 
 ### Step progress
 
