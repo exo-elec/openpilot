@@ -146,7 +146,6 @@ def test_nudges_are_mirror_symmetric():
   assert simulate(sc, BOTH)['max_offset'] == pytest.approx(simulate(sc.mirrored(), BOTH)['max_offset'], abs=0.011)
 
 
-@pytest.mark.xfail(strict=True, reason='dpp.classify has no closing-speed case: a hard-braking lead stays in SHADOW until the headway is under 1.2 s')
 def test_hard_braking_lead_gets_the_rule_channels_earlier_braking():
   r = simulate(scenarios()['lead_brakes_6'], SUPERVISE)
   assert r['overlap_s'] == 0.0

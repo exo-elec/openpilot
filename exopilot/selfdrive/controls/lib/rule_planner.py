@@ -39,6 +39,7 @@ class RuleCmd:
   lead_id: int | None
   lead_gap: float | None
   reason: str
+  lead_v: float | None = None   # m/s
 
 
 def _idm(v: float, v0: float, gap: float | None, v_lead: float) -> float:
@@ -97,4 +98,4 @@ class RulePlanner:
     if not (math.isfinite(curv) and math.isfinite(accel)):
       return RuleCmd(False, 0.0, 0.0, v0, 0.0, None, None, 'non-finite')
     accel = min(max(accel, A_BRAKE_LIMIT), A_ACCEL)
-    return RuleCmd(True, curv, accel, v0, sel.offset_m, lead_id, gap, sel.reason if gap is None else 'follow')
+    return RuleCmd(True, curv, accel, v0, sel.offset_m, lead_id, gap, sel.reason if gap is None else 'follow', lead_v)

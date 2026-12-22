@@ -74,3 +74,15 @@ def test_a_safety_case_gets_braking_authority_at_once_even_from_primary_lat():
     d = DPP()
     assert run(d, sit(large_alongside=True), Mode.PRIMARY_BOTH, 3.0).mode == Mode.PRIMARY_LAT
     assert run(d, sit(large_alongside=True, **danger), Mode.PRIMARY_BOTH, 0.2).mode == mode
+
+
+def test_closing_on_a_slower_lead_escalates_before_the_headway_is_short():
+  # 25 m/s, 60 m ahead (2.4 s): matched speeds and slow closing are normal following, a much slower lead is not
+  assert classify(sit(lead_gap_m=60.0, lead_v=25.0), Mode.PRIMARY_BOTH)[1] == 'cruise'
+  assert classify(sit(lead_gap_m=90.0, lead_v=20.0), Mode.PRIMARY_BOTH)[1] == 'cruise'
+  assert classify(sit(lead_gap_m=60.0, lead_v=12.0), Mode.PRIMARY_BOTH)[:2] == (Mode.SUPERVISE, 'closing_lead')
+  assert classify(sit(lead_gap_m=60.0, lead_v=12.0), Mode.SHADOW)[0] == Mode.SHADOW     # never above the ceiling
+  assert classify(sit(lead_gap_m=60.0, lead_v=None), Mode.PRIMARY_BOTH)[1] == 'cruise'
+  d = DPP()
+  assert run(d, sit(), Mode.PRIMARY_BOTH, 1.0).mode == Mode.SHADOW
+  assert run(d, sit(lead_gap_m=60.0, lead_v=12.0), Mode.PRIMARY_BOTH, 0.15).mode == Mode.SUPERVISE
