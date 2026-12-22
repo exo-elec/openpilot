@@ -14,6 +14,7 @@ lane-confidence trigger and the LCA initiation gate (see
 no curvature/steering authority, not "unconsumed."
 """
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 from statistics import fmean
@@ -65,7 +66,12 @@ class DLAT:
     probs = list(lane_line_probs or [])
     if len(probs) < 4:
       return 0.5
-    confidence = 0.1 * probs[0] + 0.4 * probs[1] + 0.4 * probs[2] + 0.1 * probs[3]
+    p = [float(v) for v in probs[:4]]
+    if not all(math.isfinite(v) for v in p):
+      return 0.0
+    confidence = 0.1 * p[0] + 0.4 * p[1] + 0.4 * p[2] + 0.1 * p[3]
+    if not math.isfinite(confidence):
+      return 0.0
     return max(0.0, min(1.0, confidence))
 
   @staticmethod
@@ -91,7 +97,12 @@ class DLAT:
   def _confidence_from_stds(stds):
     if not stds:
       return 0.5
-    mean_std = fmean(abs(std) for std in stds)
+    vals = [float(s) for s in stds]
+    if not all(math.isfinite(v) for v in vals):
+      return 0.0
+    mean_std = fmean(abs(v) for v in vals)
+    if not math.isfinite(mean_std):
+      return 0.0
     return max(0.0, min(1.0, 1.0 / (1.0 + mean_std)))
 
   @classmethod
@@ -176,7 +187,8 @@ class DLAT:
     path_stds = self._values(model, "position.yStd")
     path_confidence = self._confidence_from_stds(path_stds)
     road_edge_confidence = self._confidence_from_stds(self._values(model, "roadEdgeStds"))
-    model_confidence = max(0.0, min(1.0, 0.6 * lane_confidence + 0.4 * path_confidence))
+    mc = 0.6 * lane_confidence + 0.4 * path_confidence
+    model_confidence = max(0.0, min(1.0, mc)) if math.isfinite(mc) else 0.0
     model_valid = len(lane_probs) >= 4 and bool(self._values(model, "position.y"))
     curve_detected = self._curve_detected(model, v_ego)
     force_laneless = curve_assist_enabled and curve_detected

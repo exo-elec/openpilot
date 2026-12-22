@@ -18,7 +18,7 @@ from exopilot.selfdrive.controls.lib.cat import CAT
 from exopilot.selfdrive.controls.lib.red import RED, curvature_nudge
 from exopilot.selfdrive.controls.lib.blinker_pause import BlinkerPause
 from exopilot.selfdrive.controls.lib.driver_activity import monitoring_force_decel
-from exopilot.selfdrive.controls.lib.arbiter import Proposal, arbitrate, lane_room
+from exopilot.selfdrive.controls.lib.arbiter import Proposal, arbitrate, lane_room, merge_curvature
 from exopilot.selfdrive.controls.lib.soc import BIAS_PER_METER, SOC, SOCInput, threats_from
 from exopilot.selfdrive.controls.lib.alcc import ALCCInput, ALCC, BrakeMode
 from exopilot.selfdrive.controls.lib.lateral_authorization import car_steering_ok, event_disables, lateral_authorized
@@ -112,15 +112,19 @@ class Controls:
 
     # Update VehicleModel
     lp = self.sm['liveParameters']
-    x = max(lp.stiffnessFactor, 0.1)
-    sr = max(lp.steerRatio, 0.1)
+    x = max(lp.stiffnessFactor, 0.1) if math.isfinite(lp.stiffnessFactor) else 1.0
+    sr = max(lp.steerRatio, 0.1) if math.isfinite(lp.steerRatio) else self.CP.steerRatio
     cat_status = self.cat.update(self.sm)
     if cat_status.adaptive:  # held between liveParameters updates so the model does not flicker
-      x, sr = max(cat_status.stiffness_factor, 0.1), max(cat_status.steer_ratio, 0.1)
+      if math.isfinite(cat_status.stiffness_factor) and math.isfinite(cat_status.steer_ratio):
+        x, sr = max(cat_status.stiffness_factor, 0.1), max(cat_status.steer_ratio, 0.1)
     self.VM.update_params(x, sr)
 
-    steer_angle_without_offset = math.radians(CS.steeringAngleDeg - lp.angleOffsetDeg)
-    self.curvature = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, lp.roll)
+    angle_offset = lp.angleOffsetDeg if math.isfinite(lp.angleOffsetDeg) else 0.0
+    roll = lp.roll if math.isfinite(lp.roll) else 0.0
+    steer_angle_without_offset = math.radians(CS.steeringAngleDeg - angle_offset)
+    curv = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, roll)
+    self.curvature = curv if math.isfinite(curv) else 0.0
 
     # Update Torque Params
     if self.CP.lateralTuning.which() == 'torque':
@@ -193,12 +197,15 @@ class Controls:
 
     # Steering PID loop and lateral MPC
     # Reset desired curvature to current to avoid violating the limits on engage
-    new_desired_curvature = model_v2.action.desiredCurvature if CC.latActive else self.curvature
+    model_curv = model_v2.action.desiredCurvature
+    new_desired_curvature = model_curv if (CC.latActive and math.isfinite(model_curv)) else self.curvature
+    if not math.isfinite(self.desired_curvature):
+      self.desired_curvature = self.curvature
     if CC.latActive:
       if model_updated:
         self._red_nudge = curvature_nudge(self.red.update(model_v2, (0.0, 0.0), CS.vEgo, [], self.dlat_use_laneless))
-      new_desired_curvature -= self._red_nudge  # left-positive into right-positive
     else:
+      self.red.reset()
       self._red_nudge = 0.0
     # Lateral add-ons (SOC) are merged by the tighten-only arbiter inside the lane room
     # (exopilot/selfdrive/controls/lib/arbiter.py). pathd/DPP rule-channel starts on dev/EOP10.
@@ -212,10 +219,15 @@ class Controls:
       if self._soc_proposal is not None:
         proposals.append(self._soc_proposal)
     else:
+      if self.soc is not None:
+        self.soc.reset()
       self._soc_proposal = None
-    if proposals:
-      new_desired_curvature -= arbitrate(proposals, *lane_room(model_v2)).offset_m * BIAS_PER_METER  # left-positive too
-    self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
+    soc_nudge = arbitrate(proposals, *lane_room(model_v2)).offset_m * BIAS_PER_METER if proposals else 0.0
+    # both add-ons are left-positive, desired curvature is right-positive: subtract, here only
+    new_desired_curvature -= merge_curvature(self._red_nudge, soc_nudge)
+    self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, roll)
+    if not math.isfinite(self.desired_curvature):
+      self.desired_curvature = self.curvature
 
     actuators.curvature = self.desired_curvature
     steer, steeringAngleDeg, lac_log = self.LaC.update(CC.latActive, CS, self.VM, lp,

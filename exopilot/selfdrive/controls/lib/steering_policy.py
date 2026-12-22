@@ -1,9 +1,11 @@
 """Portable steering policy helpers shared by NGP and EOP runtimes."""
+import math
 
 
 def reduce_steer(steer: float, steering_angle_deg: float, cs_angle_deg: float, resume_diff: float) -> tuple[float, float]:
   """Ramp steering authority back in after lateral control resumes."""
   end_time = 1.75
+  resume_diff = max(0.0, float(resume_diff)) if math.isfinite(resume_diff) else 0.0
   if resume_diff >= end_time:
     return steer, steering_angle_deg
 

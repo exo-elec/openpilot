@@ -80,8 +80,8 @@ class SteerRatioFilter:
     finite_inputs = all(math.isfinite(float(v)) for v in (steer_ratio, stiffness, angle_offset_deg))
     if gated and finite_inputs:
       tuned_sr = self.sr_filter.update(min(max(float(steer_ratio), self.min_sr), self.max_sr))
-      tuned_stiff = self.stiffness_filter.update(float(stiffness))
-      tuned_angle = self.angle_filter.update(float(angle_offset_deg))
+      tuned_stiff = self.stiffness_filter.update(min(max(float(stiffness), 0.5), 2.0))
+      tuned_angle = self.angle_filter.update(min(max(float(angle_offset_deg), -15.0), 15.0))
       self.valid_samples = min(self.valid_samples + 1.0, float(CAT.PERSIST_MIN_SAMP))
       note = "adaptive"
     else:
@@ -92,6 +92,7 @@ class SteerRatioFilter:
       note = "gated"
 
     if manual_sr is not None and math.isfinite(float(manual_sr)):
+      self.last_update_t = now
       tuned_sr = min(max(float(manual_sr), self.min_sr), self.max_sr)
       confidence, adaptive, note = 1.0, True, "manual_sr"
     else:
@@ -137,7 +138,7 @@ class CAT:
 
     self.core = SteerRatioFilter(self.base_sr, self.min_sr, self.max_sr, self._load_persisted_seed(), filter_tc, now=time.monotonic())
 
-    self.last_param_t   = 0.0
+    self.last_param_t   = -1e9
     self.last_persist_t = 0.0
 
     self.manual_sr_enabled = False
@@ -171,8 +172,15 @@ class CAT:
       data = json.loads(raw.decode() if isinstance(raw, (bytes, bytearray)) else raw)
       if data.get("carFingerprint") != getattr(self.CP, "carFingerprint", None):
         return self.base_sr, 1.0, 0.0
-      sr = float(min(max(data.get("steerRatio", self.base_sr), self.min_sr), self.max_sr))
-      return sr, float(data.get("stiffnessFactor", 1.0)), float(data.get("angleOffsetDeg", 0.0))
+      raw_sr = float(data.get("steerRatio", self.base_sr))
+      raw_stiff = float(data.get("stiffnessFactor", 1.0))
+      raw_angle = float(data.get("angleOffsetDeg", 0.0))
+      if not (math.isfinite(raw_sr) and math.isfinite(raw_stiff) and math.isfinite(raw_angle)):
+        return self.base_sr, 1.0, 0.0
+      sr = min(max(raw_sr, self.min_sr), self.max_sr)
+      stiff = min(max(raw_stiff, 0.5), 2.0)
+      angle = min(max(raw_angle, -15.0), 15.0)
+      return sr, stiff, angle
     except Exception:
       return self.base_sr, 1.0, 0.0
 
@@ -201,6 +209,9 @@ class CAT:
       return self.status
 
     if not (sm.updated["carState"] and sm.updated["liveParameters"]):
+      # Manual SR is user-pinned; hold it without oscillating to 'stale' on 20 Hz liveParameters gaps.
+      if self.manual_sr_enabled and self.status.note == "manual_sr":
+        return self.status
       # Only decay if liveParameters has gone genuinely stale (> 0.25 s, >5 missed 20 Hz frames)
       if now - self.core.last_update_t > 0.25:
         confidence = self.core.decay(now)
@@ -232,7 +243,7 @@ class CAT:
     self._apply_model_overrides()
     self.core.base_sr, self.core.min_sr, self.core.max_sr = self.base_sr, self.min_sr, self.max_sr
     self.core.reset(self._load_persisted_seed(), now=time.monotonic())
-    self.last_param_t   = 0.0
+    self.last_param_t   = -1e9
     self.last_persist_t = 0.0
 
   # ------------------------------------------------------------------

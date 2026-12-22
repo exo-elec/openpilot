@@ -346,3 +346,29 @@ def test_alcc_300_tick_soft_disable_override_priority_and_lateral_authorization(
   hb_lost = NS(safetyModel='hondaNidec', safetyParam=0, alternativeExperience=0, controlsAllowed=True,
                safetyRxChecksInvalid=False, heartbeatLost=True, faults=[])
   assert lateral_authorized([hb_lost], [cfg], 0, True) is False
+
+
+def test_cat_manual_sr_dlat_nan_and_steering_resume_ramp():
+  from exopilot.selfdrive.controls.lib.dlat import DLAT
+  from exopilot.selfdrive.controls.lib.steering_policy import reduce_steer
+
+  # CAT manual_sr stays valid even when liveParameters updates at 4 Hz (>0.1s)
+  flt = SteerRatioFilter(base_steer_ratio=15.0)
+  st1 = flt.step(now=1.0, gated=False, steer_ratio=15.0, stiffness=1.0, angle_offset_deg=0.0, manual_sr=13.0)
+  st2 = flt.step(now=1.25, gated=False, steer_ratio=15.0, stiffness=1.0, angle_offset_deg=0.0, manual_sr=13.0)
+  assert st1.adaptive and st2.adaptive and st2.steer_ratio == pytest.approx(13.0)
+
+  # DLAT NaN lane probabilities must yield 0.0 confidence, never 1.0 via min(1.0, NaN)
+  dlat = DLAT()
+  mdl_nan = NS(
+    laneLineProbs=[float('nan'), float('nan'), float('nan'), float('nan')],
+    orientationRate=NS(z=[float('nan')] * 33),
+  )
+  res = dlat.update_model(mdl_nan, v_ego=20.0, curve_assist_enabled=True)
+  assert math.isfinite(res.lane_confidence) and res.lane_confidence == 0.0
+
+  # SteeringResumeRamp / reduce_steer must never produce complex numbers on negative resume_diff
+  s, a = reduce_steer(0.5, 10.0, 2.0, -0.05)
+  assert isinstance(s, float) and isinstance(a, float) and math.isfinite(s) and math.isfinite(a)
+  # an angle command of exactly 0.0 ramps like any other: no jump past the ramp on angle cars
+  assert reduce_steer(0.0, 0.0, 8.0, 0.0) == (0.0, 8.0)

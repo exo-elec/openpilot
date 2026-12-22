@@ -141,3 +141,15 @@ def test_dead_model_stops_alcc(controls):
   assert _run(c, 5).latActive
   sm.alive['modelV2'] = False
   assert not _run(c).latActive
+
+
+def test_non_finite_model_and_parameters_never_reach_the_actuators(controls):
+  c, sm = controls()
+  assert _run(c, 5).latActive
+  sm['modelV2'].action.desiredCurvature = float('nan')
+  sm['liveParameters'].roll = sm['liveParameters'].angleOffsetDeg = float('nan')
+  _run(c, 5)
+  sm['modelV2'].action.desiredCurvature = 0.002
+  sm['liveParameters'].roll = sm['liveParameters'].angleOffsetDeg = 0.0
+  CC = _run(c, 300)
+  assert CC.actuators.curvature == pytest.approx(0.002, rel=0.05)  # recovers, no latched NaN

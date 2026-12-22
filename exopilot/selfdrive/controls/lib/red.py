@@ -4,8 +4,9 @@ One implementation for every platform, from `modelV2` alone: its road edges (`ro
 from `roadEdgeStds`. A short temporal filter, a state machine (monitoring / warning / critical by lateral distance) and an
 exponential repulsive cost. Switch: `RedControllerEnabled`, through the `get_bool` the caller passes (re-read every 2 s).
 
-Frames: modelV2 is calibrated-frame, y **right** positive (a left edge has negative y). `edge_side` follows the
-curvature convention instead: -1 = edge on the left (push right), +1 = edge on the right (push left).
+Frames: modelV2 is calibrated-frame, y **right** positive (a left edge has negative y). `edge_side`: -1 = edge on the
+left (push right), +1 = edge on the right (push left). `curvature_nudge` is left-positive; controlsd converts it once
+to openpilot's right-positive desired curvature by subtracting it.
 """
 import math
 import time
@@ -54,12 +55,17 @@ def vision_edges(model_v2, min_conf: float = MIN_CONF) -> list[RoadEdge]:
     conf = max(0.0, min(1.0, 1.0 - std))
     if conf < min_conf or len(edge.x) < 2 or len(edge.x) != len(edge.y):
       continue
-    edges.append(RoadEdge('left' if i == 0 else 'right', list(zip(edge.x, edge.y, strict=True)), conf))
+    pts = [(float(x), float(y)) for x, y in zip(edge.x, edge.y, strict=True)
+           if math.isfinite(float(x)) and math.isfinite(float(y))]
+    if len(pts) < 2:
+      continue
+    edges.append(RoadEdge('left' if i == 0 else 'right', pts, conf))
   return edges
 
 
 def _edge_y(edge: RoadEdge) -> float:
-  return float(np.mean([p[1] for p in edge.points[:5]]))
+  ys = [float(p[1]) for p in edge.points[:5] if math.isfinite(float(p[1]))]
+  return float(np.mean(ys)) if ys else float('nan')
 
 
 class RED:
@@ -81,6 +87,7 @@ class RED:
     self.lateral_cost = 0.0
     self.path_override_active = False
     self.closest_distance = float('inf')
+    self.edge_history.clear()
 
   def inactive_output(self, planned_path) -> dict[str, Any]:
     self.reset()
@@ -110,18 +117,25 @@ class RED:
   def lateral_distance(position: tuple[float, float], edge: RoadEdge) -> float:
     if not edge.points:
       return float('inf')
-    return abs(position[1] - _edge_y(edge))
+    ey = _edge_y(edge)
+    if not (math.isfinite(ey) and math.isfinite(position[1])):
+      return float('inf')
+    return abs(position[1] - ey)
 
   @staticmethod
   def repulsive_cost(vehicle_y: float, edge: RoadEdge, v_ego: float) -> float:
     """Exponential cost that grows as the car nears the edge (more at speed)."""
-    if not edge.points:
+    if not edge.points or not (math.isfinite(vehicle_y) and math.isfinite(v_ego)):
       return 0.0
-    distance = abs(_edge_y(edge) - vehicle_y)
+    ey = _edge_y(edge)
+    if not math.isfinite(ey):
+      return 0.0
+    distance = abs(ey - vehicle_y)
     if distance > WARNING_DISTANCE:
       return 0.0
     proximity = (WARNING_DISTANCE - distance) / WARNING_DISTANCE
-    return 0.5 * proximity ** 2 * (1.0 + v_ego / 30.0) * EDGE_COST_GAIN
+    v_safe = max(0.0, float(v_ego))
+    return 0.5 * proximity ** 2 * (1.0 + v_safe / 30.0) * EDGE_COST_GAIN
 
   @staticmethod
   def path_override(planned_path, edges: list[RoadEdge]):
@@ -150,7 +164,8 @@ class RED:
       self.state = (REDState.CRITICAL if self.closest_distance < CRITICAL_DISTANCE
                     else REDState.WARNING if self.closest_distance < WARNING_DISTANCE else REDState.MONITORING)
 
-    self.lateral_cost = min(sum(self.repulsive_cost(vehicle_position[1], e, v_ego) for e in self.filtered_edges), 2.0)
+    total_cost = sum(self.repulsive_cost(vehicle_position[1], e, v_ego) for e in self.filtered_edges)
+    self.lateral_cost = min(total_cost, 2.0) if math.isfinite(total_cost) else 0.0
 
     modified_path = planned_path
     if self.state == REDState.CRITICAL:
@@ -180,8 +195,11 @@ class RED:
 
 def curvature_nudge(red_output: dict[str, Any]) -> float:
   """Small curvature delta (1/m) away from a close edge; positive = left turn."""
-  if red_output['lateral_cost'] <= 0 or red_output.get('edges_detected', 0) <= 0 or red_output.get('closest_distance', float('inf')) >= 1.0:
+  cost = red_output.get('lateral_cost', 0.0)
+  closest = red_output.get('closest_distance', float('inf'))
+  edge_side = red_output.get('edge_side', 0)
+  if not (math.isfinite(cost) and math.isfinite(closest)) or cost <= 0.0 or red_output.get('edges_detected', 0) <= 0 or closest >= 1.0 or edge_side == 0:
     return 0.0
-  return (1.0 if red_output.get('edge_side', 0) > 0 else -1.0) * abs(red_output['lateral_cost'] * 0.001)
+  return (1.0 if edge_side > 0 else -1.0) * abs(cost * 0.001)
 
 
