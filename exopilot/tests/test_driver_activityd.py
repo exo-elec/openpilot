@@ -2,7 +2,7 @@ from types import SimpleNamespace as NS
 
 import cereal.messaging as messaging
 from exopilot.selfdrive.controls.lib.driver_activity import CRITICAL, OK, PROMPT, SOFT
-from exopilot.selfdrive.monitoring.driver_activityd import DriverActivityD, driver_engaged, state_msg
+from exopilot.selfdrive.monitoring.driver_activityd import DriverActivityD, driver_engaged, state_msg, steering_or_engaged
 
 
 def _cs(v=15.0, pressed=False, torque=0.0, standstill=False, brake=False, gas=False):
@@ -67,3 +67,26 @@ def test_driving_side_comes_from_the_caller_and_defaults_to_right_hand_traffic()
   status = DriverActivityD("strict").step(_cs(), True)
   assert state_msg(status, True).driverMonitoringState.isRHD is False
   assert state_msg(status, True, is_rhd=True).driverMonitoringState.isRHD is True
+
+
+def _monitor_sm(enabled=False, alcc=False, controls_alive=True):
+  class _SM(dict):
+    alive = {'controlsState': controls_alive}
+  return _SM(selfdriveState=NS(enabled=enabled), controlsState=NS(alccActive=alcc))
+
+
+def test_the_driver_is_watched_while_alcc_steers_alone():
+  assert steering_or_engaged(_monitor_sm(enabled=True))
+  assert steering_or_engaged(_monitor_sm(alcc=True))
+  assert not steering_or_engaged(_monitor_sm(alcc=True, controls_alive=False))
+  assert not steering_or_engaged(_monitor_sm())
+
+
+def test_awareness_keeps_draining_on_stale_inputs_and_an_old_press_does_not_refill():
+  d = DriverActivityD("strict")
+  for _ in range(int(20.0 / 0.05)):
+    before = d.step(_cs(), True).awareness
+  assert before < 1.0
+  for _ in range(20):
+    after = d.step(_cs(pressed=True), True, fresh=False).awareness
+  assert after < before

@@ -12,6 +12,7 @@ the monitor takes a single boolean, `driver_engaged`, which the caller builds fr
 Policies are tables of (band upper edge m/s, seconds from full to empty); the last band has no upper edge. Below the first
 edge there is no drain. Bands switch with a small hysteresis so speed noise at an edge does not flip the rate.
 """
+import math
 from dataclasses import dataclass
 
 # strict: no drain below 11 m/s; 60 s in 11-22 m/s; 30 s in 22-33 m/s; 15 s above 33 m/s (the 15/30/60 s long-form timing)
@@ -74,6 +75,9 @@ class DriverActivityMonitor:
     self.table = POLICIES.get(str(policy), POLICIES[DEFAULT_POLICY])
 
   def _update_band(self, v_ego: float) -> int:
+    # Non-finite speed fails safe into the fastest-draining band rather than disabling monitoring.
+    if not math.isfinite(float(v_ego)):
+      return len(self.table) - 1
     band = self.band
     while band + 1 < len(self.table) and v_ego >= self.table[band][0] + HYSTERESIS_MPS:
       band += 1
