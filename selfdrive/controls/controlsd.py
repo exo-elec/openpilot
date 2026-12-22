@@ -193,8 +193,10 @@ class Controls:
       if self.sm.updated['gridObjects'] and self.sm.valid.get('gridObjects'):
         self.zone_monitor.cache_drivable(self.sm['gridObjects'], now)
       # An installed radar that is not reporting makes its side UNKNOWN (never clear). No radar2d message at all
-      # (radar4d not running, or no data) counts as not reporting.
-      self.zone_monitor.set_side_units(self._side_units, self._side_units.health_from_submaster(self.sm))
+      # (radar4d not running, or no data) counts as not reporting. The radars' tracks arrive only in gridd's stereoObjects.
+      tracks_ok = self.sm.alive['stereoObjects'] and self.sm.valid['stereoObjects']
+      self.zone_monitor.set_side_units(self._side_units, self._side_units.health_from_submaster(self.sm) if tracks_ok
+                                       else self._side_units.health((), False))
       self.zone_monitor.update(
         stereo_objects_msg=self.sm['stereoObjects'] if self.sm.valid.get('stereoObjects') else None,
         carstate=CS,

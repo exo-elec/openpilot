@@ -9,6 +9,7 @@ from exopilot.selfdrive.controls.lib.dlat import DLATSuggestion
 from exopilot.selfdrive.controls.lib.red import RED
 from openpilot.common.params import Params
 from openpilot.common.pid import PIDController
+from openpilot.selfdrive.controls.lib.side_units import SideUnits
 from openpilot.system.socketd.vehicle.car.card import Car
 
 
@@ -79,3 +80,25 @@ def test_a_dead_pathd_does_not_keep_braking(controls):
   assert controls.state_control()[0].actuators.accel == pytest.approx(-2.5)
   controls.sm.update_msgs(t + 2.0, [m.as_reader() for m in (cs, ss)])
   assert controls.state_control()[0].actuators.accel > -0.5
+
+
+def test_an_installed_side_is_unknown_when_gridd_stops_delivering_its_tracks(controls):
+  """Corner tracks reach the zone monitor only inside gridd's stereoObjects; a healthy radar2d alone is no evidence of a clear side."""
+  controls._last_param_t = float('inf')                        # keep the features set here
+  controls._cached_feature_params = {'BSDEnabled': True}
+  controls._side_units = SideUnits({'gateway': [0, 2]})        # front and rear radar on the left
+  cs = messaging.new_message('carState')
+  cs.valid = True
+  r2 = messaging.new_message('radar2d')
+  r2.valid = True
+  for ret, side in zip(r2.radar2d.init('returns', 2), (0, 1), strict=True):
+    ret.side, ret.stale = side, False
+  so = messaging.new_message('stereoObjects')
+  so.valid = True
+  t = time.monotonic()
+  controls.sm.update_msgs(t, [m.as_reader() for m in (cs, r2, so)])
+  controls.state_control()
+  assert not controls.zone_monitor.lca_blocked_left
+  controls.sm.update_msgs(t + 2.0, [m.as_reader() for m in (cs, r2)])
+  controls.state_control()
+  assert controls.zone_monitor.lca_blocked_left and not controls.zone_monitor.lca_blocked_right
