@@ -3,7 +3,7 @@ import time
 try:
   from openpilot.common.hardware.usb import CHESTNUT_USB_PRODUCT, is_chestnut_usb_id
 except ModuleNotFoundError:
-  from common.hardware.usb import CHESTNUT_USB_PRODUCT, is_chestnut_usb_id
+  from common.hardware.usb import CHESTNUT_USB_PRODUCT, is_chestnut_usb_id  # noqa: TID251
 try:
   from openpilot.system.version import RELEASE_BRANCHES
 except ModuleNotFoundError:

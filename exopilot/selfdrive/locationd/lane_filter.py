@@ -1,7 +1,9 @@
 """Which lane the car is in, and where it sits in it, from what the camera sees and what the map says.
 
-Camera model inputs (per update): the distance to the lane line on each side of the ego lane, and to the road edge on each side, each with a visibility flag; a completed lane
-change when the planner reports one. Map inputs: the number of lanes (from `lanes=` in OSM, when mapped). The state is a belief over lane indices, counted from the carriageway's
+Camera model inputs (per update): the distance to the lane line on each side of the ego lane, and to the road edge on each side, each with a
+visibility flag; a completed lane
+change when the planner reports one. Map inputs: the number of lanes (from `lanes=` in OSM, when mapped). The state is a belief over lane indices,
+counted from the carriageway's
 left edge (0 is the leftmost lane): a small Bayes filter.
 
 - the lateral offset from the lane centre and the lane width come straight from the two lane lines;

@@ -15,7 +15,7 @@ try:
     set_usb_state,
   )
 except ModuleNotFoundError:
-  from common.hardware.usb import (
+  from common.hardware.usb import (  # noqa: TID251
     CHESTNUT_USB_PRODUCT,
     is_chestnut_usb_id,
     set_usb_state,
@@ -54,7 +54,7 @@ def test_cereal_chestnut_schema_and_services():
     body = m.group(0)
     for field_name in required:
       assert field_name in body
-    ords = sorted(set(int(x) for x in re.findall(r'@(\d+)', body)))
+    ords = sorted({int(x) for x in re.findall(r'@(\d+)', body)})
     assert ords == list(range(max(ords) + 1)), f'Non-contiguous ordinals in {struct_hdr}'
 
   try:

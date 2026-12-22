@@ -11,7 +11,7 @@ from openpilot.common.swaglog import cloudlog
 try:
   from openpilot.common.hardware.usb import CHESTNUT_USB_PRODUCT, get_usb_state, is_chestnut_usb_id
 except ModuleNotFoundError:
-  from common.hardware.usb import CHESTNUT_USB_PRODUCT, get_usb_state, is_chestnut_usb_id
+  from common.hardware.usb import CHESTNUT_USB_PRODUCT, get_usb_state, is_chestnut_usb_id  # noqa: TID251
 
 
 def read_chestnut_state(handle, gpu_state=None):

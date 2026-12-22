@@ -5,7 +5,8 @@ therefore a small sideways step away from where the comma would read. To cross-c
 position, where a few tenths of a metre matter) the phone's fix is moved to the comma's position along the car's heading. The offset is only sideways: the two
 mounts are at about the same distance along the car. Standard library only.
 
-Heading is degrees clockwise from true north (a GNSS bearing). Positions are WGS84 degrees; at these distances (well under a metre) a local flat step is exact enough.
+Heading is degrees clockwise from true north (a GNSS bearing). Positions are WGS84 degrees; at these distances (well under a metre) a local flat step
+is exact enough.
 """
 from __future__ import annotations
 

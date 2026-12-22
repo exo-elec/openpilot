@@ -90,8 +90,10 @@ class DesireHelper:
                          ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
                           (carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.right))
 
-        blindspot_detected = (((blindspot_blocked(carstate.leftBlindspot, carstate.rightBlindspot, "left") or left_edge_detected) and self.lane_change_direction == LaneChangeDirection.left) or
-                              ((blindspot_blocked(carstate.leftBlindspot, carstate.rightBlindspot, "right") or right_edge_detected) and self.lane_change_direction == LaneChangeDirection.right))
+        left_blocked = blindspot_blocked(carstate.leftBlindspot, carstate.rightBlindspot, "left") or left_edge_detected
+        right_blocked = blindspot_blocked(carstate.leftBlindspot, carstate.rightBlindspot, "right") or right_edge_detected
+        blindspot_detected = ((left_blocked and self.lane_change_direction == LaneChangeDirection.left) or
+                              (right_blocked and self.lane_change_direction == LaneChangeDirection.right))
 
         # DLAT lane-confidence gate: don't initiate (or accumulate toward a
         # nudgeless auto-initiate) while lane-line confidence is too low to

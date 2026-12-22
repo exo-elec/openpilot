@@ -1,11 +1,14 @@
 """Cross-check the phone's GNSS fix against the comma's, and give one position with an honest accuracy.
 
 The phone's receiver is the more precise one (current phones track two bands, L1 and L5; the comma's receiver is single-band), so the phone's fix leads and the
-comma's checks it. Both fixes are first brought to the same instant (the phone's arrives late over the cable) and to the same place (the phone sits to the left or
+comma's checks it. Both fixes are first brought to the same instant (the phone's arrives late over the cable) and to the same place (the phone sits
+to the left or
 right of the comma, `lever_arm`). They are then compared against what each says its own error is:
 
-- they agree (within a few combined sigmas): the two are combined by inverse variance, which leans on whichever is tighter (normally the phone) and is tighter than either;
-- they disagree: one of them is wrong. If the previous position and the car's motion say which, that one wins; with no prior the phone wins but the position is marked degraded;
+- they agree (within a few combined sigmas): the two are combined by inverse variance, which leans on whichever is tighter (normally the phone) and
+  is tighter than either;
+- they disagree: one of them is wrong. If the previous position and the car's motion say which, that one wins; with no prior the phone wins but the
+  position is marked degraded;
 - only one is fresh: that one is used, marked degraded;
 - neither: no position.
 
