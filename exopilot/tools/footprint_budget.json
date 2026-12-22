@@ -5,6 +5,10 @@
    5,
    1
   ],
+  "selfdrive/car/tests/test_models_segs.txt": [
+   3884,
+   3
+  ],
   "selfdrive/controls/controlsd.py": [
    109,
    6
@@ -50,8 +54,8 @@
    1
   ],
   "selfdrive/modeld/SConscript": [
-   51,
-   61
+   54,
+   63
   ],
   "selfdrive/modeld/modeld.py": [
    285,
