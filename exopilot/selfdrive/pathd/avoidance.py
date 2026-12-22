@@ -490,6 +490,7 @@ class PathD:
         'mapdExtendedOut',    # offline mapd: road path ahead (500m long-horizon planner)
         'modelV2', 'radarState', 'stereoObjects',   # shared planner (exopilot.selfdrive.pathd.pathd): policy, radar leads, gridd's fused objects
       ],
+      poll='modelV2',   # one pass per model frame (20 Hz): the filters and timers below assume it
       ignore_alive=['modelV2', 'radarState', 'stereoObjects'],
     )
 
@@ -810,7 +811,7 @@ class PathD:
     self._stereo_enabled = stereo_enabled and nudge_enabled
 
   def update(self):
-    self.sm.update(0)
+    self.sm.update()
     self._refresh_params()
 
     if self.sm.updated.get('gridObjects', False):
@@ -921,7 +922,8 @@ class PathD:
 
     # Get ego vehicle state
     car_state = self.sm['carState']
-    ego_velocity = car_state.vEgo if self.sm.updated['carState'] else 0.0
+    car_state_ok = self.sm.valid['carState'] and self.sm.alive['carState']
+    ego_velocity = car_state.vEgo if car_state_ok else 0.0
 
     # NOTE: groundd daemon is not implemented. _check_road_edges and
     # _check_lane_boundaries will immediately return (False, "no_road_geometry")
@@ -965,8 +967,8 @@ class PathD:
     trajectory_alert_level = "none"
 
     # TURN SIGNAL SUPPORT: Detect lane change intent
-    left_blinker = car_state.leftBlinker if self.sm.updated['carState'] else False
-    right_blinker = car_state.rightBlinker if self.sm.updated['carState'] else False
+    left_blinker = car_state.leftBlinker if car_state_ok else False
+    right_blinker = car_state.rightBlinker if car_state_ok else False
     prev_left, prev_right = self.prev_blinker_state
 
     # Detect turn signal activation (edge trigger)
