@@ -137,7 +137,6 @@ def test_no_nudge_toward_a_side_whose_radar_is_silent():
   assert simulate(sc, BOTH, (Fault('side_radar_silent', 0.0, value=-1.0),))['min_side'] >= base['min_side'] - 0.05
 
 
-@pytest.mark.xfail(strict=True, reason='object_sources.GriddSource: NaN objects are dropped and the message still counts as fresh: an empty road')
 def test_nan_objects_are_unhealthy_perception_not_an_empty_road():
   trace: list = []
   simulate(scenarios()['cut_in'], SUPERVISE, (Fault('objects_nan', 2.0),), trace=trace)
