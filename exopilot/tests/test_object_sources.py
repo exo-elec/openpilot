@@ -17,7 +17,8 @@ def g(obstacle='vehicle', prob=0.9, **kw):
 
 def test_gridd_source_maps_classes_velocity_and_filters():
   src = GriddSource()
-  objs, fresh = src.objects(SM('stereoObjects', [g(), g('motorcycle', trackId=8), g('person', trackId=9), g('trafficLight'), g('bump'), g('vehicle', prob=0.2)]))
+  objs, fresh = src.objects(SM('stereoObjects', [g(), g('motorcycle', trackId=8), g('person', trackId=9),
+                                                 g('trafficLight'), g('bump'), g('vehicle', prob=0.2)]))
   assert fresh and [o.name for o in objs] == ['car', 'motorcycle', 'person']
   o = objs[0]
   assert o.track_id == 7 and o.x == 30.0 and o.y == 2.0 and o.vx == -4.0 and o.vy == -1.0 and o.conf == 0.9
