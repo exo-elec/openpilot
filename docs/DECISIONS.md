@@ -2,6 +2,11 @@
 
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
+## 2026-12-23
+- EOP10 longitudinal gains: "set as fit properly openpilot behaviour". Uses upstream openpilot's Tesla values (`card.py`).
+- The local `backup/*` and `story/*` branches were deleted at the owner's request, without a backup. Finished local working branches are
+  cleaned up; `dev/*` and remote branches are not touched.
+
 ## 2026-12-20
 - nagasware is reference only: "we don't do nagasware, we only reference it to develop openpilot". Its UI ideas
   are ported to openpilot's C++ Qt5 UI by the lineage plan (`docs/eop/05_Features/NAGASWARE_UI_REFERENCE.md`).
