@@ -665,7 +665,7 @@ class RadarZoneMonitor:
                 prev = getattr(self, f"{'left' if side==ZoneSide.LEFT else ('right' if side==ZoneSide.RIGHT else 'rear')}_state")
                 return ZoneState(
                     side=side,
-                    alert_level=ZoneAlertLevel.CAUTION if prev.alert_level == ZoneAlertLevel.WARNING else ZoneAlertLevel.OFF,
+                    alert_level=ZoneAlertLevel.CAUTION if prev.alert_level != ZoneAlertLevel.OFF else ZoneAlertLevel.OFF,
                     detected=False,
                     distance_m=prev.distance_m,
                     vRel_ms=prev.vRel_ms,

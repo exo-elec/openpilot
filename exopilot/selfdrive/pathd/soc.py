@@ -185,11 +185,8 @@ class SOC:
       if abs(y) > LATERAL_TRIGGER_WIDTH_M:
         continue
 
-      # Closing speed: ego speed minus object forward speed
-      # vz is the object's forward velocity in the ego frame:
-      #   positive vz → object moving forward (away from ego)
-      #   negative or low vz → object is slower or stationary → we're closing
-      closing = ego_velocity - vz
+      # vz is relative to the car (the tracker works in the ego frame): 0 = same speed, negative = closing
+      closing = -vz
       if closing < CLOSING_SPEED_THRESHOLD:
         continue
 
