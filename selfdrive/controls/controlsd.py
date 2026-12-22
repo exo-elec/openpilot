@@ -194,9 +194,7 @@ class Controls:
         self.zone_monitor.cache_drivable(self.sm['gridObjects'], now)
       # An installed radar that is not reporting makes its side UNKNOWN (never clear). No radar2d message at all
       # (radar4d not running, or no data) counts as not reporting. The radars' tracks arrive only in gridd's stereoObjects.
-      tracks_ok = self.sm.alive['stereoObjects'] and self.sm.valid['stereoObjects']
-      self.zone_monitor.set_side_units(self._side_units, self._side_units.health_from_submaster(self.sm) if tracks_ok
-                                       else self._side_units.health((), False))
+      self.zone_monitor.set_side_units(self._side_units, self._side_units.health_from_submaster(self.sm, tracks='stereoObjects'))
       self.zone_monitor.update(
         stereo_objects_msg=self.sm['stereoObjects'] if self.sm.valid.get('stereoObjects') else None,
         carstate=CS,
@@ -371,8 +369,7 @@ class Controls:
     new_desired_curvature = apply_curvature(self.rule_consumer, self.sm, new_desired_curvature, CC.latActive,
                                             CS.steeringPressed or CS.brakePressed or CS.gasPressed, DT_CTRL)
 
-    # RED: push away from a close road edge (zero unless laneless and an edge is within 1 m).
-    # curvature_nudge is left positive, desired curvature is right positive
+    # RED: push away from a close road edge (zero unless laneless and an edge is within 1 m); the nudge is left positive
     new_desired_curvature -= curvature_nudge(red_output)
 
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
