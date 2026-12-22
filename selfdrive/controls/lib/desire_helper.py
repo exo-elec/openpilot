@@ -45,6 +45,7 @@ class DesireHelper:
     self.lca_speed = float(lca_speed_mph) * CV.MPH_TO_MS
     self.lca_auto_sec = max(0.0, float(lca_auto_sec))
     self.lca_auto_timer = 0.0
+    self.lca_auto_consumed = False
     self.lca_gap_eval = bool(lca_gap_eval)
     self.lca_lane_width = bool(lca_lane_width)
     self.turn_desire = TurnDesire(float(turn_desire_mph) * CV.MPH_TO_MS) if turn_desire_mph else None
@@ -62,6 +63,9 @@ class DesireHelper:
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = self.lca_speed <= 0.0 or v_ego < self.lca_speed
 
+    if not one_blinker:
+      self.lca_auto_consumed = False
+
     if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX:
       self.lane_change_state = LaneChangeState.off
       self.lane_change_direction = LaneChangeDirection.none
@@ -75,9 +79,12 @@ class DesireHelper:
 
       # LaneChangeState.preLaneChange
       elif self.lane_change_state == LaneChangeState.preLaneChange:
-        # Set lane change direction
-        self.lane_change_direction = LaneChangeDirection.left if \
-          carstate.leftBlinker else LaneChangeDirection.right
+        # Set lane change direction; a direct left<->right stalk flip is a new request (none = just finished one)
+        new_direction = LaneChangeDirection.left if carstate.leftBlinker else LaneChangeDirection.right
+        if self.lane_change_direction not in (LaneChangeDirection.none, new_direction):
+          self.lca_auto_timer = 0.0
+          self.lca_auto_consumed = False
+        self.lane_change_direction = new_direction
 
         torque_applied = carstate.steeringPressed and \
                          ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
@@ -91,7 +98,7 @@ class DesireHelper:
         # trust the geometry. Always on, no toggle -- see modeld.py caller.
         blindspot_detected = blindspot_detected or self._lane_blocked(model_v2, self.lane_change_direction, v_ego)
 
-        if blindspot_detected or low_lane_confidence:
+        if blindspot_detected or low_lane_confidence or self.lca_auto_consumed:
           self.lca_auto_timer = 0.0
         else:
           self.lca_auto_timer += DT_MDL
@@ -103,6 +110,7 @@ class DesireHelper:
           self.lane_change_direction = LaneChangeDirection.none
         elif torque_applied and not blindspot_detected and not low_lane_confidence:
           self.lane_change_state = LaneChangeState.laneChangeStarting
+          self.lca_auto_consumed = True  # one automatic change per signal; another needs the driver's nudge
 
       # LaneChangeState.laneChangeStarting
       elif self.lane_change_state == LaneChangeState.laneChangeStarting:

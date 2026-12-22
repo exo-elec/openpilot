@@ -372,3 +372,35 @@ def test_cat_manual_sr_dlat_nan_and_steering_resume_ramp():
   assert isinstance(s, float) and isinstance(a, float) and math.isfinite(s) and math.isfinite(a)
   # an angle command of exactly 0.0 ramps like any other: no jump past the ramp on angle cars
   assert reduce_steer(0.0, 0.0, 8.0, 0.0) == (0.0, 8.0)
+
+
+def test_desire_helper_no_chained_auto_lca_and_stalk_flip():
+  from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, LaneChangeState
+
+  dh = DesireHelper(lca_speed_mph=20, lca_auto_sec=0.5)
+  # Hold left blinker past auto delay -> starts lane change
+  cs_l = NS(vEgo=25.0, steeringPressed=False, steeringTorque=0.0, leftBlinker=True, rightBlinker=False,
+            leftBlindspot=False, rightBlindspot=False)
+  for _ in range(15):
+    dh.update(cs_l, lateral_active=True, lane_change_prob=0.1)
+  assert dh.lane_change_state == LaneChangeState.laneChangeStarting
+  # Finish lane change (fade out 0.5s + fade in 1.0s) while blinker still on -> must NOT chain another auto LCA
+  for _ in range(15):
+    dh.update(cs_l, lateral_active=True, lane_change_prob=0.01)
+  assert dh.lane_change_state == LaneChangeState.laneChangeFinishing
+  for _ in range(25):
+    dh.update(cs_l, lateral_active=True, lane_change_prob=0.01)
+  assert dh.lane_change_state == LaneChangeState.preLaneChange
+  for _ in range(30):
+    dh.update(cs_l, lateral_active=True, lane_change_prob=0.01)
+  assert dh.lane_change_state == LaneChangeState.preLaneChange
+
+  # Flipping left -> right blinker immediately resets auto timer
+  dh2 = DesireHelper(lca_speed_mph=20, lca_auto_sec=1.0)
+  for _ in range(15):  # 0.75s left
+    dh2.update(cs_l, lateral_active=True, lane_change_prob=0.1)
+  assert dh2.lca_auto_timer > 0.5
+  cs_r = NS(vEgo=25.0, steeringPressed=False, steeringTorque=0.0, leftBlinker=False, rightBlinker=True,
+            leftBlindspot=False, rightBlindspot=False)
+  dh2.update(cs_r, lateral_active=True, lane_change_prob=0.1)
+  assert dh2.lca_auto_timer < 0.15
