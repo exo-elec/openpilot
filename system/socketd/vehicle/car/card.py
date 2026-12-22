@@ -183,6 +183,8 @@ class Car:
 
     # OpenDBC owns CAN parsing and Tesla CarState translation.
     CS = self.CS.update(can_list)
+    if CS.cruiseState.speedCluster == 0:        # as upstream's CarInterfaceBase.update
+      CS.cruiseState.speedCluster = CS.cruiseState.speed
 
     # In simulation, Tesla CAN is not present. Override with valid defaults so
     # selfdrived doesn't generate wrongGear/seatbelt/wrongCarMode events.
