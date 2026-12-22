@@ -116,7 +116,6 @@ def test_cut_in_with_poor_perception_is_still_better_than_the_policy(kind, value
 
 # --- production faults found by the simulation
 
-@pytest.mark.xfail(strict=True, reason='policy_arbiter.PolicyArbiter.policy(): the braking correction is dropped in one frame on a fault or driver input')
 @pytest.mark.parametrize('kind', ('pathd_stop', 'pathd_invalid', 'pathd_nan', 'objects_stop', 'driver_steer'))
 def test_braking_is_not_released_in_one_step_mid_cut_in(kind):
   r = simulate(scenarios()['cut_in'], SUPERVISE, (Fault(kind, 2.0, 3.0),))

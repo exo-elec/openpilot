@@ -8,7 +8,8 @@
   PRIMARY_BOTH  both from the rule channel
 
 Always fall back to the policy when the rule channel is missing, invalid or stale, or the driver is in
-charge. In the PRIMARY modes a sustained disagreement (curvature or accel) hands control back to the
+charge. Braking the rule channel had added is let go at MAX_JERK, except for the driver, who gets the
+policy at once. In the PRIMARY modes a sustained disagreement (curvature or accel) hands control back to the
 policy for a hold time, with the longitudinal side keeping the more conservative of the two.
 Pure: no cereal, no Params. Frames: curvature left positive.
 """
@@ -51,6 +52,7 @@ class PolicyArbiter:
   def __init__(self):
     self.delta_curv = 0.0       # slewed correction added to the policy curvature
     self.delta_accel = 0.0
+    self._accel = 0.0           # last output
     self._dis_t = 0.0
     self._hold = 0.0
 
@@ -59,21 +61,30 @@ class PolicyArbiter:
 
   def update(self, mode: int, policy_curv: float, policy_accel: float, rule: RuleCmd | None, fresh: bool,
              driver_override: bool, dt: float) -> Blend:
+    b = self._update(mode, policy_curv, policy_accel, rule, fresh, driver_override, dt)
+    self._accel = b.accel
+    return b
+
+  def _update(self, mode: int, policy_curv: float, policy_accel: float, rule: RuleCmd | None, fresh: bool,
+              driver_override: bool, dt: float) -> Blend:
     mode = Mode(mode) if mode in {int(m) for m in Mode} else Mode.OFF
     ok = rule is not None and rule.valid and fresh and all(math.isfinite(v) for v in (rule.curvature, rule.accel))
     d_curv = rule.curvature - policy_curv if ok else 0.0
     d_acc = rule.accel - policy_accel if ok else 0.0
 
     def policy(reason: str | None) -> Blend:
-      self.delta_curv, self.delta_accel = 0.0, 0.0
-      return Blend(policy_curv, policy_accel, 'policy', d_curv, d_acc, reason)
+      accel = policy_accel
+      if self.delta_accel < 0.0 and not driver_override:
+        accel = min(policy_accel, self._accel + MAX_JERK * dt)
+      self.delta_curv, self.delta_accel = 0.0, accel - policy_accel
+      return Blend(policy_curv, accel, 'min' if accel < policy_accel else 'policy', d_curv, d_acc, reason)
 
+    if driver_override:
+      self._dis_t = self._hold = 0.0
+      return policy('driver' if mode not in (Mode.OFF, Mode.SHADOW) else None)
     if mode in (Mode.OFF, Mode.SHADOW):
       self._dis_t = self._hold = 0.0
       return policy(None)
-    if driver_override:
-      self._dis_t = self._hold = 0.0
-      return policy('driver')
     if not ok:
       self._dis_t = 0.0
       return policy('rule invalid or stale')
