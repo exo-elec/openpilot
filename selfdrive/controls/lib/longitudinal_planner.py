@@ -99,6 +99,11 @@ def _sm_valid(sm, key: str) -> bool:
   return bool(valid.get(key, False)) if valid is not None else (key in sm)
 
 
+def _sm_alive(sm, key: str) -> bool:
+  alive = getattr(sm, 'alive', None)
+  return bool(alive.get(key, False)) if alive is not None else (key in sm)
+
+
 def _sm_updated(sm, key: str) -> bool:
   updated = getattr(sm, 'updated', None)
   return bool(updated.get(key, False)) if updated is not None else (key in sm)
@@ -434,7 +439,7 @@ class LongitudinalPlanner:
     self.lhlc_v_target = None
     self.lhlc_active = False
 
-    if _sm_valid(sm, 'enhancedTrajectory'):
+    if _sm_valid(sm, 'enhancedTrajectory') and _sm_alive(sm, 'enhancedTrajectory'):
       et = sm['enhancedTrajectory']
       if et.lhlcActive and len(et.lhlcSpeeds) > 0:
         # Find waypoint closest to lookahead distance
@@ -539,7 +544,12 @@ class LongitudinalPlanner:
     if not reset_state and output_a_target > 0.0:
       output_a_target = min(output_a_target,
                             max(self.output_a_target, 0.0) + longitudinal_jerk_up(v_ego) * tja_result.jerk_scale * self.dt)
-    output_a_target = apply_accel(self.rule_consumer, sm, float(output_a_target), self.dt)
+    rule_a_target = apply_accel(self.rule_consumer, sm, float(output_a_target), self.dt)
+    # The rule channel sees objects and lanes only: it may add braking to a driver-monitoring slowdown or a red-light
+    # stop, never release it
+    if force_slow_decel or self.dlon_force_stop or tlsc_dist is not None:
+      rule_a_target = min(rule_a_target, output_a_target)
+    output_a_target = rule_a_target
     self.output_a_target = np.clip(output_a_target, accel_clip[0], accel_clip[1])
     self.prev_accel_clip = accel_clip
 
@@ -620,7 +630,7 @@ class LongitudinalPlanner:
     if self.lhlc_v_target is not None:
       longitudinalPlan.lhlcTargetSpeed = float(self.lhlc_v_target)
     # Publish target curvature from enhancedTrajectory if available
-    if _sm_valid(sm, 'enhancedTrajectory'):
+    if _sm_valid(sm, 'enhancedTrajectory') and _sm_alive(sm, 'enhancedTrajectory'):
       et = sm['enhancedTrajectory']
       if et.lhlcActive and len(et.lhlcCurvatures) > 0:
         target_idx = int(200.0 / 10.0)

@@ -1011,7 +1011,8 @@ def test_eop10_metadrive_3d_traffic_perception_aeb_bsd_sqsc_lhlc_rcsc_sam_alcc_p
     rc = RuleChannelConsumer()
     assert rc.accel(int(ArbiterMode.SUPERVISE), 0.8, True, -1.6, True, False, DT_MDL)[0] < 0.8
     curvs = [rc.curvature(int(ArbiterMode.PRIMARY_LAT), 0.0, True, 0.015, True, False, DT_MDL)[0] for _ in range(25)]
-    assert 0.0 < curvs[0] < curvs[-1] and curvs[-1] > 0.002
+    # ruleCurvature 0.015 is a left turn; the consumer returns openpilot's right-positive curvature, so left is negative
+    assert curvs[-1] < curvs[0] < 0.0 and curvs[-1] < -0.002
     print(
       f"METADRIVE_REPORT EOP10 AEB_TLSC_TJA: aeb_gap={min_aeb_gap:.2f}m aeb_decel={min_aeb_decel:.2f}m/s2",
       f"px_tlsc_a={planner_px.output_a_target:.2f}m/s2 tja_cutin={tja_cutin_clamped} dpp_curv={curvs[-1]:.4f}",

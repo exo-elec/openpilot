@@ -159,3 +159,17 @@ def test_rear_cross_traffic_requires_reverse():
   monitor.update(second, _carstate(gear='reverse'), None, None, 1.1)
   assert monitor.rcta_state.detected
   assert monitor.rcta_state.side.value == 'right'
+
+
+@pytest.mark.parametrize('v_rel', [0.0, -9.0])
+def test_a_side_alert_is_held_briefly_when_its_track_drops_out(v_rel):
+  """PERSIST_S: a missed detection beside us must not open the lane-change gate at once (controlsd runs this at 100 Hz)."""
+  monitor = RadarZoneMonitor()
+  monitor.update(SimpleNamespace(objects=[_radar(2, 4, -5.0, 3.0, v_rel)]), _carstate(25.0), None, None, 10.0)
+  assert monitor.left_state.detected
+  empty = SimpleNamespace(objects=[])
+  for i in range(1, 49):
+    monitor.update(empty, _carstate(25.0), None, None, 10.0 + 0.01 * i)
+    assert monitor.left_state.alert_level == ZoneAlertLevel.CAUTION, i
+  monitor.update(empty, _carstate(25.0), None, None, 10.0 + monitor.PERSIST_S + 0.01)
+  assert monitor.left_state.alert_level == ZoneAlertLevel.OFF

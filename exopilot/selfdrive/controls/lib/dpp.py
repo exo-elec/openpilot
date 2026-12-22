@@ -107,7 +107,9 @@ class DPP:
         self._want_t += dt
       else:
         self._want, self._want_t = wish, dt
-      need = (ESCALATE_FAST_S if case in FAST_CASES else ESCALATE_S) if wish > self.mode else DEESCALATE_S
+      # PRIMARY_LAT leaves accel to the policy, so a safety case that needs braking is an escalation from it too
+      escalation = wish > self.mode or (self.mode == Mode.PRIMARY_LAT and case in FAST_CASES)
+      need = (ESCALATE_FAST_S if case in FAST_CASES else ESCALATE_S) if escalation else DEESCALATE_S
       urgent = wish == Mode.OFF or wish < self.mode and case in ('degraded', 'driver', 'off', 'disagree')
       if urgent or (self._want_t >= need and self._dwell >= need):
         self.mode, self._dwell, self._want_t = wish, 0.0, 0.0
