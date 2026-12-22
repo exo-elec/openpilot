@@ -55,8 +55,7 @@ af0dc850a  [SELFDRIVE] Controls, perception and UI logic for EOP edge platform
 
 > **Historical record.** The per-commit notes named below (`COMMIT_*`) were removed on 2026-12-23: they review
 > commits from before the 2026-12-16 history rewrite, which are no longer in any `dev/*` branch. Read one with
-> `git show e022bb2bf:docs/upstream-audit/<file>`. Their one finding not known to be closed:
-> `OnnxBackend.infer()` skips unknown input keys instead of failing (`system/inferenced/onnx_backend.py`).
+> `git show e022bb2bf:docs/upstream-audit/<file>`.
 
 ### Step progress
 
