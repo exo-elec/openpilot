@@ -99,6 +99,11 @@ def _sm_valid(sm, key: str) -> bool:
   return bool(valid.get(key, False)) if valid is not None else (key in sm)
 
 
+def _sm_alive(sm, key: str) -> bool:
+  alive = getattr(sm, 'alive', None)
+  return bool(alive.get(key, False)) if alive is not None else (key in sm)
+
+
 def _sm_updated(sm, key: str) -> bool:
   updated = getattr(sm, 'updated', None)
   return bool(updated.get(key, False)) if updated is not None else (key in sm)
@@ -434,7 +439,7 @@ class LongitudinalPlanner:
     self.lhlc_v_target = None
     self.lhlc_active = False
 
-    if _sm_valid(sm, 'enhancedTrajectory'):
+    if _sm_valid(sm, 'enhancedTrajectory') and _sm_alive(sm, 'enhancedTrajectory'):
       et = sm['enhancedTrajectory']
       if et.lhlcActive and len(et.lhlcSpeeds) > 0:
         # Find waypoint closest to lookahead distance
@@ -620,7 +625,7 @@ class LongitudinalPlanner:
     if self.lhlc_v_target is not None:
       longitudinalPlan.lhlcTargetSpeed = float(self.lhlc_v_target)
     # Publish target curvature from enhancedTrajectory if available
-    if _sm_valid(sm, 'enhancedTrajectory'):
+    if _sm_valid(sm, 'enhancedTrajectory') and _sm_alive(sm, 'enhancedTrajectory'):
       et = sm['enhancedTrajectory']
       if et.lhlcActive and len(et.lhlcCurvatures) > 0:
         target_idx = int(200.0 / 10.0)

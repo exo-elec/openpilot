@@ -350,7 +350,7 @@ class Controls:
         cloudlog.warning(f"AEB active: decel={aeb_result.target_decel:.1f}m/s², TTC={aeb_result.ttc:.2f}s, reason={aeb_result.reason}")
 
     # EOP: pathd collision avoidance — clamp accel based on enhancedTrajectory
-    if CC.longActive and self.sm.valid.get('enhancedTrajectory', False):
+    if CC.longActive and self.sm.valid.get('enhancedTrajectory', False) and self.sm.alive.get('enhancedTrajectory', False):
       et = self.sm['enhancedTrajectory']
       alert = et.trajectoryAlertLevel
       if alert == "critical":

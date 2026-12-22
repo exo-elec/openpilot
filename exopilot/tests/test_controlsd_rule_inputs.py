@@ -8,6 +8,7 @@ from cereal import messaging
 from exopilot.selfdrive.controls.lib.dlat import DLATSuggestion
 from exopilot.selfdrive.controls.lib.red import RED
 from openpilot.common.params import Params
+from openpilot.common.pid import PIDController
 from openpilot.system.socketd.vehicle.car.card import Car
 
 
@@ -57,3 +58,24 @@ def test_red_steers_away_from_a_close_road_edge(controls, left, right, away):
     feed(controls, carState=cs, modelV2=road_model(left, right))
     controls.state_control()
   assert controls.desired_curvature * away > 1e-5
+
+
+def test_a_dead_pathd_does_not_keep_braking(controls):
+  """SubMaster.valid keeps the last message's flag forever: a critical alert must end when pathd stops publishing."""
+  controls.CP = NS(**{k: getattr(controls.CP, k) for k in ('minSteerSpeed', 'steerAtStandstill', 'safetyConfigs', 'alternativeExperience',
+                                                           'steerControlType', 'lateralTuning')}, openpilotLongitudinalControl=True)
+  controls.LoC.pid = PIDController(0.0, 0.0, k_f=1.0, rate=100)       # the CarParams of this port carry no longitudinal gains
+  cs = messaging.new_message('carState')
+  cs.valid = True
+  cs.carState.vEgo = 20.0
+  ss = messaging.new_message('selfdriveState')
+  ss.valid = True
+  ss.selfdriveState.enabled = True
+  et = messaging.new_message('enhancedTrajectory')
+  et.valid = True
+  et.enhancedTrajectory.trajectoryAlertLevel = 'critical'
+  t = time.monotonic()
+  controls.sm.update_msgs(t, [m.as_reader() for m in (cs, ss, et)])
+  assert controls.state_control()[0].actuators.accel == pytest.approx(-2.5)
+  controls.sm.update_msgs(t + 2.0, [m.as_reader() for m in (cs, ss)])
+  assert controls.state_control()[0].actuators.accel > -0.5
