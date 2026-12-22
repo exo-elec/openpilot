@@ -209,11 +209,15 @@ class LongitudinalPlanner:
     # result.accel_max double as the [0-1] accel-scale fraction directly, matching
     # TJA's own accel_scale usage below.
     brsc_enabled = bool(feature_flags & FeatureFlags.BRSC)
-    if _sm_valid(sm, 'accelerometer'):
+    if _sm_valid(sm, 'accelerometer') and _sm_alive(sm, 'accelerometer'):
       # locationd.py maps raw IMU [v0, v1, v2] -> meas = [-v2, -v1, -v0] (vertical is -v[0]).
-      v_acc = sm['accelerometer'].acceleration.v
-      if len(v_acc) >= 3 and math.isfinite(v_acc[0]):
-        self.brsc_result = self.brsc.update(-float(v_acc[0]), self.dt, accel_max_full=1.0)
+      acc_msg = sm['accelerometer']
+      which = getattr(acc_msg, 'which', None)
+      if which is None or which() == 'acceleration':
+        v_acc = acc_msg.acceleration.v
+        if len(v_acc) >= 3:
+          # Pass non-finite samples into brsc.update() so its built-in decay releases hold safely.
+          self.brsc_result = self.brsc.update(-float(v_acc[0]), self.dt, accel_max_full=1.0)
     else:
       # Clear hold on IMU dropout so a stale roughness timer cannot stay latched forever.
       self.brsc.reset()
@@ -232,9 +236,13 @@ class LongitudinalPlanner:
     v_ego = sm['carState'].vEgo
     self.tja_result = self.tja.update(v_ego, sm['radarState'].leadOne)
 
-    v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
-    v_cruise = v_cruise_kph * CV.KPH_TO_MS
     v_cruise_initialized = sm['carState'].vCruise != V_CRUISE_UNSET
+    v_cruise_kph = float(sm['carState'].vCruise)
+    # The driver's speed offset goes on the set speed, before V_CRUISE_MAX and every cap, so it can never lift one.
+    if self.speed_offset_kph and v_cruise_initialized and math.isfinite(v_cruise_kph):
+      v_cruise_kph = _apply_speed_offset(v_cruise_kph * CV.KPH_TO_MS, self.speed_offset_kph) * CV.MS_TO_KPH
+    v_cruise_kph = max(0.0, min(v_cruise_kph, V_CRUISE_MAX)) if math.isfinite(v_cruise_kph) else 0.0
+    v_cruise = v_cruise_kph * CV.KPH_TO_MS
 
     long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
     force_slow_decel = sm['controlsState'].forceDecel
@@ -247,14 +255,17 @@ class LongitudinalPlanner:
     # No change cost when user is controlling the speed, or when standstill
     prev_accel_constraint = not (reset_state or sm['carState'].standstill)
 
+    profile_limit = acceleration_profile_limit(v_ego, _load_accel_profile(), A_CRUISE_MAX_BP)
+    angle_offset = sm['liveParameters'].angleOffsetDeg
+    steer_angle_without_offset = sm['carState'].steeringAngleDeg - (angle_offset if math.isfinite(angle_offset) else 0.0)
     if mode == 'acc':
-      profile_limit = acceleration_profile_limit(v_ego, _load_accel_profile(), A_CRUISE_MAX_BP)
       max_accel = min(_apply_adaptive_accel_limit(profile_limit, v_cruise, v_ego), longitudinal_accel_max(v_ego))
       accel_clip = [ACCEL_MIN, max_accel]
-      steer_angle_without_offset = sm['carState'].steeringAngleDeg - sm['liveParameters'].angleOffsetDeg
       accel_clip = limit_accel_in_turns(v_ego, steer_angle_without_offset, accel_clip, self.CP)
     else:
-      accel_clip = [ACCEL_MIN, ACCEL_MAX]
+      max_accel = min(profile_limit, longitudinal_accel_max(v_ego), ACCEL_MAX)
+      accel_clip = [ACCEL_MIN, max_accel]
+      accel_clip = limit_accel_in_turns(v_ego, steer_angle_without_offset, accel_clip, self.CP)
 
     if reset_state:
       self.v_desired_filter.x = v_ego
@@ -292,29 +303,15 @@ class LongitudinalPlanner:
     if _sm_valid(sm, 'modelV2'):
       self.vtsc_result = self.vtsc.update(v_ego, sm['modelV2'], enabled=vtsc_enabled)
       self.vtsc_v_target = self.vtsc_result.target_speed
-      if self.vtsc_v_target is not None:
-        v_cruise = min(v_cruise, self.vtsc_v_target)
+      if self.vtsc_v_target is not None and math.isfinite(self.vtsc_v_target):
+        v_cruise = min(v_cruise, max(0.0, self.vtsc_v_target))
 
     map_speed = self.map_speed.update(sm, v_ego, v_cruise, self.vtsc_v_target, bool(self.output_should_stop), self.dt)
-    if map_speed.cap is not None:
-      v_cruise = min(v_cruise, map_speed.cap)
+    if map_speed.cap is not None and math.isfinite(map_speed.cap):
+      v_cruise = min(v_cruise, max(0.0, map_speed.cap))
 
     if force_slow_decel:
       v_cruise = 0.0
-
-    # Driver preference: constant kph offset on the final v_cruise. Applied
-    # last, matching EOP10's own placement (driver_prefs.py's application
-    # site is the last v_cruise adjustment before mpc.set_weights there too).
-    # Deliberate divergence from EOP10: EOP10 applies the offset
-    # unconditionally, so a positive offset can add speed back on top of a
-    # force_slow_decel zero -- verified by tracing EOP10's v_cruise clamps
-    # between the two sites, none of which re-raise v_cruise once zeroed.
-    # force_slow_decel is set by selfdrived for driver-distraction/escalation
-    # events; a user-set positive offset must not undo that here, so the
-    # offset is skipped while force_slow_decel is active. Default 0 makes
-    # this a no-op for anyone who hasn't set the param either way.
-    if self.speed_offset_kph and not force_slow_decel:
-      v_cruise = max(0.0, _apply_speed_offset(v_cruise, self.speed_offset_kph))
 
     personality = sm['selfdriveState'].personality
     # Lane Change Lead Handoff — if laneChangeStarting, replace radarState.leadOne
@@ -385,7 +382,7 @@ class LongitudinalPlanner:
       output_a_target = output_a_target_mpc
       self.output_should_stop = output_should_stop_mpc
     else:
-      output_a_target = min(output_a_target_mpc, output_a_target_e2e)
+      output_a_target = min(output_a_target_mpc, output_a_target_e2e) if math.isfinite(output_a_target_e2e) else output_a_target_mpc
       self.output_should_stop = output_should_stop_e2e or output_should_stop_mpc
 
     if self.dlon_result.get('force_stop', False):

@@ -275,8 +275,10 @@ class LongitudinalMpc:
       self.solver.cost_set(i, 'Zl', Zl)
 
   def set_weights(self, prev_accel_constraint=True, personality=log.LongitudinalPersonality.standard, jerk_factor=None):
-    if jerk_factor is None:
+    if jerk_factor is None or not (np.isfinite(jerk_factor) and jerk_factor > 0.0):
       jerk_factor = get_jerk_factor(personality)
+    else:
+      jerk_factor = float(np.clip(jerk_factor, 0.25, 4.0))
     if self.mode == 'acc':
       a_change_cost = A_CHANGE_COST if prev_accel_constraint else 0
       cost_weights = [X_EGO_OBSTACLE_COST, X_EGO_COST, V_EGO_COST, A_EGO_COST, jerk_factor * a_change_cost, jerk_factor * J_EGO_COST]
@@ -329,7 +331,10 @@ class LongitudinalMpc:
     return lead_xv
 
   def update(self, radarstate, v_cruise, x, v, a, j, personality=log.LongitudinalPersonality.standard, t_follow_override=None):
-    t_follow = t_follow_override if t_follow_override is not None else get_T_FOLLOW(personality)
+    if t_follow_override is not None and np.isfinite(t_follow_override) and t_follow_override > 0.0:
+      t_follow = float(np.clip(t_follow_override, 0.8, 3.0))
+    else:
+      t_follow = get_T_FOLLOW(personality)
     v_ego = self.x0[1]
     self.status = radarstate.leadOne.status or radarstate.leadTwo.status
 

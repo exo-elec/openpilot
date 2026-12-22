@@ -404,3 +404,100 @@ def test_desire_helper_no_chained_auto_lca_and_stalk_flip():
             leftBlindspot=False, rightBlindspot=False)
   dh2.update(cs_r, lateral_active=True, lane_change_prob=0.1)
   assert dh2.lca_auto_timer < 0.15
+
+
+def test_speed_limit_offset_never_exceeds_v_cruise_max_or_safety_caps():
+  """SpeedLimitOffset=+20 km/h must be applied BEFORE V_CRUISE_MAX and all safety caps (VTSC/DDSC/forceDecel)."""
+  from cereal import car
+  import cereal.messaging as messaging
+  from openpilot.common.constants import CV
+  from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
+  from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
+  from openpilot.selfdrive.modeld.constants import ModelConstants
+
+  CP = car.CarParams.new_message()
+  CP.openpilotLongitudinalControl = True
+  CP.longitudinalActuatorDelay = 0.15
+  CP.vEgoStopping = 0.5
+  CP.steerRatio = 15.0
+  CP.wheelbase = 2.72
+
+  planner = LongitudinalPlanner(CP, init_v=25.0, init_a=0.0, dt=DT_MDL)
+  planner.speed_offset_kph = 20.0
+  cs = messaging.new_message('carState').carState
+  cs.vEgo = 25.0
+  cs.vCruise = float(V_CRUISE_MAX)
+  ctrl = messaging.new_message('controlsState').controlsState
+  ctrl.longControlState = LongCtrlState.pid
+  sd = messaging.new_message('selfdriveState').selfdriveState
+  sd.enabled = True
+  cc = messaging.new_message('carControl').carControl
+  cc.orientationNED = [0.0, 0.0, 0.0]
+  lp = messaging.new_message('liveParameters').liveParameters
+  rs = messaging.new_message('radarState').radarState
+  mdl = messaging.new_message('modelV2').modelV2
+  n = ModelConstants.IDX_N
+  mdl.position.x = [float(25.0 * t) for t in ModelConstants.T_IDXS]
+  mdl.velocity.x = [25.0] * n
+  mdl.acceleration.x = [0.0] * n
+  # Strong curve so VTSC caps well below cruise speed
+  mdl.orientationRate.z = [0.5] * n
+  sm = _SM({'carState': cs, 'controlsState': ctrl, 'selfdriveState': sd, 'carControl': cc,
+            'liveParameters': lp, 'radarState': rs, 'modelV2': mdl})
+
+  # 1. The curve cap must not be raised by the +20 km/h offset: the MPC gets the cap itself
+  seen = []
+  mpc_update = planner.mpc.update
+  planner.mpc.update = lambda radar, v_cruise, *a, **k: (seen.append(v_cruise), mpc_update(radar, v_cruise, *a, **k))[1]
+  for _ in range(5):  # VTSC needs a few frames to enter the curve state
+    planner.update(sm, feature_flags=FeatureFlags.VTSC)
+  assert planner.vtsc_v_target is not None and planner.vtsc_v_target < 20.0
+  assert seen[-1] <= planner.vtsc_v_target + 1e-6
+
+  # 2. On straight road at V_CRUISE_MAX, offset must never exceed V_CRUISE_MAX
+  mdl.orientationRate.z = [0.0] * n
+  planner2 = LongitudinalPlanner(CP, init_v=float(V_CRUISE_MAX * CV.KPH_TO_MS), init_a=0.0, dt=DT_MDL)
+  planner2.speed_offset_kph = 20.0
+  cs.vEgo = float(V_CRUISE_MAX * CV.KPH_TO_MS)
+  planner2.update(sm, feature_flags=0)
+  assert max(planner2.v_desired_trajectory) <= V_CRUISE_MAX * CV.KPH_TO_MS + 0.25
+
+
+def test_adaptive_follow_gap_closing_and_nan_safety():
+  from exopilot.selfdrive.controls.lib.longitudinal_policy import adaptive_follow_gap
+
+  # Closing on a slower lead must NEVER shrink time headway below t_follow_base
+  t_gap, jerk = adaptive_follow_gap(v_ego=25.0, d_rel=30.0, v_lead=10.0, t_follow_base=1.45,
+                                    jerk_base=1.0, stop_distance=4.0, comfort_brake=2.5)
+  assert t_gap is not None and t_gap >= 1.45 and t_gap <= 2.5
+  assert jerk is not None and jerk >= 1.0
+  # NaN / Inf / negative inputs return (None, None)
+  assert adaptive_follow_gap(float('nan'), 30.0, 10.0, 1.45, 1.0, 4.0, 2.5) == (None, None)
+  assert adaptive_follow_gap(25.0, float('inf'), 10.0, 1.45, 1.0, 4.0, 2.5) == (None, None)
+  assert adaptive_follow_gap(-1.0, 30.0, 10.0, 1.45, 1.0, 4.0, 2.5) == (None, None)
+
+
+def test_radard_lead_probability_recovers_after_a_non_finite_model_value():
+  import cereal.messaging as messaging
+  from openpilot.selfdrive.controls.radard import RadarD
+
+  rd = RadarD()
+  tracks = messaging.new_message('liveTracks').liveTracks
+
+  def run(prob):
+    mdl = messaging.new_message('modelV2').modelV2
+    mdl.velocity.x = [20.0] * 33
+    leads = mdl.init('leadsV3', 2)
+    for lead in leads:
+      lead.prob = prob
+      lead.x, lead.y, lead.v, lead.a = [40.0] * 6, [0.0] * 6, [15.0] * 6, [0.0] * 6
+      lead.xStd, lead.yStd, lead.vStd, lead.aStd = [1.0] * 6, [1.0] * 6, [1.0] * 6, [1.0] * 6
+    sm = _SM({'modelV2': mdl, 'carState': messaging.new_message('carState').carState, 'liveTracks': tracks})
+    sm.all_checks = lambda *_: True
+    sm.seen, sm.logMonoTime, sm.recv_frame = {'modelV2': True}, {'modelV2': 1, 'carState': 1}, {'carState': 1}
+    rd.update(sm, tracks)
+
+  run(0.9)
+  run(float('nan'))
+  run(0.9)
+  assert rd.radar_state.leadOne.status and math.isfinite(rd.lead_prob_filters[0].x)
