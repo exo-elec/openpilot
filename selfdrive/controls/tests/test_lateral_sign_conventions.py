@@ -92,7 +92,7 @@ def test_lat_nudge_moves_away_from_left_obstacle():
 
 def test_soc_moves_away_from_left_threat():
   soc = SOC()
-  result = soc._find_worst_threat([_track(y_rel=0.8, d=20.0, vz=0.0)], 25.0, -1.8, 1.8)
+  result = soc._find_worst_threat([_track(y_rel=0.8, d=20.0, vz=-25.0)], 25.0, -1.8, 1.8)
   assert result.offset_m > 0  # right, in the path's frame
 
 

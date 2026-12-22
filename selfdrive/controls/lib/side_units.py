@@ -142,12 +142,13 @@ class SideUnits:
         result[side] = SideHealth.OK
     return result
 
-  def health_from_submaster(self, sm, service: str = 'radar2d') -> dict[Side, SideHealth]:
+  def health_from_submaster(self, sm, service: str = 'radar2d', tracks: str | None = None) -> dict[Side, SideHealth]:
     """health() from a SubMaster-like object (sm.alive, sm.valid, sm[service].returns).
 
-    A service that is not alive and valid is "no radar2d at all": every installed side is UNKNOWN.
+    A service that is not alive and valid is "no radar2d at all": every installed side is UNKNOWN. `tracks` names the
+    service that carries the radars' tracks to the caller; when that one is down, healthy radars are no evidence either.
     """
-    fresh = bool(sm.alive[service] and sm.valid[service])
+    fresh = all(sm.alive[s] and sm.valid[s] for s in (service, tracks) if s is not None)
     return self.health(sm[service].returns if fresh else (), fresh)
 
   def track_key(self, track_id: int) -> int:

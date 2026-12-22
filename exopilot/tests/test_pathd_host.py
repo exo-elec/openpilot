@@ -1,5 +1,8 @@
 from types import SimpleNamespace as NS
 
+import numpy as np
+
+from exopilot.selfdrive.controls.lib.grid_corridor import GridView
 from exopilot.selfdrive.controls.lib.path_selector import Selection
 from exopilot.selfdrive.pathd.object_sources import GriddSource
 from exopilot.selfdrive.pathd.pathd import Extras, SharedPathdHost, merge_extras
@@ -8,7 +11,8 @@ XS = [float(i * 6) for i in range(33)]
 
 
 def model():
-  line = lambda y: NS(x=XS, y=[y] * 33)
+  def line(y):
+    return NS(x=XS, y=[y] * 33)
   return NS(laneLines=[line(-3.6), line(-1.8), line(1.8), line(3.6)], laneLineProbs=[0.9] * 4, frameId=11,
             position=NS(x=XS, y=[0.0] * 33), action=NS(desiredCurvature=0.0, desiredAcceleration=0.0))
 
@@ -36,7 +40,8 @@ class Params:
 
 
 def sm_for(objs, mono=True):
-  sm = type('S', (dict,), {})({'modelV2': model(), 'carState': NS(vEgo=25.0, cruiseState=NS(speed=25.0), steeringPressed=False, brakePressed=False, gasPressed=False),
+  sm = type('S', (dict,), {})({'modelV2': model(), 'carState': NS(vEgo=25.0, cruiseState=NS(speed=25.0), steeringPressed=False,
+                                             brakePressed=False, gasPressed=False),
                               'radarState': NS(leadOne=NS(status=False), leadTwo=NS(status=False)), 'stereoObjects': NS(objects=objs)})
   sm.updated = {'modelV2': True}
   sm.valid = {'modelV2': True, 'carState': True, 'stereoObjects': True, 'radarState': True}
@@ -104,3 +109,27 @@ def test_extras_flip_the_lateral_frame_and_keep_the_speed_contract():
   assert e.offset_m is None and e.speed_factor is None               # nothing asked
   assert extras_from_proposers(-30.0, 0.0, [], 25.0).speed_factor == 0.8    # a hard emergency still only asks 20 % here
   assert extras_from_proposers(-1.0, 0.0, [float('nan')], 25.0).offset_m is None
+
+
+def wall_right():
+  """A gridd BEV view with a wall 1.2 to 1.6 m right of the centre line (columns run left)."""
+  cost = np.full((60, 60), 10.0, np.float32)
+  cost[:, 22:24] = 100.0                                      # y left = -30*0.2 + 22*0.2 = -1.6 .. -1.2
+  return GridView(0.2, 60, 60, -6.0, 0.0, np.zeros((60, 60), np.float32), cost)
+
+
+def test_losing_the_grid_never_widens_the_nudge_room():
+  truck_left = [g(2.6)]
+  h, pm = host()
+  h.tick(sm_for(truck_left), grid_view=None)                 # gridd never seen: the lane lines alone bound the nudge
+  assert pm.sent[-1][1].pathAdjust.roomRightM > 0.5
+  h.tick(sm_for(truck_left), grid_view=wall_right())
+  assert pm.sent[-1][1].pathAdjust.roomRightM == 0.0 and pm.sent[-1][1].pathAdjust.offsetM == 0.0
+  for _ in range(5):
+    h.tick(sm_for(truck_left), grid_view=None)               # grid stale or invalid: the wall is unknown, not gone
+    pa = pm.sent[-1][1].pathAdjust
+    assert (pa.roomLeftM, pa.roomRightM, pa.offsetM) == (0.0, 0.0, 0.0)
+  clear = wall_right()
+  clear.cost[:] = 10.0
+  h.tick(sm_for(truck_left), grid_view=clear)                # grid back: measured room again
+  assert pm.sent[-1][1].pathAdjust.offsetM < 0.0

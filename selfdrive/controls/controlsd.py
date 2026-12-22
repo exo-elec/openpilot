@@ -193,8 +193,8 @@ class Controls:
       if self.sm.updated['gridObjects'] and self.sm.valid.get('gridObjects'):
         self.zone_monitor.cache_drivable(self.sm['gridObjects'], now)
       # An installed radar that is not reporting makes its side UNKNOWN (never clear). No radar2d message at all
-      # (radar4d not running, or no data) counts as not reporting.
-      self.zone_monitor.set_side_units(self._side_units, self._side_units.health_from_submaster(self.sm))
+      # (radar4d not running, or no data) counts as not reporting. The radars' tracks arrive only in gridd's stereoObjects.
+      self.zone_monitor.set_side_units(self._side_units, self._side_units.health_from_submaster(self.sm, tracks='stereoObjects'))
       self.zone_monitor.update(
         stereo_objects_msg=self.sm['stereoObjects'] if self.sm.valid.get('stereoObjects') else None,
         carstate=CS,
@@ -350,7 +350,7 @@ class Controls:
         cloudlog.warning(f"AEB active: decel={aeb_result.target_decel:.1f}m/s², TTC={aeb_result.ttc:.2f}s, reason={aeb_result.reason}")
 
     # EOP: pathd collision avoidance — clamp accel based on enhancedTrajectory
-    if CC.longActive and self.sm.valid.get('enhancedTrajectory', False):
+    if CC.longActive and self.sm.valid.get('enhancedTrajectory', False) and self.sm.alive.get('enhancedTrajectory', False):
       et = self.sm['enhancedTrajectory']
       alert = et.trajectoryAlertLevel
       if alert == "critical":
@@ -369,8 +369,8 @@ class Controls:
     new_desired_curvature = apply_curvature(self.rule_consumer, self.sm, new_desired_curvature, CC.latActive,
                                             CS.steeringPressed or CS.brakePressed or CS.gasPressed, DT_CTRL)
 
-    # RED: push away from a close road edge (zero unless laneless and an edge is within 1 m)
-    new_desired_curvature += curvature_nudge(red_output)
+    # RED: push away from a close road edge (zero unless laneless and an edge is within 1 m); the nudge is left positive
+    new_desired_curvature -= curvature_nudge(red_output)
 
     self.desired_curvature, curvature_limited = clip_curvature(CS.vEgo, self.desired_curvature, new_desired_curvature, lp.roll)
 

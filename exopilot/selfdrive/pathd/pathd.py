@@ -43,6 +43,7 @@ class PathD:
     self.selector = PathSelector()
     self.channel = RuleChannel()
     self.source = source or MonoDetectionsSource()
+    self._grid_seen = False
 
   def _objects(self, sm):
     return self.source.objects(sm)
@@ -67,7 +68,10 @@ class PathD:
     room = lane_room(sm['modelV2']) if sm.valid.get('modelV2', False) else (0.0, 0.0)
     gv = self._grid_view(sm, grid_view)
     occ_factor = 1.0
+    if gv is None and self._grid_seen:
+      room = (0.0, 0.0)           # a grid that went stale or invalid is unknown, not clear: no nudge until it is back
     if gv is not None:
+      self._grid_seen = True
       g_left, g_right = grid_corridor_room(gv, path, v_ego=v_ego)
       room = (min(room[0], g_left), min(room[1], g_right))
       occ_factor = occlusion_spot_speed_factor(gv, path, v_ego)
