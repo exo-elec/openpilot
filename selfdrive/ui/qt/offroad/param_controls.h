@@ -108,8 +108,11 @@ public:
   }
 
   void showEvent(QShowEvent *event) override {
-    ButtonParamControl::showEvent(event);
-    applyDefaultIfEmpty();
+    if (default_params.get(default_key).empty()) {
+      setCheckedButton(default_idx);
+    } else {
+      ButtonParamControl::showEvent(event);
+    }
   }
 
 private:

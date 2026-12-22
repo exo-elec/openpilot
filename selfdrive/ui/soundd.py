@@ -107,15 +107,21 @@ class Soundd:
       cloudlog.warning(f"soundd stream over/underflow: {status}")
     data_out[:frames, 0] = self.get_sound_data(frames)
 
-  def update_alert(self, new_alert):
+  def update_alert(self, new_alert, alert_type: str = ""):
     from exopilot.system.manager.device_policy import audible_alert
     now = time.monotonic()
     if now - self.settings_updated >= 1.0:
       self.audible_mode = self.params.get("AlertSoundMode")
       self.settings_updated = now
     mode = self.audible_mode
-    names = {AudibleAlert.engage: 'engage', AudibleAlert.disengage: 'disengage'}
-    if audible_alert(names.get(new_alert, 'safety'), mode) == 'none':
+    # Quiet mode mutes only voluntary engagement chimes (enable / userDisable).
+    # Involuntary disengagements (speedTooLow immediateDisable, pcmDisable, wrongCarMode, etc.) always remain audible.
+    quiet_candidate = None
+    if new_alert == AudibleAlert.engage:
+      quiet_candidate = 'engage'
+    elif new_alert == AudibleAlert.disengage and alert_type.endswith('/userDisable'):
+      quiet_candidate = 'disengage'
+    if quiet_candidate is not None and audible_alert(quiet_candidate, mode) == 'none':
       new_alert = AudibleAlert.none
     current_alert_played_once = self.current_alert == AudibleAlert.none or self.current_sound_frame > len(self.loaded_sounds[self.current_alert])
     if self.current_alert != new_alert and (new_alert != AudibleAlert.none or current_alert_played_once):
@@ -124,8 +130,9 @@ class Soundd:
 
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
-      new_alert = sm['selfdriveState'].alertSound.raw
-      self.update_alert(new_alert)
+      ss = sm['selfdriveState']
+      new_alert = ss.alertSound.raw
+      self.update_alert(new_alert, str(ss.alertType))
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediate)
       self.selfdrive_timeout_alert = True

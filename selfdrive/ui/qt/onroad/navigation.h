@@ -16,6 +16,7 @@ class NavigationPanel : public QWidget {
 public:
   explicit NavigationPanel(QWidget *parent = nullptr);
   void updateState(const UIState &s);
+  void reset();
   static bool wanted();  // NavigationEnabled and a destination set: the panel takes the right of the onroad view
 
 private:

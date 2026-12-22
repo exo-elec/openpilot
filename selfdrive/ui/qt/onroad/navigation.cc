@@ -51,6 +51,16 @@ bool NavigationPanel::wanted() {
   return params.getBool("NavigationEnabled") && !params.get("NavDestination").empty();
 }
 
+void NavigationPanel::reset() {
+  has_route = false;
+  gps_fix = false;
+  frame_time = 0.0;
+  maneuver_distance = 0.0f;
+  modifier.clear();
+  eta.clear();
+  client.reset();
+}
+
 void NavigationPanel::receiveFrame() {
   if (!client) client = std::make_unique<VisionIpcClient>("mapsd", VISION_STREAM_MAP, true);
   if (!client->is_connected()) {
@@ -60,7 +70,7 @@ void NavigationPanel::receiveFrame() {
   }
   VisionIpcBufExtra extra = {};
   VisionBuf *buf = client->recv(&extra, 0);
-  if (buf == nullptr) return;
+  if (buf == nullptr || buf->addr == nullptr || buf->width < SIZE || buf->height < SIZE || buf->stride < SIZE) return;
   for (int y = 0; y < SIZE; ++y) {
     memcpy(map.scanLine(y), (const uint8_t *)buf->addr + y * buf->stride, SIZE);
   }
@@ -89,9 +99,13 @@ void NavigationPanel::updateState(const UIState &st) {
   if (has_route) {
     const auto instruction = sm["navInstruction"].getNavInstruction();
     modifier = QString::fromStdString(instruction.getManeuverModifier());
-    maneuver_distance = std::max(0.f, instruction.getManeuverDistance());
-    const float seconds = std::max(0.f, instruction.getTimeRemaining());
-    eta = QString("%1 min / %2").arg(std::max(1L, std::lround(seconds / 60))).arg(formatDistance(std::max(0.f, instruction.getDistanceRemaining())));
+    const float raw_dist = instruction.getManeuverDistance();
+    const float raw_sec = instruction.getTimeRemaining();
+    const float raw_rem = instruction.getDistanceRemaining();
+    maneuver_distance = std::isfinite(raw_dist) ? std::max(0.f, raw_dist) : 0.f;
+    const float seconds = std::isfinite(raw_sec) ? std::max(0.f, raw_sec) : 0.f;
+    const float rem = std::isfinite(raw_rem) ? std::max(0.f, raw_rem) : 0.f;
+    eta = QString("%1 min / %2").arg(std::max(1L, std::lround(seconds / 60))).arg(formatDistance(rem));
   }
   receiveFrame();
   update();

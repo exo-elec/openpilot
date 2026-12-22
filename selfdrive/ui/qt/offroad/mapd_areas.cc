@@ -13,7 +13,7 @@
 #include <QVBoxLayout>
 
 #include "selfdrive/ui/qt/offroad/param_controls.h"
-#include "selfdrive/ui/qt/util.h"
+#include "selfdrive/ui/qt/palette.h"
 #include "selfdrive/ui/qt/widgets/scrollview.h"
 #include "selfdrive/ui/ui.h"
 
@@ -136,7 +136,7 @@ void MapdDownloader::poll() {
   downloaded_ = p.getDownloadedFiles();
   total_ = p.getTotalFiles();
   if (active_) requested_ = false;
-  if (was_active && !active_ && !p.getCancelled()) {
+  if (was_active && !active_ && !p.getCancelled() && total_ > 0 && downloaded_ >= total_) {
     params.put("MapdLastDownload", std::to_string(QDateTime::currentSecsSinceEpoch()));
   }
   updateTimer();
@@ -154,20 +154,23 @@ MapdAreasDialog::MapdAreasDialog(const QList<MapdArea> &menu, const QStringList 
 
   QFrame *container = new QFrame(this);
   container->setStyleSheet(QString(R"(
-    QFrame { background-color: #1B1B1B; }
-    QPushButton { height: %1; font-size: %2px; }
-    #confirm_btn { background-color: #465BEA; }
-    #confirm_btn:pressed { background-color: #3049F4; }
-  )").arg(px(160)).arg(px(55)));
+    QFrame { background-color: %3; }
+    QPushButton { height: %1; font-size: %2px; color: %4; background-color: %5; border: 1px solid %6; border-radius: 10px; }
+    #confirm_btn { background-color: %7; color: %8; border: none; }
+    #confirm_btn:pressed { background-color: %9; }
+  )").arg(px(160)).arg(px(55))
+     .arg(theme::css(theme::SURFACE), theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED),
+          theme::css(theme::BORDER), theme::css(theme::PRIMARY), theme::css(theme::TEXT_ON_ACCENT),
+          theme::css(theme::PRIMARY_DISABLED)));
   QVBoxLayout *main_layout = new QVBoxLayout(container);
   main_layout->setContentsMargins(px(55), px(50), px(55), px(50));
 
   QHBoxLayout *header = new QHBoxLayout;
   QLabel *title = new QLabel(tr("Offline Map Areas"), this);
-  title->setStyleSheet(QString("font-size: %1px; font-weight: 500;").arg(px(70)));
+  title->setStyleSheet(QString("font-size: %1px; font-weight: 500; color: %2;").arg(px(70)).arg(theme::css(theme::TEXT_PRIMARY)));
   header->addWidget(title, 1, Qt::AlignLeft);
   QLabel *count = new QLabel(this);
-  count->setStyleSheet(QString("font-size: %1px; color: #AAAAAA;").arg(px(50)));
+  count->setStyleSheet(QString("font-size: %1px; color: %2;").arg(px(50)).arg(theme::css(theme::TEXT_MUTED)));
   header->addWidget(count, 0, Qt::AlignRight | Qt::AlignVCenter);
   main_layout->addLayout(header);
   main_layout->addSpacing(px(25));
@@ -181,13 +184,17 @@ MapdAreasDialog::MapdAreasDialog(const QList<MapdArea> &menu, const QStringList 
       padding: 0px %2px;
       text-align: left;
       font-size: %3px;
-      font-weight: 300;
+      font-weight: 400;
       border-radius: 10px;
-      background-color: #4F4F4F;
+      color: %7;
+      background-color: %8;
+      border: 1px solid %9;
     }
-    QPushButton:checked { background-color: #465BEA; }
-    QLabel { font-size: %4px; font-weight: 500; color: #AAAAAA; padding: %5px 0px %6px %6px; }
-  )").arg(px(135)).arg(px(50)).arg(px(55)).arg(px(50)).arg(px(30)).arg(px(10)));
+    QPushButton:checked { background-color: %10; color: %11; border: 1px solid %10; }
+    QLabel { font-size: %4px; font-weight: 500; color: %12; padding: %5px 0px %6px %6px; }
+  )").arg(px(135)).arg(px(50)).arg(px(55)).arg(px(50)).arg(px(30)).arg(px(10))
+     .arg(theme::css(theme::TEXT_PRIMARY), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::BORDER),
+          theme::css(theme::PRIMARY), theme::css(theme::TEXT_ON_ACCENT), theme::css(theme::TEXT_MUTED)));
 
   auto update_count = [=]() {
     count->setText(selection.isEmpty() ? tr("None selected") : tr("%n selected", "", selection.size()));
@@ -281,12 +288,12 @@ MapdAreaRows::MapdAreaRows(ListWidget *list_, const QString &title_prefix) : QOb
       "", {tr("Off"), tr("Weekly"), tr("Monthly")}));
 
   connect(mapd, &MapdDownloader::changed, this, &MapdAreaRows::refresh);
-  ParamWatcher *watch = new ParamWatcher(this);
+  watch = new ParamWatcher(this);
   watch->addParam("MapdEnabled");
   connect(watch, &ParamWatcher::paramChanged, this, &MapdAreaRows::refresh);
 
   // Scheduled refresh: when the car is parked, and hourly while it stays parked.
-  connect(uiState(), &UIState::offroadTransition, [=](bool offroad) { if (offroad) checkSchedule(); });
+  connect(uiState(), &UIState::offroadTransition, this, [=](bool offroad) { if (offroad) checkSchedule(); });
   QTimer *schedule = new QTimer(this);
   connect(schedule, &QTimer::timeout, this, &MapdAreaRows::checkSchedule);
   schedule->start(3600 * 1000);
@@ -310,6 +317,9 @@ void MapdAreaRows::checkSchedule() {
 }
 
 void MapdAreaRows::refresh() {
+  if (watch) {
+    watch->addParam("MapdEnabled");
+  }
   const QStringList areas = QString::fromStdString(params.get("MapdAreas")).split(",", QString::SkipEmptyParts);
   const QString summary = mapdAreasSummary(areas, menu);
   areas_btn->setValue(summary.isEmpty() ? tr("None") : summary);

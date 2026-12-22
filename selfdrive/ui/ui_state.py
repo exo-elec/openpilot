@@ -124,10 +124,10 @@ class UIState:
       ss = self.sm["selfdriveState"]
       state = ss.state
 
-      if self.sm["controlsState"].alccActive and not ss.enabled:
-        self.status = UIStatus.ALCC
-      elif state in (log.SelfdriveState.OpenpilotState.preEnabled, log.SelfdriveState.OpenpilotState.overriding):
+      if state in (log.SelfdriveState.OpenpilotState.preEnabled, log.SelfdriveState.OpenpilotState.overriding):
         self.status = UIStatus.OVERRIDE
+      elif self.sm.alive["controlsState"] and self.sm["controlsState"].alccActive and not ss.enabled:
+        self.status = UIStatus.ALCC
       else:
         self.status = UIStatus.ENGAGED if ss.enabled else UIStatus.DISENGAGED
 

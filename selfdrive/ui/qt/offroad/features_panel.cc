@@ -1,4 +1,5 @@
 #include "selfdrive/ui/qt/offroad/features_panel.h"
+#include "selfdrive/ui/qt/palette.h"
 #include <QComboBox>
 #include <QFont>
 #include <QHBoxLayout>
@@ -18,42 +19,44 @@ QWidget *makeSectionHeader(const QString &title, QWidget *parent) {
   f.setWeight(QFont::DemiBold);
   f.setLetterSpacing(QFont::AbsoluteSpacing, 3.0);
   lbl->setFont(f);
-  lbl->setStyleSheet("color: #B3C0C0;");
+  lbl->setStyleSheet(QString("color: %1;").arg(theme::css(theme::TEXT_MUTED)));
   layout->addWidget(lbl);
   layout->addStretch(1);
   return w;
 }
 
 void styleChoiceCombo(QComboBox *combo) {
-  combo->setStyleSheet(R"(
+  combo->setStyleSheet(QString(R"(
     QComboBox {
       min-height: 92px;
       min-width: 340px;
       padding: 0 24px;
-      border: 1px solid #4A4A4A;
+      border: 1px solid %1;
       border-radius: 14px;
-      background-color: #393939;
-      color: #E4E4E4;
+      background-color: %2;
+      color: %3;
       font-size: 42px;
       font-weight: 500;
     }
     QComboBox:pressed {
-      background-color: #4A4A4A;
+      background-color: %4;
     }
     QComboBox::drop-down {
       border: none;
       width: 56px;
     }
     QComboBox QAbstractItemView {
-      background-color: #292929;
-      color: #FFFFFF;
-      border: 1px solid #4A4A4A;
-      selection-background-color: #2F7566;
-      selection-color: #FFFFFF;
+      background-color: %5;
+      color: %3;
+      border: 1px solid %1;
+      selection-background-color: %6;
+      selection-color: %7;
       font-size: 42px;
       padding: 8px;
     }
-  )");
+  )").arg(theme::css(theme::BORDER), theme::css(theme::SURFACE_ELEVATED), theme::css(theme::TEXT_PRIMARY),
+          theme::css(theme::SURFACE_PRESSED), theme::css(theme::SURFACE), theme::css(theme::PRIMARY),
+          theme::css(theme::TEXT_ON_ACCENT)));
 }
 
 QWidget *makeChoiceRow(const QString &title, QComboBox *combo, QWidget *parent) {
@@ -62,7 +65,7 @@ QWidget *makeChoiceRow(const QString &title, QComboBox *combo, QWidget *parent) 
   layout->setContentsMargins(0, 12, 0, 12);
   layout->setSpacing(24);
   auto *lbl = new QLabel(title, widget);
-  lbl->setStyleSheet("font-size: 50px; font-weight: 400; color: #FFFFFF;");
+  lbl->setStyleSheet(QString("font-size: 50px; font-weight: 400; color: %1;").arg(theme::css(theme::TEXT_PRIMARY)));
   layout->addWidget(lbl, 1);
   styleChoiceCombo(combo);
   layout->addWidget(combo, 0, Qt::AlignRight | Qt::AlignVCenter);
@@ -180,8 +183,8 @@ void FeaturesPanel::add_longitudinal_toggles() {
          "Disengage: release ALCC until you press LKAS, SET or RESUME, or switch cruise off and on."),
       "", {tr("Maintain"), tr("Pause"), tr("Disengage")}));
 
-  // Drive Mode (DLON): rule-based cruise, the driving model, or automatic switching (default 2 = Dynamic).
-  addItem(new DefaultButtonParamControl("DlonMode", tr("Drive Mode"),
+  // Longitudinal Mode (DLON): rule-based cruise, the driving model, or automatic switching (default 2 = Dynamic).
+  addItem(new DefaultButtonParamControl("DlonMode", tr("Longitudinal Mode (DLON)"),
       tr("Highway (Rule): rule-based cruise, best for open roads.\n"
          "Urban (AI): the driving model controls speed, stops for lights.\n"
          "Dynamic: switches between them automatically (recommended)."),
@@ -266,7 +269,7 @@ FeaturesPanel::FeaturesPanel(SettingsWindow *parent) : ListWidget(parent) {
     updateStates();
   });
 
-  connect(uiState(), &UIState::offroadTransition, [=](bool offroad) {
+  connect(uiState(), &UIState::offroadTransition, this, [=](bool offroad) {
     updateStates();
   });
 
@@ -292,5 +295,7 @@ void FeaturesPanel::updateStates() {
 }
 
 void FeaturesPanel::expandToggleDescription(const QString &param) {
-  toggles[param.toStdString()]->showDescription();
+  if (auto it = toggles.find(param.toStdString()); it != toggles.end()) {
+    it->second->showDescription();
+  }
 }

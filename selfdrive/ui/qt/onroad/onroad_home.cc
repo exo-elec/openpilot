@@ -71,6 +71,10 @@ void OnroadWindow::updateState(const UIState &s) {
 
 void OnroadWindow::offroadTransition(bool offroad) {
   alerts->clear();
+  if (offroad) {
+    navigation->setVisible(false);
+    navigation->reset();
+  }
 }
 
 void OnroadWindow::paintEvent(QPaintEvent *event) {

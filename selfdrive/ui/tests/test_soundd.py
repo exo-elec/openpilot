@@ -31,5 +31,29 @@ class TestSoundd:
 
     assert check_selfdrive_timeout_alert(sm)
 
+  def test_quiet_mode_never_mutes_involuntary_disengage(self):
+    from openpilot.selfdrive.ui.soundd import Soundd
+
+    s = Soundd()
+    s.audible_mode = 1  # Quiet mode
+    s.settings_updated = time.monotonic() + 100.0
+
+    # Voluntary engage and userDisable disengage are muted in Quiet mode
+    s.update_alert(AudibleAlert.engage, "buttonEnable/enable")
+    assert s.current_alert == AudibleAlert.none
+    s.update_alert(AudibleAlert.disengage, "buttonCancel/userDisable")
+    assert s.current_alert == AudibleAlert.none
+
+    # Involuntary disengagements and unknown/empty alert_type MUST remain audible
+    for alert_type in ("speedTooLow/immediateDisable", "pcmDisable/immediateDisable", "wrongCarMode/userDisable_other", ""):
+      s.current_alert = AudibleAlert.none
+      s.update_alert(AudibleAlert.disengage, alert_type)
+      assert s.current_alert == AudibleAlert.disengage, f"Quiet mode wrongly muted {alert_type!r}"
+
+    # Safety warnings always remain audible
+    s.current_alert = AudibleAlert.none
+    s.update_alert(AudibleAlert.warningImmediate, "fcw/immediateDisable")
+    assert s.current_alert == AudibleAlert.warningImmediate
+
   # TODO: add test with micd for checking that soundd actually outputs sounds
 
