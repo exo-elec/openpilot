@@ -143,7 +143,6 @@ def test_nan_objects_are_unhealthy_perception_not_an_empty_road():
   assert {x['case'] for x in trace if 2.1 < x['t'] < 2.5} == {'degraded'}
 
 
-@pytest.mark.xfail(strict=True, reason='path_selector.PathSelector.update: the offset grid starts at -room_right, so left and right nudges round differently')
 def test_nudges_are_mirror_symmetric():
   sc = scenarios(1)['truck_alongside']
   assert simulate(sc, BOTH)['max_offset'] == pytest.approx(simulate(sc.mirrored(), BOTH)['max_offset'], abs=0.011)
