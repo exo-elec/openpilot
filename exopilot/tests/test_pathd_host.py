@@ -166,3 +166,17 @@ def test_no_nudge_toward_a_side_whose_installed_radar_is_silent():
   assert silent.offsetM == 0.0 and silent.roomRightM == 0.0 and silent.roomLeftM > 0.0
   assert tick(PairedParams(), alive=False).offsetM == 0.0       # radar4d is not running
   assert tick(PairedParams(enabled=False), alive=False).offsetM < 0.0      # no radars in use: camera only, as before
+
+
+def test_a_dead_radar_state_is_neither_a_lead_nor_a_clear_road():
+  h, pm = host(2)
+  sm = sm_for([])
+  sm['radarState'].leadOne = NS(status=True, dRel=25.0, yRel=0.0, vLead=20.0)
+  sm.alive['radarState'] = True
+  for _ in range(20):
+    h.tick(sm)
+  assert pm.sent[-1][1].pathAdjust.dppCase != 'degraded' and pm.sent[-1][1].pathAdjust.ruleAccel < 0.0
+  sm.alive['radarState'] = False                               # `valid` keeps the last message's flag
+  h.tick(sm)
+  pa = pm.sent[-1][1].pathAdjust
+  assert pa.dppCase == 'degraded' and pa.dppMode <= 1

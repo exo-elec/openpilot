@@ -45,6 +45,7 @@ class PathD:
     self.channel = RuleChannel()
     self.source = source or MonoDetectionsSource()
     self._grid_seen = False
+    self._radar_seen = False
 
   def _objects(self, sm):
     return self.source.objects(sm)
@@ -91,7 +92,10 @@ class PathD:
     exec_time = float(sm['monoDetections'].modelExecutionTime) if sm.alive.get('monoDetections', False) and sm.valid.get('monoDetections', False) else 0.0
     perception_ok = bool(fresh and exec_time <= EXEC_TIME_BUDGET_S and sm.valid.get('modelV2', False))
     leads = []
-    if sm.valid.get('radarState', False):
+    radar_ok = sm.alive.get('radarState', False) and sm.valid.get('radarState', False)
+    self._radar_seen |= radar_ok
+    perception_ok &= radar_ok or not self._radar_seen      # once seen, its loss means unknown leads, not none
+    if radar_ok:
       rs = sm['radarState']
       leads = [(float(ld.dRel), float(ld.yRel), float(ld.vLead)) for ld in (rs.leadOne, rs.leadTwo) if ld.status]
     return self.channel.step(v_ego, set_speed, sm['modelV2'], objs if fresh else [], leads, room, perception_ok,
