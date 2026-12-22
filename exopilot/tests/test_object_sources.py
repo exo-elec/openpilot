@@ -47,5 +47,6 @@ def test_gridd_preserves_detector_subclasses_with_legacy_fallback():
 def test_invalid_fused_geometry_or_probability_never_reaches_pathd():
   objects = [g(**{key: value}) for key in ('dRel', 'yRel', 'vRel', 'vyRel', 'prob')
              for value in (float('nan'), float('inf'), -float('inf'))]
-  objects += [g(prob=1.1)]
-  assert GriddSource().objects(SM('stereoObjects', objects)) == ([], True)
+  for o in objects:                                              # a road user we cannot place: unhealthy, and nothing is passed on
+    assert GriddSource().objects(SM('stereoObjects', [o, g()])) == ([], False)
+  assert GriddSource().objects(SM('stereoObjects', [g(prob=1.1)])) == ([], True)

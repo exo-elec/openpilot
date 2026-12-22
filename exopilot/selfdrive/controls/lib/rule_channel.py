@@ -130,9 +130,8 @@ class RuleChannelConsumer:
   def accel(self, mode: int, policy_accel: float, rule_valid: bool, rule_accel: float, fresh: bool,
             driver_override: bool, dt: float) -> tuple[float, str]:
     """Return (accel, source). SUPERVISE and the PRIMARY modes with longitudinal authority act here."""
-    if mode not in (Mode.SUPERVISE, Mode.PRIMARY_LONG, Mode.PRIMARY_BOTH) or not math.isfinite(rule_accel):
-      self.long.reset()
-      return policy_accel, 'policy'
+    if mode not in (Mode.SUPERVISE, Mode.PRIMARY_LONG, Mode.PRIMARY_BOTH):
+      mode = Mode.OFF                    # no longitudinal authority: the arbiter lets go of braking it had added
     cmd = RuleCmd(bool(rule_valid), 0.0, rule_accel, 0.0, 0.0, None, None, 'msg')
     b = self.long.update(mode, 0.0, policy_accel, cmd, fresh, driver_override, dt)
     return b.accel, b.source
@@ -157,9 +156,13 @@ def apply_curvature(consumer: RuleChannelConsumer, sm, policy_curv: float, lat_a
 
 def apply_accel(consumer: RuleChannelConsumer, sm, policy_accel: float, dt: float) -> float:
   """One-line hook for the planner: the policy accel, or the blend DPP's mode asks for."""
-  if not _fresh(sm):
+  fresh = _fresh(sm)
+  if not fresh and consumer.long.delta_accel >= 0.0:
     consumer.long.reset()
     return policy_accel
-  pa, cs = sm['pathAdjust'], sm['carState']
-  return consumer.accel(int(pa.dppMode), policy_accel, bool(pa.ruleValid), float(pa.ruleAccel), True,
-                        bool(cs.brakePressed or cs.gasPressed), dt)[0]
+  cs = sm['carState']
+  driver = bool(cs.brakePressed or cs.gasPressed)
+  if not fresh:
+    return consumer.accel(Mode.OFF, policy_accel, False, 0.0, False, driver, dt)[0]
+  pa = sm['pathAdjust']
+  return consumer.accel(int(pa.dppMode), policy_accel, bool(pa.ruleValid), float(pa.ruleAccel), True, driver, dt)[0]

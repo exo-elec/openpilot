@@ -4,6 +4,7 @@ import time
 import pytest
 
 from cereal import messaging
+from openpilot.common.params import Params
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 
@@ -19,6 +20,8 @@ class Capture:
 def pathd(monkeypatch):
   from exopilot.selfdrive.pathd import avoidance
   monkeypatch.setattr(avoidance, 'set_daemon_affinity', lambda name: None)
+  for name in ('TrackEnabled', 'PredictEnabled', 'SOCControllerEnabled', 'StereoEnabled', 'NudgeEnabled'):
+    Params().put_bool(name, True)                  # as on the device: all default to on, a test prefix starts empty
   d = avoidance.PathD()
   d.pm = Capture()
   return d
@@ -91,3 +94,38 @@ def test_no_critical_brake_alert_while_the_planned_path_stays_on_the_road(pathd,
 def test_a_planned_path_that_leaves_the_road_is_still_critical(pathd):
   et = feed(pathd, carState=speed(20.0), modelV2=road(1.8, lambda x: 0.0, exit_right=2.0), drivingModelData=commanded(0.0))
   assert et.trajectoryAlertLevel == 'critical' and 'corridor_right' in et.trajectorySafetyReason
+
+
+def nav_limit(limit):
+  def fill(n):
+    n.speedLimit = limit
+  return fill
+
+
+def test_a_lower_nav_speed_limit_slows_down_gently_and_ends_with_the_message(pathd):
+  """A third of the excess speed, at most 1 m/s^2, blended in; 'warning' lets controlsd apply it."""
+  t = time.monotonic()
+  levels = []
+  for i in range(300):
+    et = feed(pathd, t=t + 0.05 * i, carState=speed(20.0), modelV2=road(1.8, lambda x: 0.0), navInstruction=nav_limit(16.0))
+    levels.append(et.trajectoryAlertLevel)
+    assert -1.0 <= et.speedAdjustment[0] <= 0.0
+  assert levels[-1] == 'warning' and 'critical' not in levels and et.speedAdjustment[0] == pytest.approx(-1.0, abs=0.01)
+
+  for i in range(300, 600):                        # navigation ended or died: `valid` keeps the last flag, only `alive` expires
+    et = feed(pathd, t=t + 0.05 * i, carState=speed(20.0), modelV2=road(1.8, lambda x: 0.0))
+  assert et.trajectoryAlertLevel == 'none' and et.speedAdjustment[0] == 0.0
+  assert pathd.last_speed_reduction == 0.0         # and the next slow-down starts from zero, not from this one
+
+
+def test_no_slow_down_within_the_nav_limit(pathd):
+  et = feed(pathd, carState=speed(16.5), modelV2=road(1.8, lambda x: 0.0), navInstruction=nav_limit(16.0))
+  assert et.trajectoryAlertLevel == 'none' and et.speedAdjustment[0] == 0.0
+
+
+def test_tracked_and_predicted_clusters_work_with_the_shared_speed_reduction():
+  from exopilot.selfdrive.controls.lib.predict import predict
+  from exopilot.selfdrive.controls.lib.speed_reduction import compute_speed_reduction
+  from exopilot.selfdrive.pathd.track import TrackedCluster
+  tracks = [TrackedCluster(track_id=7, x=0.0, z=20.0, vz=-8.0)]
+  assert compute_speed_reduction(tracks, predict(tracks), 15.0, 80.0) < 0.0

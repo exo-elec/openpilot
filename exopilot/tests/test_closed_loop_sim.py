@@ -116,7 +116,6 @@ def test_cut_in_with_poor_perception_is_still_better_than_the_policy(kind, value
 
 # --- production faults found by the simulation
 
-@pytest.mark.xfail(strict=True, reason='policy_arbiter.PolicyArbiter.policy(): the braking correction is dropped in one frame on a fault or driver input')
 @pytest.mark.parametrize('kind', ('pathd_stop', 'pathd_invalid', 'pathd_nan', 'objects_stop', 'driver_steer'))
 def test_braking_is_not_released_in_one_step_mid_cut_in(kind):
   r = simulate(scenarios()['cut_in'], SUPERVISE, (Fault(kind, 2.0, 3.0),))
@@ -129,7 +128,6 @@ def test_a_stale_grid_does_not_open_the_side_it_had_closed():
   assert simulate(sc, BOTH, (Fault('grid_stop', 3.0),))['min_barrier'] >= LIMITS['min_barrier']
 
 
-@pytest.mark.xfail(strict=True, reason='pathd does not read side radar health: a silent side is treated as empty (radar_zones treats it as unknown)')
 def test_no_nudge_toward_a_side_whose_radar_is_silent():
   sc = scenarios()['between_bike_and_truck']
   base = simulate(sc, 0)
@@ -137,14 +135,12 @@ def test_no_nudge_toward_a_side_whose_radar_is_silent():
   assert simulate(sc, BOTH, (Fault('side_radar_silent', 0.0, value=-1.0),))['min_side'] >= base['min_side'] - 0.05
 
 
-@pytest.mark.xfail(strict=True, reason='object_sources.GriddSource: NaN objects are dropped and the message still counts as fresh: an empty road')
 def test_nan_objects_are_unhealthy_perception_not_an_empty_road():
   trace: list = []
   simulate(scenarios()['cut_in'], SUPERVISE, (Fault('objects_nan', 2.0),), trace=trace)
   assert {x['case'] for x in trace if 2.1 < x['t'] < 2.5} == {'degraded'}
 
 
-@pytest.mark.xfail(strict=True, reason='path_selector.PathSelector.update: the offset grid starts at -room_right, so left and right nudges round differently')
 def test_nudges_are_mirror_symmetric():
   sc = scenarios(1)['truck_alongside']
   assert simulate(sc, BOTH)['max_offset'] == pytest.approx(simulate(sc.mirrored(), BOTH)['max_offset'], abs=0.011)
