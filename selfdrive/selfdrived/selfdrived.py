@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import math
 import os
 import time
 import threading
@@ -42,6 +43,9 @@ ButtonType = car.CarState.ButtonEvent.Type
 SafetyModel = car.CarParams.SafetyModel
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
+# published at modelV2's pace or computed from it (radard polls modelV2, calibrationd cameraOdometry, torqued livePose)
+MODEL_DERIVED_SERVICES = {'modelV2', 'livePose', 'liveParameters', 'liveDelay', 'driverAssistance', 'longitudinalPlan',
+                          'radarState', 'liveCalibration', 'liveTorqueParameters'}
 
 
 class SelfdriveD:
@@ -67,7 +71,7 @@ class SelfdriveD:
     self.big_model_loading = False
     self.big_model_active = False
     self.big_model_failed = False
-    self.big_model_ready_t = 0.
+    self.big_model_ready_t = -math.inf
 
     # Setup sockets
     self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
@@ -133,12 +137,13 @@ class SelfdriveD:
     self.state_machine = StateMachine(self.alcc_enabled)
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
+    # the statistics and dashboard processes take no part in driving; mapd, navd and mapsd feed speed caps, so they still count
+    self.ignored_processes = {'dashboard', 'tripd'}
     # some comma three with NVMe experience NVMe dropouts mid-drive that
     # cause loggerd to crash on write, so ignore it only on that platform
-    self.ignored_processes = set()
     nvme_expected = os.path.exists('/dev/nvme0n1') or (not os.path.isfile("/persist/comma/living-in-the-moment"))
     if HARDWARE.get_device_type() == 'tici' and nvme_expected:
-      self.ignored_processes = {'loggerd', }
+      self.ignored_processes.add('loggerd')
 
     # Determine startup event
     self.startup_event = EventName.startup if build_metadata.openpilot.comma_remote and build_metadata.tested_channel else EventName.startupMaster
@@ -181,13 +186,15 @@ class SelfdriveD:
     big_failed = big_active is False or model_unavailable or (self.big_model_active and not chestnut_present)
     if big_failed and not self.big_model_failed:
       self.events.add(EventName.bigModelFailed)
-      self.big_model_ready_t = time.monotonic()
+      if big_active is False:
+        self.big_model_ready_t = time.monotonic()
     self.big_model_failed = big_failed
 
-    # soft disable if the big model fails
+    # soft disable if the big model fails (track while either openpilot or ALCC is actively steering)
+    alcc_active = bool(self.sm.alive['controlsState'] and self.sm['controlsState'].alccActive)
     if big_active:
       self.big_model_active = True
-    if not self.enabled and not model_unavailable:
+    if not (self.enabled or alcc_active) and not model_unavailable:
       self.big_model_active = False
 
     # Add startup event
@@ -271,6 +278,14 @@ class SelfdriveD:
       if self.sm['driverAssistance'].leftLaneDeparture or self.sm['driverAssistance'].rightLaneDeparture:
         self.events.add(EventName.ldw)
 
+    # Informational notices (ET.PERMANENT only) stay ABOVE num_events so they never break no_system_errors.
+    if self.green_light is not None and self.green_light.update(
+        self.sm.valid['longitudinalPlan'] and self.sm['longitudinalPlan'].dlonForceStop, CS.standstill):
+      self.events.add(EventName.greenLightAlert)
+    if (self.lead_departure and self.sm.valid['radarState'] and self.sm.alive['radarState']
+        and self.lead_departure.update(CS.standstill, self.sm['radarState'].leadOne)):
+      self.events.add(EventName.leadDepartingAlert)
+
     # ******************************************************************************************
     #  NOTE: To fork maintainers.
     #  Disabling or nerfing safety features will get you and your users banned from our servers.
@@ -351,11 +366,6 @@ class SelfdriveD:
       self.events.add(EventName.radarTempUnavailable)
     elif any(self.sm['radarState'].radarErrors.to_dict().values()):
       self.events.add(EventName.radarFault)
-    if self.green_light is not None and self.green_light.update(
-        self.sm.valid['longitudinalPlan'] and self.sm['longitudinalPlan'].dlonForceStop, CS.standstill):
-      self.events.add(EventName.greenLightAlert)
-    if self.lead_departure and self.lead_departure.update(CS.standstill, self.sm['radarState'].leadOne):
-      self.events.add(EventName.leadDepartingAlert)
     if not self.sm.valid['pandaStates']:
       self.events.add(EventName.usbError)
     if CS.canTimeout:
@@ -368,10 +378,16 @@ class SelfdriveD:
     no_system_errors = (not has_disable_events) or (len(self.events) == num_events)
     warmup_sec = 5.
     big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec
-    if not self.sm.all_checks() and no_system_errors and not big_model_settling:  # the load holds modelV2 and friends back on purpose
-      if not self.sm.all_alive():
+    # The load or fallback holds modelV2 and everything computed from it back on purpose: only those are exempt from
+    # commIssue, and openpilot cannot engage until modelV2 is back.
+    non_model_services = [s for s in self.sm.services if s not in MODEL_DERIVED_SERVICES]
+    if big_model_settling and not (self.sm.alive['modelV2'] and self.sm.valid['modelV2']):
+      self.events.add(EventName.bigModelLoading)
+    checks_to_run = non_model_services if big_model_settling else None
+    if not self.sm.all_checks(checks_to_run) and no_system_errors:
+      if not self.sm.all_alive(checks_to_run):
         self.events.add(EventName.commIssue)
-      elif not self.sm.all_freq_ok():
+      elif not self.sm.all_freq_ok(checks_to_run):
         self.events.add(EventName.commIssueAvgFreq)
       else:
         self.events.add(EventName.commIssue)
@@ -543,7 +559,8 @@ class SelfdriveD:
     CS = self.data_sample()
     self.update_events(CS)
     if not self.CP.passive and self.initialized:
-      self.enabled, self.active = self.state_machine.update(self.events)
+      alcc_active = bool(self.sm.alive['controlsState'] and self.sm['controlsState'].alccActive)
+      self.enabled, self.active = self.state_machine.update(self.events, alcc_active=alcc_active)
     self.update_alerts(CS)
 
     self.publish_selfdriveState(CS)

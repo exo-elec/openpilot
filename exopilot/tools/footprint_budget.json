@@ -70,16 +70,16 @@
    0
   ],
   "selfdrive/selfdrived/events.py": [
-   28,
+   29,
    3
   ],
   "selfdrive/selfdrived/selfdrived.py": [
-   51,
-   6
+   73,
+   11
   ],
   "selfdrive/selfdrived/state.py": [
-   3,
-   2
+   6,
+   3
   ],
   "selfdrive/test/process_replay/README.md": [
    2,
