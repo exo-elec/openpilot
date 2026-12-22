@@ -9,6 +9,7 @@ EOP10, 01M and 02M (owner 2026-11-12: one implementation per feature, NGP10
 first). Pure policy: Params are read through the injected `get_bool` / `get`.
 """
 
+import math
 import time
 from enum import Enum
 from openpilot.common.realtime import DT_MDL
@@ -75,8 +76,9 @@ class ModeTransitionManager:
       self.mode_duration = 0
       return
 
-    # Update confidence for requested mode
-    self.mode_confidence[mode] = min(1.0, self.mode_confidence[mode] + 0.1 * confidence)
+    # Update confidence for requested mode (floor gain so low SmoothEMA confidence cannot starve transitions)
+    eff_conf = max(0.25, float(confidence)) if math.isfinite(float(confidence)) else 0.5
+    self.mode_confidence[mode] = min(1.0, self.mode_confidence[mode] + 0.1 * eff_conf)
 
     # Decay confidence for other modes
     for m in self.mode_confidence:
@@ -157,6 +159,7 @@ class DLON:
     self.fcw_filter = SmoothEMA(alpha=0.3)
     self.curve_filter = SmoothEMA(alpha=0.3)
     self.stop_filter = SmoothEMA(alpha=0.3)
+    self.stop_now_filter = SmoothEMA(alpha=0.3)
     self.nav_filter = SmoothEMA(alpha=0.3)
     self.speed_limit_filter = SmoothEMA(alpha=0.3)
 
@@ -167,6 +170,7 @@ class DLON:
     self._has_mpc_fcw = False
     self._in_sharp_curve = False
     self._should_stop = False
+    self._stop_now = False
     self._nav_trigger = False
     self._speed_limit_trigger = False
 
@@ -184,8 +188,9 @@ class DLON:
 
     # Exit debounce (CEM merge)
     self._active = False
-    self._enter_ts = 0.0
-    self._exit_ts = 0.0
+    now0 = time.monotonic()
+    self._enter_ts = now0
+    self._exit_ts = now0
 
     # Force stops (merged from FrogPilot force_stop logic)
     self.force_stops_enabled = False
@@ -274,7 +279,10 @@ class DLON:
   @staticmethod
   def _sm_valid(sm, service: str) -> bool:
     valid = getattr(sm, 'valid', None)
-    return bool(valid.get(service, False)) if valid is not None else (service in sm)
+    alive = getattr(sm, 'alive', None)
+    is_valid = bool(valid.get(service, False)) if valid is not None else (service in sm)
+    is_alive = bool(alive.get(service, True)) if alive is not None else True
+    return is_valid and is_alive
 
   def detect_lane_confidence_trigger(self, sm) -> bool:
     """Detect low DLAT lane confidence (controlsd, cross-process via controlsState).
@@ -296,11 +304,24 @@ class DLON:
       return False
     return bool(sm['controlsState'].dlatUseLaneless)
 
+  @staticmethod
+  def _model_should_stop(model_v2) -> bool:
+    return bool(getattr(getattr(model_v2, 'action', None), 'shouldStop', False))
+
   def detect_stop_prediction(self, model_v2) -> bool:
-    """Detect stop prediction from modelV2 action (CEM merge)."""
-    if not model_v2 or not hasattr(model_v2, 'action'):
+    """The model asks for a stop now, or its plan reaches a standstill 1-4 s ahead."""
+    if not model_v2:
       return False
-    return getattr(model_v2.action, 'shouldStop', False)
+    if self._model_should_stop(model_v2):
+      return True
+    vel = getattr(getattr(model_v2, 'velocity', None), 'x', None)
+    if vel is not None and len(vel) >= 12:
+      v0 = float(vel[0])
+      # If currently moving and model plans to come to a stop within ~2-4s (indices 10..20), trigger E2E stop prediction
+      horizon = [float(vel[i]) for i in range(10, min(21, len(vel))) if math.isfinite(float(vel[i]))]
+      if math.isfinite(v0) and v0 > 0.5 and horizon and min(horizon) < 0.3:
+        return True
+    return False
 
   def detect_nav_trigger(self, sm) -> bool:
     """Detect navigation-based trigger (upcoming maneuver)."""
@@ -369,6 +390,9 @@ class DLON:
     should_stop = self.detect_stop_prediction(model_v2)
     self.stop_filter.update(float(should_stop))
     self._should_stop = self.stop_filter.get_value() > 0.5
+    # A forced stop needs the model to ask for it now; a planned stop further ahead only selects E2E.
+    self.stop_now_filter.update(float(self._model_should_stop(model_v2)))
+    self._stop_now = self.stop_now_filter.get_value() > 0.5
 
     nav_trigger = self.detect_nav_trigger(sm)
     self.nav_filter.update(float(nav_trigger))
@@ -394,7 +418,7 @@ class DLON:
       # Recommend force stop when traffic control detected + model predicts stop + no lead
       force_stop_recommended = (
         self._has_traffic_control and
-        self._should_stop and
+        self._stop_now and
         not has_lead
       )
 

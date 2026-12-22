@@ -69,3 +69,20 @@ def test_drive_mode_param_picks_the_mode_and_defaults_to_dynamic():
   dlon = DLON(get_bool=lambda k: True)
   dlon.update_params()
   assert dlon.mode is DLONMode.AUTO
+
+
+def test_a_stop_planned_ahead_selects_e2e_but_only_a_stop_wanted_now_is_forced():
+  for mode in (DLONMode.AUTO, DLONMode.CHILL):  # forced stops hold in every mode
+    dlon = DLON()
+    dlon.update_params = lambda: None
+    dlon.force_stops_enabled = True
+    dlon.mode = mode
+    sm = make_dlon_sm()
+    sm["modelV2"].velocity = SimpleNamespace(x=[5.0] * 15 + [0.0] * 18)
+    for _ in range(40):
+      result = dlon.update(sm)
+    assert dlon._should_stop and not result["force_stop"]
+    sm["modelV2"].action.shouldStop = True
+    for _ in range(40):
+      result = dlon.update(sm)
+    assert result["force_stop"]

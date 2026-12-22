@@ -16,6 +16,7 @@ access is what keeps it unit-testable in isolation; it is not a claim that
 its output is inert once a caller applies it.
 """
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 from math import sqrt
@@ -41,6 +42,8 @@ def bucket_for_curvature(kappa: float) -> CurvatureBucket:
 
 
 def _clip(x: float, lo: float, hi: float) -> float:
+  if not math.isfinite(x):
+    return lo
   return max(lo, min(hi, x))
 
 
@@ -83,7 +86,10 @@ class ComfortCalibration:
   def _stored(self, bucket):
     try:
       v = self._read(bucket)
-      return None if v is None else float(v)
+      if v is None:
+        return None
+      f = float(v)
+      return f if math.isfinite(f) else None
     except (ValueError, TypeError):
       return None
 
@@ -101,7 +107,7 @@ class ComfortCalibration:
     return value
 
   def observe(self, lat_acc: float, kappa: float) -> None:
-    if lat_acc < 0.5:
+    if not (math.isfinite(lat_acc) and math.isfinite(kappa)) or lat_acc < 0.5:
       return
     b = bucket_for_curvature(kappa)
     self.x[b] += self._alpha * (_clip(lat_acc, self.MIN_LAT_ACC, self.MAX_LAT_ACC) - self.x[b])
@@ -146,19 +152,33 @@ class VTSC:
     self.comfort = comfort
     self.state = VTSCState.DISABLED
 
+  # T_IDXS[24] = 5.6 s (~140 m at 25 m/s): closes the gap below MTSC's 150 m handover.
+  HORIZON_SAMPLES = 25
+
   @classmethod
   def _lateral_acceleration(cls, v_ego, model):
     rates = list(model.orientationRate.z)
     velocities = list(model.velocity.x)
-    current = abs(float(rates[0])) * max(0.0, float(v_ego)) if rates else 0.0
-    samples = [abs(float(rate)) * float(speed)
-               for rate, speed in zip(rates[:10], velocities[:10], strict=False) if float(speed) > 1.0]
-    if not samples:
-      return current, 0.0
-    return current, percentile(samples, 97.0)
+    r0 = float(rates[0]) if rates else 0.0
+    current = abs(r0) * max(0.0, float(v_ego)) if (math.isfinite(r0) and math.isfinite(v_ego)) else 0.0
+    lat_samples = []
+    curv_samples = []
+    for rate, speed in zip(rates[:cls.HORIZON_SAMPLES], velocities[:cls.HORIZON_SAMPLES], strict=False):
+      rf, sf = float(rate), float(speed)
+      if math.isfinite(rf) and math.isfinite(sf) and sf > 1.0:
+        lat_samples.append(abs(rf) * sf)
+        # below 3 m/s a little yaw-rate noise would read as a tight curve
+        curv_samples.append(abs(rf) / max(sf, 3.0))
+    if not lat_samples:
+      return current, 0.0, 0.0
+    kappa_97 = percentile(curv_samples, 97.0)
+    # Use the greater of model-predicted lat accel and ego-speed lat accel on the upcoming geometry,
+    # so model deceleration into a sharp curve does not mask curvature from VTSC.
+    pred_lat = max(percentile(lat_samples, 97.0), kappa_97 * v_ego * v_ego)
+    return current, pred_lat, kappa_97
 
   def _update_state(self, v_ego, predicted, current):
-    if not self.enabled or v_ego < self.MIN_VELOCITY:
+    if not self.enabled or not (math.isfinite(v_ego) and math.isfinite(predicted) and math.isfinite(current)) or v_ego < self.MIN_VELOCITY:
       self.state = VTSCState.DISABLED
     elif self.state is VTSCState.DISABLED:
       self.state = VTSCState.ENABLED
@@ -174,10 +194,16 @@ class VTSC:
     elif self.state is VTSCState.LEAVING and current < self.ENABLED_LAT_ACC:
       self.state = VTSCState.ENABLED
 
-  def _speed_target(self, v_ego, predicted):
-    if predicted <= 0.1 or v_ego <= 1.0:
+  def _speed_target(self, v_ego, predicted, raw_curvature=None):
+    if not (math.isfinite(v_ego) and math.isfinite(predicted)) or predicted <= 0.1 or v_ego <= 1.0:
       return None, 0.0
-    curvature = _clip(predicted / (v_ego * v_ego), *CURVATURE_RANGE)
+    if raw_curvature is not None and math.isfinite(raw_curvature) and raw_curvature > 0.0:
+      est_kappa = raw_curvature
+    else:
+      est_kappa = predicted / (v_ego * v_ego)
+    if not math.isfinite(est_kappa) or est_kappa < CURVATURE_RANGE[0]:
+      return None, 0.0
+    curvature = _clip(est_kappa, *CURVATURE_RANGE)
     comfort = self.comfort.comfort(curvature) if self.comfort is not None else BUCKET_COMFORT[bucket_for_curvature(curvature)]
     return sqrt(comfort / curvature), curvature
 
@@ -185,18 +211,22 @@ class VTSC:
     """Return an advisory result; never writes controls. `learned_speed(kappa) -> m/s` (0 = none) wins when it has one."""
     if enabled is not None:
       self.enabled = bool(enabled)
-    v_ego = max(0.0, float(v_ego))
-    current, predicted = self._lateral_acceleration(v_ego, model)
+    raw_v = float(v_ego)
+    if not math.isfinite(raw_v):
+      self.state = VTSCState.DISABLED
+      return VTSCResult(None, self.state, 0.0, 0.0, 0.0, False)
+    v_ego = max(0.0, raw_v)
+    current, predicted, raw_kappa = self._lateral_acceleration(v_ego, model)
     self._update_state(v_ego, predicted, current)
-    target, curvature = self._speed_target(v_ego, predicted)
+    target, curvature = self._speed_target(v_ego, predicted, raw_kappa)
     using_learned = False
     if self.state not in (VTSCState.ENTERING, VTSCState.TURNING):
       target = None
     else:
-      kappa = predicted / (v_ego * v_ego) if predicted > 0.1 and v_ego > 1.0 else 0.0
-      if learned_speed is not None:
+      kappa = raw_kappa if (math.isfinite(raw_kappa) and raw_kappa > 0.0) else (predicted / (v_ego * v_ego) if predicted > 0.1 and v_ego > 1.0 else 0.0)
+      if learned_speed is not None and math.isfinite(kappa):
         learned = learned_speed(kappa)
-        if learned and learned > 0:
+        if learned is not None and math.isfinite(float(learned)) and float(learned) > 0.0:
           target, using_learned = float(learned), True
       if self.comfort is not None:
         self.comfort.observe(current, kappa)
