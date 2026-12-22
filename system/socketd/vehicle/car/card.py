@@ -141,6 +141,16 @@ class Car:
     CP.deprecated.vEgoStarting = CarControllerParams.V_EGO_STARTING
     CP.deprecated.stoppingDecelRate = CarControllerParams.STOPPING_DECEL_RATE
 
+    # Longitudinal tuning: opendbc's get_std_params, which upstream's Tesla port uses unchanged. The planned accel is
+    # passed through (feedforward 1, no P or I); the car closes the accel loop. stopAccel is the brake held at a stop.
+    CP.longitudinalTuning.deprecated.kf = 1.0
+    CP.longitudinalTuning.kpBP = [0.0]
+    CP.longitudinalTuning.kpV = [0.0]
+    CP.longitudinalTuning.kiBP = [0.0]
+    CP.longitudinalTuning.kiV = [0.0]
+    CP.stopAccel = -2.0
+    CP.longitudinalActuatorDelay = 0.15
+
     # Alpha longitudinal
     CP.alphaLongitudinalAvailable = True
 
