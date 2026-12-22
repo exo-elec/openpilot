@@ -129,6 +129,9 @@ class Car:
     CP.deprecated.safetyModel = car.CarParams.SafetyModel.tesla
 
     # Longitudinal
+    # As upstream's Tesla port: openpilot's state and the set speed follow the car's own cruise. The gateway sends no
+    # cruise buttons, so without this the set speed cannot change and openpilot asks to cancel cruise while it is engaged.
+    CP.pcmCruise = True
     CP.openpilotLongitudinalControl = self.params.get_bool("AlphaLongitudinalEnabled")
     # Forward radar is Exopilot's built-in UART radar3d producer, independent
     # of vehicle CAN. Its producer reports missing or stale sensor data.

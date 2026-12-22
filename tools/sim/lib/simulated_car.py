@@ -14,10 +14,14 @@ from openpilot.system.socketd.vehicle.protocol.packer import CANPacker
 from openpilot.system.socketd.vehicle.tesla.values import CANBUS
 
 
+SIM_SET_SPEED_MIN_KPH = 40.0      # openpilot's lowest initial set speed
+
+
 class SimulatedCar:
   """Simulates a vehicle to EOP's vehicled daemon using the standard Tesla DBC protocol."""
 
   def __init__(self):
+    self.set_speed_kph = SIM_SET_SPEED_MIN_KPH
     self.pm = messaging.PubMaster(['can', 'pandaStates'])
     self.sm = messaging.SubMaster(['carControl', 'controlsState', 'carParams', 'selfdriveState'])
     self.idx = 0
@@ -91,7 +95,7 @@ class SimulatedCar:
     """DI_state (0x286) - Cruise state, speed units, digital speed, autopark, park brake with valid Tesla checksum."""
     return bytes(self.packer.pack(0x286, {
       "DI_cruiseState": int(cruise_state),
-      "DI_speedUnits": 0,  # 0=KPH
+      "DI_speedUnits": 1,  # 0=MPH, 1=KPH
       "DI_digitalSpeed": max(0.0, min(255.5, float(digital_speed))),
       "DI_autoparkState": 0,
       "DI_parkBrakeState": 1,
@@ -129,12 +133,14 @@ class SimulatedCar:
 
     # Party bus (0) - vehicle sensors
     cruise_state = 2 if (simulator_state.is_engaged or simulator_state.cruise_button > 0) else 1
+    if cruise_state != 2:
+      self.set_speed_kph = max(speed_kph, SIM_SET_SPEED_MIN_KPH)     # held from the moment cruise is engaged
     msg.append((0x257, self._pack_speed(speed_kph), CANBUS.party))
     msg.append((0x118, self._pack_system_status(gear=4, accel_pedal=simulator_state.user_gas * 100), CANBUS.party))
     msg.append((0x145, self._pack_brake_status(simulator_state.user_brake > 0), CANBUS.party))
     msg.append((0x155, self._pack_esp_b(speed_kph), CANBUS.party))
     msg.append((0x370, self._pack_epas(simulator_state.steering_angle, simulator_state.user_torque / 100.0), CANBUS.party))
-    msg.append((0x286, self._pack_di_state(cruise_state=cruise_state, digital_speed=speed_kph), CANBUS.party))
+    msg.append((0x286, self._pack_di_state(cruise_state=cruise_state, digital_speed=self.set_speed_kph), CANBUS.party))
     msg.append((0x311, self._pack_ui_warning(simulator_state.left_blinker, simulator_state.right_blinker, seatbelt=True), CANBUS.party))
     # Autopilot party bus (2) - SCCM + DAS messages expected by CarState
     msg.append((0x129, self._pack_sccm(0.0), CANBUS.autopilot_party))
