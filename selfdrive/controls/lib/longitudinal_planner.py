@@ -544,7 +544,12 @@ class LongitudinalPlanner:
     if not reset_state and output_a_target > 0.0:
       output_a_target = min(output_a_target,
                             max(self.output_a_target, 0.0) + longitudinal_jerk_up(v_ego) * tja_result.jerk_scale * self.dt)
-    output_a_target = apply_accel(self.rule_consumer, sm, float(output_a_target), self.dt)
+    rule_a_target = apply_accel(self.rule_consumer, sm, float(output_a_target), self.dt)
+    # The rule channel sees objects and lanes only: it may add braking to a driver-monitoring slowdown or a red-light
+    # stop, never release it
+    if force_slow_decel or self.dlon_force_stop or tlsc_dist is not None:
+      rule_a_target = min(rule_a_target, output_a_target)
+    output_a_target = rule_a_target
     self.output_a_target = np.clip(output_a_target, accel_clip[0], accel_clip[1])
     self.prev_accel_clip = accel_clip
 
