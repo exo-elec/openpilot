@@ -124,6 +124,7 @@ def test_01m_metadrive_dlon_drive_modes_highway_urban_dynamic():
     p_hwy = LongitudinalPlanner(_make_cp(), init_v=v0)
     p_hwy.dlon = DLON(get_bool=lambda k: False, get=lambda k: 0 if k == "DlonMode" else None)
     p_hwy.dlon.last_param_update = -1e9
+    p_hwy.dlon._enter_ts = 0.0
     hwy_e2e = False
     for _ in range(30):
       v_ego = float(env.vehicle.speed)
@@ -141,6 +142,7 @@ def test_01m_metadrive_dlon_drive_modes_highway_urban_dynamic():
     p_urb = LongitudinalPlanner(_make_cp(), init_v=float(env.vehicle.speed))
     p_urb.dlon = DLON(get_bool=lambda k: False, get=lambda k: 1 if k == "DlonMode" else None)
     p_urb.dlon.last_param_update = -1e9
+    p_urb.dlon._enter_ts = 0.0
     urb_e2e = False
     for _ in range(40):
       v_ego = float(env.vehicle.speed)
@@ -158,6 +160,7 @@ def test_01m_metadrive_dlon_drive_modes_highway_urban_dynamic():
     p_dyn = LongitudinalPlanner(_make_cp(), init_v=float(env.vehicle.speed))
     p_dyn.dlon = DLON(get_bool=lambda k: True, get=lambda k: 2 if k == "DlonMode" else None)
     p_dyn.dlon.last_param_update = -1e9
+    p_dyn.dlon._enter_ts = 0.0
     dyn_straight_e2e = False
     dyn_curve_trigger = False
     dyn_curve_e2e = False
