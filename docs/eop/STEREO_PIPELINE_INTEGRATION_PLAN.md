@@ -2,11 +2,8 @@
 
 Date: 2026-10-18. Baseline: c10706857, dev/EOP10. Documentation only.
 Companion: [algorithm research](STEREO_DRIVABLE_MAPPING_RESEARCH.md).
-Baseline ownership and phone-inference decisions:
-[lineage and JetLink v3 task ledger](../integration/EOP10_LINEAGE_JETLINK_TASKS.md).
-Shared JetLink integration begins at `exopilot/jetlink` on NGP10; modeld's
-local fallback remains NGP/EOP-owned. EOP stereo consumes the same model outputs
-regardless of which inference source is selected.
+Phone inference (Jetlink) is retired: modeld runs on the board, and EOP stereo
+consumes its outputs.
 
 ## Verdict and scope
 
@@ -126,8 +123,8 @@ is claimed. Generic external-GPU compute remains separate future work; the
 removed Chestnut/eGPU driving-model path stays removed.
 
 NavPilot's first real PLP USB-network adapter is committed separately, with 25
-PLP package tests passing. App integration, service parity and JetLink native
-inference remain distinct tasks; they do not block numerical stereo fixtures.
+PLP package tests passing. App integration and service parity
+remain distinct tasks; they do not block numerical stereo fixtures.
 
 ## Ordered implementation slices and completion criteria
 
