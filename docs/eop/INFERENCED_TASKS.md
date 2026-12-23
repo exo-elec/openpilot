@@ -302,11 +302,10 @@ See the current section in `task.md`.
 These items supersede the older “complete” AEB wording above. They are
 engineering tasks, not a safety or regulatory approval statement.
 
-- [x] Set normal OpenPilot longitudinal braking boundary from comfort evidence:
-  approximately `-2.5 m/s²` (Tesla raw `312`); keep normal speed-profile
-  braking gentler at approximately `-1.2 m/s²`.
-- [x] Reserve the existing `DAS_aebEvent=ACTIVE` bit for the explicit
-  built-in-forward-radar collision-mitigation path.
+- [x] Braking limit `-3.48 m/s²` (Tesla raw `288`) for ordinary driving and AEB,
+  as upstream (owner, 2026-12-23; it replaces the `-2.5 m/s²` comfort limit and
+  the `DAS_aebEvent` marking); normal speed-profile braking stays gentler at
+  approximately `-1.2 m/s²`.
 - [x] Keep AEB authority restricted to confirmed 77 GHz radar leads; BLE corner
   radar and camera-only tracks remain advisory.
 - [x] Keep canonical FCW owned by the forward radar/model pipeline; corner

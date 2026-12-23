@@ -13,6 +13,7 @@ from openpilot.common.core_config import set_daemon_affinity
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.system.socketd.vehicle.car.vehicle_model import VehicleModel
+from openpilot.system.socketd.vehicle.tesla.values import CarControllerParams
 from openpilot.selfdrive.controls.lib.drive_helpers import clip_curvature
 from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 from openpilot.selfdrive.controls.lib.latcontrol_pid import LatControlPID
@@ -43,11 +44,10 @@ ALCC_GEARS = (Gear.drive, Gear.sport, Gear.low, Gear.eco, Gear.manumatic, Gear.b
 
 ACTUATOR_FIELDS = tuple(car.CarControl.Actuators.schema.fields.keys())
 
-# Ordinary cruise/following authority. This is a behavior limit based on the
-# real-world comfort band, not an arbitrary percentage of a hardware range.
-# AEB is applied later and may cross this boundary only from a confirmed lead
-# measured by the built-in forward 77 GHz radar.
-NORMAL_BRAKE_LIMIT_MS2 = -2.5
+# Ordinary cruise/following may brake as hard as upstream openpilot allows on Tesla.
+NORMAL_BRAKE_LIMIT_MS2 = CarControllerParams.ACCEL_MIN
+# pathd's camera/path hazards have no AEB authority: firm but comfortable braking only.
+PATHD_BRAKE_LIMIT_MS2 = -2.5
 
 
 class Controls:
@@ -310,12 +310,10 @@ class Controls:
       self.LoC.reset()
 
     # accel PID loop
-    # Tesla-only actuator envelope. Keep ordinary cruise/following inside the
-    # comfort boundary; the built-in-radar AEB path is applied separately below.
+    # Tesla-only actuator envelope, the same as upstream's. AEB is applied separately below.
     # CarParams has no accelMin/accelMax (neither the old fork nor opendbc defines them), so this always raised
     # AttributeError; the Tesla envelope below is what the expression fell back to.
-    pid_accel_limits = (-3.48, 2.0)
-    pid_accel_limits = (max(pid_accel_limits[0], NORMAL_BRAKE_LIMIT_MS2), pid_accel_limits[1])
+    pid_accel_limits = (NORMAL_BRAKE_LIMIT_MS2, CarControllerParams.ACCEL_MAX)
 
     # EOP: adaptd adaptive driving — clamp accel/decel limits from OBD telemetry
     if self.sm.valid.get('adaptiveDrivingState', False):
@@ -359,7 +357,7 @@ class Controls:
         # Camera/path perception has no AEB authority. It may request firm but
         # comfortable mitigation only; crossing the boundary is reserved for
         # the confirmed built-in-radar AEB path above.
-        actuators.accel = min(actuators.accel, NORMAL_BRAKE_LIMIT_MS2)
+        actuators.accel = min(actuators.accel, PATHD_BRAKE_LIMIT_MS2)
       elif alert == "warning" and et.speedAdjustment and et.speedAdjustment[0] < -0.1:
         # speedAdjustment is m/s² (pathd divides Δv by ACCEL_RESPONSE_TIME=1.0s)
         actuators.accel = min(actuators.accel, max(et.speedAdjustment[0], -2.0))

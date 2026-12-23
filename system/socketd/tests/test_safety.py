@@ -10,8 +10,12 @@ Tests critical safety features:
 
 import time
 import pytest
-from openpilot.system.socketd.safety.tesla_safety import TeslaSafety, SafetyViolation
+from openpilot.common.params import Params
+from openpilot.system.socketd.safety.tesla_safety import SafetyLimits, TeslaSafety, SafetyViolation
 from openpilot.system.socketd.safety.safety_manager import SafetyManager
+from openpilot.system.socketd.vehicle.protocol.packer import CANPacker
+from openpilot.system.socketd.vehicle.protocol.teslacan import TeslaCAN
+from openpilot.system.socketd.vehicle.tesla.values import CarControllerParams
 
 
 class TestChecksumValidation:
@@ -239,7 +243,7 @@ class TestLongitudinalSafety:
             return bytes(data)
 
         # Valid: mild accel request (390 = +15 units over inactive) with
-        # accel_min held at inactive; within MAX_ACCEL=415 / MIN_ACCEL=312
+        # accel_min held at inactive; within MAX_ACCEL=415 / MIN_ACCEL=288
         # and within the 16-unit rate limit.
         allowed, _ = safety._check_longitudinal_control(_pack(390, 375))
         assert allowed
@@ -249,33 +253,51 @@ class TestLongitudinalSafety:
             safety._check_longitudinal_control(_pack(450, 375))
         assert exc_info.value.violation_type == "max_accel_limit"
 
-    def test_aeb_requires_explicit_emergency_range(self):
-        """Normal commands stay comfortable; explicit AEB may use the wider range."""
-        safety = TeslaSafety()
+    @staticmethod
+    def _command(accel: float) -> bytes:
+        """The DAS_control frame the car controller sends for this request."""
+        tesla_can = TeslaCAN(None, CANPacker("tesla_model3_party"))
+        return bytes(tesla_can.create_longitudinal_command(4, accel, 0, 20.0, True)[1])
+
+    @pytest.mark.parametrize("accel", [0.0, -1.0, -2.5, -3.0, CarControllerParams.ACCEL_MIN])
+    def test_every_braking_request_passes_with_the_stored_defaults(self, accel):
+        """The manager stores every param's default; the limits built from them must not drop braking."""
+        params = Params()
+        for key in params.all_keys():
+            default = params.get_default_value(key)
+            if key.startswith(b"Safety") and default is not None:
+                params.put(key, default)
+        safety = TeslaSafety(SafetyLimits.from_params(params), enable_file_logging=False)
         safety.state.controls_allowed = True
-
-        def _pack(accel_min: int, aeb_event: int = 0) -> bytes:
-            data = bytearray(8)
-            data[2] = aeb_event
-            data[6] = (375 >> 4) & 0x1F
-            data[5] = ((375 & 0x0F) << 4) | ((accel_min >> 5) & 0x0F)
-            data[4] = (accel_min & 0x1F) << 3
-            return bytes(data)
-
-        with pytest.raises(SafetyViolation) as exc_info:
-            safety._check_longitudinal_control(_pack(300))  # ~-3.0 without AEB
-        assert exc_info.value.violation_type == "min_accel_limit"
-
-        allowed, _ = safety._check_longitudinal_control(_pack(300, aeb_event=1))
+        safety.state.last_accel_max = 375
+        allowed, _ = safety._check_longitudinal_control(self._command(accel))
         assert allowed
 
+    def test_sudden_braking_after_acceleration_is_not_blocked(self):
+        safety = TeslaSafety()
+        safety.state.controls_allowed = True
+        for accel in (0.5, 1.0, 1.5, CarControllerParams.ACCEL_MIN, -1.0, 0.0):
+            allowed, _ = safety._check_longitudinal_control(self._command(accel))
+            assert allowed, accel
         with pytest.raises(SafetyViolation) as exc_info:
-            safety._check_longitudinal_control(_pack(312, aeb_event=1))
-        assert exc_info.value.violation_type == "aeb_without_emergency_decel"
+            safety._check_longitudinal_control(self._command(1.0))
+        assert exc_info.value.violation_type == "accel_rate_limit"
+
+    def test_braking_limit_and_aeb_flag_match_upstream(self):
+        safety = TeslaSafety()
+        safety.state.controls_allowed = True
+        safety.state.last_accel_max = 375
 
         with pytest.raises(SafetyViolation) as exc_info:
-            safety._check_longitudinal_control(_pack(300, aeb_event=2))
-        assert exc_info.value.violation_type == "invalid_aeb_event"
+            safety._check_longitudinal_control(self._command(CarControllerParams.ACCEL_MIN - 0.04))
+        assert exc_info.value.violation_type == "min_accel_limit"
+
+        for aeb_event in (1, 2, 3):
+            data = bytearray(self._command(-3.0))
+            data[2] |= aeb_event
+            with pytest.raises(SafetyViolation) as exc_info:
+                safety._check_longitudinal_control(bytes(data))
+            assert exc_info.value.violation_type == "invalid_aeb_event"
 
 
 class TestHeartbeat:

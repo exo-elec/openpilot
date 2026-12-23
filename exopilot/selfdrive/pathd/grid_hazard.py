@@ -14,7 +14,7 @@ import numpy as np
 
 from exopilot.selfdrive.pathd.track import ObjectTracker
 
-BRAKE_MS2 = 2.5                 # controlsd.NORMAL_BRAKE_LIMIT_MS2, what "critical" commands
+BRAKE_MS2 = 2.5                 # controlsd.PATHD_BRAKE_LIMIT_MS2, what "critical" commands
 SENSE_S = 0.3                   # oldest stereo gridd accepts (0.2, source_health) + one gridd and one pathd frame
 ACTUATOR_S = 0.15               # CarParams.longitudinalActuatorDelay of opendbc's Tesla port
 RAMP_S = BRAKE_MS2 / 4.9 / 2.0  # reaching BRAKE_MS2 at the car's jerk limit (4.9 m/s^3) costs half the ramp time
