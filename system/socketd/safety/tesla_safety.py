@@ -23,14 +23,11 @@ class SafetyLimits:
     """
     Safety limits for Tesla protocol - LAYER 1 (TIGHTER).
 
-    Layer 1 (this): comfort-bounded normal commands plus explicit AEB authority
+    Layer 1 (this): host check of every command
     Layer 2 (BrownPanda): hardware enforcement - final safety net
 
-    Normal braking is bounded at approximately -2.5 m/s² from real-world
-    comfort evidence. An explicitly marked AEB frame may use the separately
-    bounded Tesla/Panda collision-mitigation range. BrownPanda v1/v2 remains
-    the independent final vehicle-side backstop. See
-    docs/eop/AEB_LONGITUDINAL_ENVELOPE.md.
+    Braking uses upstream openpilot's Tesla limit, for ordinary driving and
+    AEB alike. See docs/eop/AEB_LONGITUDINAL_ENVELOPE.md.
 
     Reference (Panda/openpilot 0.10.0 original):
     - MAX_STEERING_ANGLE: 3600 (360°)
@@ -45,14 +42,12 @@ class SafetyLimits:
     MAX_STEERING_RATE: int = 200    # 20 deg/s (0.1 deg/s units) - 80% of 250
     MAX_ANGLE_ERROR: int = 240      # 24 degrees max error - 80% of 30°
 
-    # Longitudinal command backstops. Normal control is comfort-bounded;
-    # AEB_MIN_ACCEL is available only when DAS_aebEvent is explicitly ACTIVE.
-    # Tesla DAS_control accel is offset-encoded: INACTIVE_ACCEL (375) = 0 m/s²,
-    # values above = accelerate and values below = brake. Raw 312 is about
-    # -2.5 m/s²; raw 288 is -3.48 m/s².
+    # Longitudinal command backstops, fixed in code like upstream's: a stored
+    # value that disagrees with the controller only makes this layer drop
+    # braking frames. Tesla DAS_control accel is offset-encoded:
+    # INACTIVE_ACCEL (375) = 0 m/s², values above = accelerate, below = brake.
     MAX_ACCEL: int = 415           # ~+1.6 m/s² (Tesla units, offset from 375)
-    MIN_ACCEL: int = 312           # ~-2.5 m/s² normal comfort boundary
-    AEB_MIN_ACCEL: int = 288       # ~-3.48 m/s² bounded collision mitigation
+    MIN_ACCEL: int = 288           # -3.48 m/s², same as upstream
     INACTIVE_ACCEL: int = 375      # 0 m/s²
 
     # Per-frame sanity backstop. Physical jerk is independently checked against
@@ -83,10 +78,6 @@ class SafetyLimits:
                 MAX_STEERING_ANGLE=int(params.get("SafetyMaxSteeringAngle") or 2700),
                 MAX_STEERING_RATE=int(params.get("SafetyMaxSteeringRate") or 200),
                 MAX_ANGLE_ERROR=int(params.get("SafetyMaxAngleError") or 240),
-                MAX_ACCEL=int(params.get("SafetyMaxAccel") or 415),
-                # A persisted value may tighten this bound, but cannot widen
-                # normal operation beyond the research-backed comfort floor.
-                MIN_ACCEL=max(312, int(params.get("SafetyMinAccel") or 312)),
                 HEARTBEAT_TIMEOUT_MS=int(params.get("SafetyHeartbeatTimeout") or 200),
                 MESSAGE_TIMEOUT_MS=int(params.get("SafetyMessageTimeout") or 1200),
                 DRIVER_TORQUE_THRESHOLD=int(params.get("SafetyDriverTorqueThreshold") or 200),
@@ -721,10 +712,9 @@ class TeslaSafety:
                 {'len': len(data)}
             )
 
-        # Only ACTIVE is a valid host AEB request. FAULT/SNA are vehicle status
-        # values, not authorization to widen host braking authority.
+        # No AEB events may be sent by openpilot (same rule as upstream)
         aeb_event = data[2] & 0x03
-        if aeb_event not in (0, 1):
+        if aeb_event != 0:
             raise SafetyViolation(
                 f"Invalid host AEB event {aeb_event}",
                 "invalid_aeb_event",
@@ -755,28 +745,19 @@ class TeslaSafety:
                 }
             )
 
-        if aeb_event == 1 and raw_accel_min >= self.limits.MIN_ACCEL:
+        if raw_accel_min < self.limits.MIN_ACCEL:
             raise SafetyViolation(
-                "AEB flag set without an emergency-range deceleration request",
-                "aeb_without_emergency_decel",
-                {'accel_min': raw_accel_min, 'normal_limit': self.limits.MIN_ACCEL}
-            )
-
-        min_accel_limit = self.limits.AEB_MIN_ACCEL if aeb_event == 1 else self.limits.MIN_ACCEL
-        if raw_accel_min < min_accel_limit:
-            raise SafetyViolation(
-                f"Min accel {raw_accel_min} below limit {min_accel_limit}",
+                f"Min accel {raw_accel_min} below limit {self.limits.MIN_ACCEL}",
                 "min_accel_limit",
                 {
                     'accel_min': raw_accel_min,
-                    'limit': min_accel_limit,
-                    'aeb_active': aeb_event == 1,
+                    'limit': self.limits.MIN_ACCEL,
                 }
             )
 
-        # Check rate limits
-        max_delta = abs(raw_accel_max - self.state.last_accel_max)
-        abs(raw_accel_min - self.state.last_accel_min)
+        # Limit sudden increases only. Easing off or braking is never held back: a dropped frame does not update the
+        # reference, so checking reductions too would keep blocking the brake after a hard acceleration.
+        max_delta = raw_accel_max - self.state.last_accel_max
 
         if max_delta > self.limits.MAX_ACCEL_RATE:
             raise SafetyViolation(

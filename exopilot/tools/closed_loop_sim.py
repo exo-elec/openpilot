@@ -40,7 +40,7 @@ WHEELBASE_M = 2.72
 STEER_DELAY_S, STEER_TAU_S = 0.10, 0.15
 ROAD_WHEEL_RATE = 0.12           # rad/s at the road wheel (about 100 deg/s at the steering wheel, ratio 15)
 ACCEL_DELAY_S, ACCEL_TAU_S = 0.15, 0.25
-ACCEL_LIMITS = (-2.5, 2.0)       # controlsd: NORMAL_BRAKE_LIMIT_MS2 and the upper PID limit; only AEB may brake harder
+ACCEL_LIMITS = (-3.48, 2.0)      # controlsd: NORMAL_BRAKE_LIMIT_MS2 and the upper PID limit
 
 # Reference limits. Each names its source; none was fitted to a result.
 LIMITS = {

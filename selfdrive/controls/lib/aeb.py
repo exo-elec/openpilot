@@ -241,11 +241,10 @@ class BrakingController:
 
   # Deceleration levels (m/s²)
   DECEL_PARTIAL = -1.5
-  DECEL_COMFORT = -2.5  # strongest ordinary cruise/following request
+  DECEL_COMFORT = -2.5  # needing more than this makes it an emergency (faster brake ramp)
   # Collision-mitigation request ceiling from the Tesla protocol/controller
   # envelope (TC275 backstop: -3.5). This is not a UN R152-qualified AEBS
-  # value: R152 emergency braking demands at least 5.0 m/s², and layer-1
-  # safety currently keeps ordinary commands above -2.5 m/s². See the safety
+  # value: R152 emergency braking demands at least 5.0 m/s². See the safety
   # envelope document before changing either independent safety layer.
   DECEL_FULL = -3.48
   DECEL_MAX = -3.48

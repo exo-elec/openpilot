@@ -379,8 +379,6 @@ Quick reference:
 | `SafetyMaxSteeringAngle` | 2700 | Max steering angle (0.1 deg, 270°) |
 | `SafetyMaxSteeringRate` | 200 | Max steering rate (0.1 deg/s, 20°/s) |
 | `SafetyMaxAngleError` | 240 | Max angle error (0.1 deg, 24°) |
-| `SafetyMaxAccel` | 340 | Max acceleration (Tesla units, ~1.6 m/s²) |
-| `SafetyMinAccel` | 312 | Normal-control floor (Tesla units, ~-2.5 m/s²); explicit AEB has a separately checked envelope |
 | `SafetyHeartbeatTimeout` | 200 | Heartbeat timeout (ms) |
 | `SafetyEventLogEnabled` | 1 | Enable safety event logging |
 | `SafetyEventLogPath` | "/data/safety_violations.log" | Safety log file path |
