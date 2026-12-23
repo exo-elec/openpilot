@@ -662,8 +662,6 @@ def test_metadrive_3d_brownpanda_can_topology_and_safety_enforcement_loop():
     assert violations[-1] == "steering_rate_limit"
 
     # (d) Braking down to upstream's -3.48 m/s^2 (raw 288) allowed, harder blocked, and openpilot may never send an AEB event.
-    manager.safety.state.last_accel_max = 375
-    manager.safety.state.last_accel_min = 312
     assert manager.check_tx_message(0x2B9, _pack_tx_long(375, 288, aeb_event=0), CANBUS.party) is True
     assert manager.check_tx_message(0x2B9, _pack_tx_long(375, 287, aeb_event=0), CANBUS.party) is False
     assert violations[-1] == "min_accel_limit"

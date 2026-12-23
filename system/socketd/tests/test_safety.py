@@ -226,10 +226,6 @@ class TestLongitudinalSafety:
         """Test acceleration limit enforcement"""
         safety = TeslaSafety()
         safety.state.controls_allowed = True
-        # Hold at inactive (375 = 0 m/s²) so the rate check does not trip
-        # on the first frame.
-        safety.state.last_accel_max = 375
-        safety.state.last_accel_min = 375
 
         def _pack(accel_max: int, accel_min: int, aeb_event: int = 0) -> bytes:
             # Matches tesla_safety parsing:
@@ -243,12 +239,11 @@ class TestLongitudinalSafety:
             return bytes(data)
 
         # Valid: mild accel request (390 = +15 units over inactive) with
-        # accel_min held at inactive; within MAX_ACCEL=415 / MIN_ACCEL=288
-        # and within the 16-unit rate limit.
+        # accel_min held at inactive; within MAX_ACCEL=425 / MIN_ACCEL=288.
         allowed, _ = safety._check_longitudinal_control(_pack(390, 375))
         assert allowed
 
-        # Invalid: accel_max beyond MAX_ACCEL (450 > 415).
+        # Invalid: accel_max beyond MAX_ACCEL (450 > 425).
         with pytest.raises(SafetyViolation) as exc_info:
             safety._check_longitudinal_control(_pack(450, 375))
         assert exc_info.value.violation_type == "max_accel_limit"
@@ -259,9 +254,9 @@ class TestLongitudinalSafety:
         tesla_can = TeslaCAN(None, CANPacker("tesla_model3_party"))
         return bytes(tesla_can.create_longitudinal_command(4, accel, 0, 20.0, True)[1])
 
-    @pytest.mark.parametrize("accel", [0.0, -1.0, -2.5, -3.0, CarControllerParams.ACCEL_MIN])
-    def test_every_braking_request_passes_with_the_stored_defaults(self, accel):
-        """The manager stores every param's default; the limits built from them must not drop braking."""
+    @pytest.mark.parametrize("accel", [CarControllerParams.ACCEL_MAX, 1.0, 0.0, -1.0, -2.5, -3.0, CarControllerParams.ACCEL_MIN])
+    def test_every_accel_request_passes_with_the_stored_defaults(self, accel):
+        """The manager stores every param's default; the limits built from them must not drop any request."""
         params = Params()
         for key in params.all_keys():
             default = params.get_default_value(key)
@@ -269,28 +264,27 @@ class TestLongitudinalSafety:
                 params.put(key, default)
         safety = TeslaSafety(SafetyLimits.from_params(params), enable_file_logging=False)
         safety.state.controls_allowed = True
-        safety.state.last_accel_max = 375
         allowed, _ = safety._check_longitudinal_control(self._command(accel))
         assert allowed
 
-    def test_sudden_braking_after_acceleration_is_not_blocked(self):
+    def test_sudden_changes_are_not_blocked(self):
         safety = TeslaSafety()
         safety.state.controls_allowed = True
-        for accel in (0.5, 1.0, 1.5, CarControllerParams.ACCEL_MIN, -1.0, 0.0):
+        for accel in (CarControllerParams.ACCEL_MAX, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX, 0.0, -1.0, 1.0):
             allowed, _ = safety._check_longitudinal_control(self._command(accel))
             assert allowed, accel
-        with pytest.raises(SafetyViolation) as exc_info:
-            safety._check_longitudinal_control(self._command(1.0))
-        assert exc_info.value.violation_type == "accel_rate_limit"
 
-    def test_braking_limit_and_aeb_flag_match_upstream(self):
+    def test_accel_limits_and_aeb_flag_match_upstream(self):
         safety = TeslaSafety()
         safety.state.controls_allowed = True
-        safety.state.last_accel_max = 375
 
         with pytest.raises(SafetyViolation) as exc_info:
             safety._check_longitudinal_control(self._command(CarControllerParams.ACCEL_MIN - 0.04))
         assert exc_info.value.violation_type == "min_accel_limit"
+
+        with pytest.raises(SafetyViolation) as exc_info:
+            safety._check_longitudinal_control(self._command(CarControllerParams.ACCEL_MAX + 0.04))
+        assert exc_info.value.violation_type == "max_accel_limit"
 
         for aeb_event in (1, 2, 3):
             data = bytearray(self._command(-3.0))
