@@ -9,7 +9,7 @@ from exopilot.selfdrive.gridd.lazy_bev import BEV_GRID
 from exopilot.selfdrive.gridd.occupancy import fill_grid_objects
 from exopilot.selfdrive.pathd.grid_hazard import ACTUATOR_S, BRAKE_MS2, FRONT_M, RAMP_S
 from exopilot.tests.test_pathd_process import commanded, feed, pathd, road, speed  # noqa: F401
-from openpilot.selfdrive.controls.controlsd import NORMAL_BRAKE_LIMIT_MS2
+from openpilot.selfdrive.controls.controlsd import PATHD_BRAKE_LIMIT_MS2
 
 DT = 0.05
 
@@ -58,7 +58,7 @@ def levels(out):
 
 
 def test_the_gate_uses_the_braking_that_critical_commands():
-  assert BRAKE_MS2 == -NORMAL_BRAKE_LIMIT_MS2
+  assert BRAKE_MS2 == -PATHD_BRAKE_LIMIT_MS2
 
 
 def test_clear_grid_for_several_hundred_frames(pathd, clock):  # noqa: F811

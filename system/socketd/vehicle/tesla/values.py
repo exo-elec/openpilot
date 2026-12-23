@@ -166,5 +166,3 @@ class CarControllerParams:
   V_EGO_STOPPING = 0.1        # m/s
   V_EGO_STARTING = 0.1        # m/s
   STOPPING_DECEL_RATE = 0.3   # m/s^3
-
-CarControllerParams.ACCEL_MIN_COMFORT = -2.5

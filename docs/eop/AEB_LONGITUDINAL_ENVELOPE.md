@@ -8,23 +8,22 @@ presented as interchangeable comfort, actuator, or emergency-braking limits.
 | Envelope | Current value | Intended meaning |
 |---|---:|---|
 | Cruise speed-profile deceleration | `-1.2 m/s²` | Gentle speed-control bound (`CRUISE_MIN_ACCEL`), not the full lead-following actuator range. |
-| OpenPilot normal-control floor | about `-2.5 m/s²` (Tesla raw `312`) | Research-backed outer comfort boundary for ordinary cruise/following; it is not a routine target. |
-| Explicit collision-mitigation / BrownPanda floor | `-3.48` / `-3.5 m/s²` | Available only after the host marks `DAS_aebEvent=ACTIVE`; BrownPanda remains the independent hardware backstop. This does not establish AEBS compliance. |
+| openpilot braking limit, ordinary driving and AEB | `-3.48 m/s²` (Tesla raw `288`) | Upstream openpilot's Tesla limit (owner, 2026-12-23). An outer limit, not a routine target. This does not establish AEBS compliance. |
+| pathd (camera/path hazards) | `-2.5 m/s²` | Comfort-band limit: these sources have no AEB authority (`controlsd.PATHD_BRAKE_LIMIT_MS2`). |
+| BrownPanda floor | `-3.5 m/s²` | Independent hardware backstop. **Check its firmware before driving**: it must accept raw `288` with `DAS_aebEvent` = 0. |
 | UN Regulation No. 152 emergency-braking demand | at least `5.0 m/s²` | Regulatory AEBS service-brake demand when an imminent collision is detected, subject to the regulation's operating and test conditions. |
 
 ## Where the numbers come from
 
-### `-2.5 m/s²` normal-control boundary
+### Ordinary driving: `-3.48 m/s²`, as upstream
 
-The normal boundary is selected from real-world comfort evidence rather than as
-a percentage of the hardware range. Tesla `DAS_control` encodes zero
-acceleration at raw `375`; raw `312` represents approximately `-2.5 m/s²`.
-The cruise speed profile remains gentler at `-1.2 m/s²`, and the controller
+Until 2026-12-23 ordinary driving stopped at `-2.5 m/s²`, chosen from comfort
+evidence, and only AEB could brake harder, marked with `DAS_aebEvent=ACTIVE`.
+The owner chose upstream openpilot's behaviour: one limit of `-3.48 m/s²`, and
+`DAS_aebEvent` is never sent (opendbc's safety rejects it as well). Tesla
+`DAS_control` encodes zero acceleration at raw `375`; raw `288` is `-3.48 m/s²`.
+The cruise speed profile remains gentle at `-1.2 m/s²`, and the controller
 should request only the braking actually needed.
-
-The retired `-2.8 m/s²` host value came only from taking 80% of the historical
-Tesla/Panda encoded magnitude. It was not an ISO requirement or comfort result
-and is no longer the normal longitudinal policy.
 
 ### `-3.48` / `-3.5 m/s²`
 
@@ -70,7 +69,7 @@ surface adhesion, tyres, vehicle loading, and actuator response.
 ## Required implementation policy
 
 1. Normal cruise must optimize for early, smooth braking and should not treat
-   `-2.5 m/s²` as a target. It is the outer ordinary-control boundary.
+   `-3.48 m/s²` as a target. It is the outer limit.
 2. Corner BLE radar and auxiliary cameras remain advisory-only. They must never
    acquire braking authority. Corner radar also must not originate the canonical
    forward FCW; its short-range roles are BSD, RCW, FCTA and RCTA. Forward FCW
@@ -82,9 +81,7 @@ surface adhesion, tyres, vehicle loading, and actuator response.
    forward 77 GHz radar plus range, closing-speed, confidence, continuity, and
    driver-override checks. TTC is necessary but not sufficient: entry requires
    three continuous radar frames and a physically meaningful required-
-   deceleration result. When the request crosses below `-2.5 m/s²`, the Tesla
-   CAN layer sets `DAS_aebEvent=ACTIVE`; host safety then permits the bounded
-   emergency range down to `-3.48 m/s²`.
+   deceleration result. AEB shares the `-3.48 m/s²` limit with ordinary driving.
 4. Host and BrownPanda limits are independent safety layers. A wider emergency
    envelope must be implemented and validated in both layers; changing only one
    creates an unusable or unsafe command path.

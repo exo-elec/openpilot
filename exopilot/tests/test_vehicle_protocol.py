@@ -1,4 +1,4 @@
-"""Compare the standalone EOP protocol with the pinned former OpenDBC output."""
+"""Compare the standalone EOP protocol with the pinned former OpenDBC output (the AEB flag cleared: openpilot never sends it)."""
 import ast
 import json
 from pathlib import Path
@@ -33,7 +33,7 @@ def test_vehicle_state_matches_reference_over_speed_braking_steering_and_bsd_cha
     assert state.decode(state.can_parsers).to_dict() == case['expected']
 
 
-def test_full_controller_retains_limits_driver_override_counters_and_aeb():
+def test_full_controller_retains_limits_driver_override_and_counters():
   cases = json.loads(Path(__file__).with_name('controller_golden.json').read_text())
   for case in cases:
     cp = car.CarParams.new_message(carFingerprint='TESLA_MODEL_3', flags=case['flags'],
