@@ -10,7 +10,7 @@ presented as interchangeable comfort, actuator, or emergency-braking limits.
 | Cruise speed-profile deceleration | `-1.2 m/s²` | Gentle speed-control bound (`CRUISE_MIN_ACCEL`), not the full lead-following actuator range. |
 | openpilot braking limit, ordinary driving and AEB | `-3.48 m/s²` (Tesla raw `288`) | Upstream openpilot's Tesla limit (owner, 2026-12-23). An outer limit, not a routine target. This does not establish AEBS compliance. |
 | pathd (camera/path hazards) | `-2.5 m/s²` | Comfort-band limit: these sources have no AEB authority (`controlsd.PATHD_BRAKE_LIMIT_MS2`). |
-| BrownPanda floor | `-3.5 m/s²` | Independent hardware backstop. **Check its firmware before driving**: it must accept raw `288` with `DAS_aebEvent` = 0. |
+| BrownPanda floor | `-3.5 m/s²` | Independent hardware backstop. It ignores `DAS_aebEvent`. Per car: Atto 3 does not forward openpilot's speed commands yet, Deepal S05 clamps braking to `-2.0`. |
 | UN Regulation No. 152 emergency-braking demand | at least `5.0 m/s²` | Regulatory AEBS service-brake demand when an imminent collision is detected, subject to the regulation's operating and test conditions. |
 
 ## Where the numbers come from
