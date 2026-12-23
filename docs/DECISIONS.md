@@ -46,4 +46,4 @@ Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's word
 ## Open for Tee
 - Driver activity monitor: below 11 m/s (about 40 km/h) the awareness timer does not run; there is no re-engage
   lockout after repeated final warnings.
-- Brown Panda (TC275) repo: the right name or access is still needed.
+- Atto 3 speed control: the gateway (`exo-elec/TC275_BrownPanda`, `com/BYD_ATTO3`) does not forward it until its scale is calibrated.
