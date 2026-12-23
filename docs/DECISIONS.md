@@ -10,6 +10,8 @@ Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's word
     target, asks for confirmation of a changed limit (30 s, or a gas press) and a gas press suspends it.
   - ALCC on EOP10+: stays unable to steer on its own. Upstream steers only when the safety layer allows it, and EOP10 runs no
     panda process that could report that.
+- Jetlink is retired: "already decided to remove and clean up, no more using". The local checkout is deleted. The design
+  notes PLP v5 follows are in the public `zoompilot/jetlink`.
 - The local `backup/*` and `story/*` branches were deleted at the owner's request, without a backup. Finished local working branches are
   cleaned up; `dev/*` and remote branches are not touched.
 
