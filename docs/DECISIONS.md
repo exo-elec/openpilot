@@ -15,6 +15,7 @@ Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's word
 - The local `backup/*` and `story/*` branches were deleted at the owner's request, without a backup. Finished local working branches are
   cleaned up; `dev/*` and remote branches are not touched.
 - Braking limit, EOP10+: upstream's -3.48 m/s^2 for ordinary driving (was -2.5), and `DAS_aebEvent` is never sent. pathd stays at -2.5.
+  Acceleration limit too: upstream's +2.0 (host safety had 1.6), and no limit on the change between two commands.
 
 ## 2026-12-20
 - nagasware is reference only: "we don't do nagasware, we only reference it to develop openpilot". Its UI ideas

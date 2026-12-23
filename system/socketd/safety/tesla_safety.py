@@ -46,13 +46,9 @@ class SafetyLimits:
     # value that disagrees with the controller only makes this layer drop
     # braking frames. Tesla DAS_control accel is offset-encoded:
     # INACTIVE_ACCEL (375) = 0 m/s², values above = accelerate, below = brake.
-    MAX_ACCEL: int = 415           # ~+1.6 m/s² (Tesla units, offset from 375)
+    MAX_ACCEL: int = 425           # +2.0 m/s², same as upstream
     MIN_ACCEL: int = 288           # -3.48 m/s², same as upstream
     INACTIVE_ACCEL: int = 375      # 0 m/s²
-
-    # Per-frame sanity backstop. Physical jerk is independently checked against
-    # measured sample time by BrownPanda; AEB itself ramps at 4.5 m/s³.
-    MAX_ACCEL_RATE: int = 16
 
     # Timing - 80% of Panda (TIGHTER/faster response)
     HEARTBEAT_TIMEOUT_MS: float = 200.0  # 200ms timeout - 80% of 250ms
@@ -94,8 +90,6 @@ class SafetyState:
     controls_allowed: bool = False
     last_heartbeat_time: float = field(default_factory=time.monotonic)
     last_steering_angle: int = 0
-    last_accel_max: int = 375  # INACTIVE_ACCEL
-    last_accel_min: int = 375  # INACTIVE_ACCEL
 
     # Message counters for validation
     message_counters: dict[int, int] = field(default_factory=dict)
@@ -755,28 +749,12 @@ class TeslaSafety:
                 }
             )
 
-        # Limit sudden increases only. Easing off or braking is never held back: a dropped frame does not update the
-        # reference, so checking reductions too would keep blocking the brake after a hard acceleration.
-        max_delta = raw_accel_max - self.state.last_accel_max
-
-        if max_delta > self.limits.MAX_ACCEL_RATE:
-            raise SafetyViolation(
-                f"Accel max rate {max_delta} exceeds limit {self.limits.MAX_ACCEL_RATE}",
-                "accel_rate_limit",
-                {
-                    'delta': max_delta,
-                    'rate_limit': self.limits.MAX_ACCEL_RATE,
-                }
-            )
+        # No limit on the change between two commands, same as upstream: dropping a command does not make the car smoother.
 
         # Note: there is deliberately no "both accel limits negative" check here
         # (unlike an earlier revision).  Braking commands have BOTH accel_max and
         # accel_min below INACTIVE_ACCEL — that check blocked 100% of braking.
         # opendbc's tesla.h has no equivalent; min/max bounds above are the guard.
-
-        # Update last values
-        self.state.last_accel_max = raw_accel_max
-        self.state.last_accel_min = raw_accel_min
 
         return True, None
 

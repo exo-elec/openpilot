@@ -118,7 +118,7 @@ Tesla CAN → socketd bridge → 'can' topic → vehicle.Car (safety RX processi
 | MAX_STEERING_ANGLE | 270° | 360° | 75% |
 | MAX_STEERING_RATE | 20°/s | 25°/s | 80% |
 | MAX_ANGLE_ERROR | 24° | 30° | 80% |
-| MAX_ACCEL | ~1.6 m/s² | 2.0 m/s² | 80% |
+| MAX_ACCEL | 2.0 m/s² | 2.0 m/s² | Same as upstream openpilot |
 | MIN_ACCEL | -3.48 m/s² | -3.5 m/s² | Same as upstream openpilot, AEB included |
 | HEARTBEAT_TIMEOUT | 200ms | 250ms | 80% |
 | DRIVER_TORQUE | 2.0 Nm | 2.5 Nm | 80% |
