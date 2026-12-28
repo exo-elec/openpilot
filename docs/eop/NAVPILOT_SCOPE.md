@@ -16,14 +16,23 @@ covers it. Do not add new features of these kinds to openpilot.
 | `selfdrive/ui/qt/body.cc` charging | all | upstream's comma body robot screen, not a car feature. |
 | `exopilot/selfdrive/controls/lib/soc.py`, `pathd/soc.py` | EOP10+ | SOC there means Smart Offset Control (lane offset), not state of charge. |
 
-## Moving to NavPilot (EOP10, 01M, 02M)
+## Removed from openpilot (EOP10, 01M, 02M), 2026-12-28
 
-| Item | What it does now | Note |
+The owner answered "change the code now", so these are gone from the code. Git history keeps them.
+
+| Item | What it did | Now |
 |---|---|---|
-| `exopilot/system/obd2d/` (`obd2d.py`, `telemetry.py`, `vehicle_db.py`, `adapters/`) | OBD-II/UDS daemon on SocketCAN, ELM327 command interface for `bluetoothd`, vehicle lookup by VIN. Started `always_run` in `exopilot/system/manager/process_config.py`. | All OBD-II. |
-| `system/bluetoothd/obd_ble.py` | openpilot's own read-only client for a BLE ELM327 dongle. | A BLE ELM327 takes one connection; pair it with NavPilot only. |
-| `system/bluetoothd/spp.py` OBD path | Classic SPP server for third-party OBD scanners. | OBD side only. |
-| `system/bluetoothd/plp_session.py` battery fields | Fills `batterySoc`, `chargingStatus`, `chargingPower`, `rangeRemaining` from the link. | Keep the fields readable if NavPilot sends them; openpilot does not compute them. |
-| `selfdrive/ui/ui.cc` `scene.obd_state` | Shows OBD values such as battery SOC on the UI. | Leave to NavPilot's screen. |
-| `exopilot/selfdrive/adaptd/adaptd.py` | Picks the driving personality and acceleration limits partly from SOC, range and battery/motor temperatures read from OBD. | The driving part stays; its battery inputs would come from NavPilot over PLP instead of openpilot's own OBD. Decide with the owner before changing. |
-| `cereal/services.py`, `common/core_config.py` OBD entries | Service and CPU slot for `obd2d`. | Goes with `obd2d`. |
+| `exopilot/system/obd2d/` | OBD-II/UDS daemon on SocketCAN, ELM327 command interface, vehicle lookup by VIN. | Removed, with its process, CPU slot and import-test entries. |
+| `system/bluetoothd/obd_ble.py` | openpilot's own read-only BLE ELM327 client. | Removed with its `ObdBleDeviceAddr` param and tests. Pair the dongle with NavPilot. |
+| `system/bluetoothd/spp.py` | Classic SPP ELM327 bridge for third-party OBD scanner apps. | Removed with the `SPPEnabled` and `SPPAutoReconnect` settings. `SPPPairedDevice` stays as an empty legacy key the UI still reads. |
+| `obdCommand`, `obdResponse`, `obdState`, `sppStatus` services | Messages between those daemons. | Removed from `cereal/services.py`. The capnp structs stay, so old logs still read. |
+| OBD extras in `vehicle.telemetry` | `plp_session` sent RPM, SOC, temperatures and so on from `obdState`. | No longer sent. Motion fields (standstill, yaw rate) still are. |
+| `obd2` accessory and service | `AccessoryStatus.obd2`, `obd2` in the hello's service list, the `vehicle.obd_setup` handler. | Removed from bluetoothd. The PLP registry still defines the messages; openpilot does not handle them. |
+| UI `scene.obd_state` | Copied `obdState` for the onroad UI. | Removed. 01M/02M Home has no OBD2 pill any more. |
+
+## Kept, fed by NavPilot
+
+| Item | Role |
+|---|---|
+| `system/bluetoothd/plp_session.py` `publish_vehicle_data` | Turns NavPilot's PLP `vehicle.data` (SOC, charging, range, temperatures) into `vehicleData`. |
+| `exopilot/selfdrive/adaptd/adaptd.py` | Picks the driving personality and acceleration limits. Its only input is `vehicleData` from NavPilot; the `obdState` fallback is gone. Without NavPilot it keeps its last profile until the data times out, then uses the default. |
