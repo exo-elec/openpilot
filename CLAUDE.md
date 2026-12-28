@@ -74,6 +74,9 @@ NavPilot architecture (owner, voice call relayed by the main channel, 2026-12-20
   reports the real world back to NavPilot. The direction is toward an HD map.
 - NavPilot does all navigation as an Android app on the T-Box (offline Thailand map, routing, search, guidance,
   about 1 GB inside the APK). openpilot only receives the route ahead; nothing new is installed on openpilot.
+- Scope (2026-12-28): openpilot = driving, plus at most odometer/trip totals. Trip planning, SOC, range, charging
+  planning and all OBD-II features (including reading a BLE ELM327) live in NavPilot. Existing openpilot code for
+  them is marked as moving, not deleted: `docs/eop/NAVPILOT_SCOPE.md`.
 - Workflow files: `AGENTS.md`, `.claude/` (git guard hook, reviewer agent, handoff/merge-forward/peer-review/
   safety-gate skills), `scripts/verify.sh`, `docs/DECISIONS.md`, `docs/handoff/`.
 

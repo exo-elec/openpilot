@@ -10,6 +10,10 @@ it drives the car on the real road and reports what it sees. NavPilot (an
 Android app on the car's T-Box, its own GPS, no Google or phone services) does
 all navigation: maps, routing, search, guidance. openpilot only receives the
 route ahead from NavPilot; nothing for navigation is installed on openpilot.
+Scope (owner, 2026-12-28): openpilot does driving only, plus at most odometer
+and trip totals. Trip planning, battery state of charge, range, charging
+planning and every OBD-II feature belong to NavPilot. Do not add them here;
+the ones still in openpilot are listed in `docs/eop/NAVPILOT_SCOPE.md`.
 
 Four main branches, carried by merge forward `dev/NGP10 -> dev/EOP10 -> dev/01M -> dev/02M`:
 - `dev/NGP10`: base. A Chinese comma 3 clone (no driver camera; driver
