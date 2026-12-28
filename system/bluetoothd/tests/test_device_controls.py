@@ -155,7 +155,7 @@ def test_all_remote_controls_roundtrip_against_real_typed_params(tmp_path):
   A.publish_accessory_status(params, acc)
   params.put(A.ACCESSORY_PARAM, acc)  # sync flush for deterministic immediate read
   loaded = params.get(A.ACCESSORY_PARAM)
-  assert isinstance(loaded, dict) and loaded['radar']['label'] == 'CornerPilot connected (2/2)' and loaded['obd2']['label'] == 'OBD2 not installed'
+  assert isinstance(loaded, dict) and loaded['radar']['label'] == 'CornerPilot connected (2/2)' and 'obd2' not in loaded
 
 
 @pytest.mark.slow

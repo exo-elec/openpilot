@@ -70,19 +70,6 @@ typedef struct UIScene {
   // Speed limit (m/s, 0 = not available) — priority: mapdOut (offline OSM) > navInstruction
   float nav_speed_limit_ms = 0.0f;
 
-  // OBD2 telemetry — plain copies from obdState (safe across sm updates)
-  struct {
-    std::string vehicle_type;
-    float battery_soc = 0.0f;
-    float battery_voltage = 0.0f;
-    float battery_current = 0.0f;
-    float motor_temp = 0.0f;
-    float engine_rpm = 0.0f;
-    float coolant_temp = 0.0f;
-    float fuel_level = 0.0f;
-    int error_codes = 0;
-  } obd_state;
-
   // Voice assistant state — plain copies from voiceState
   struct {
     cereal::VoiceState::VoiceAssistantState state = cereal::VoiceState::VoiceAssistantState::IDLE;

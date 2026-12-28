@@ -196,7 +196,7 @@ void BluetoothUI::refresh() {
   clearDeviceList();
 
   if (!bt_manager->isBluetoothAvailable()) {
-    QLabel *no_bt = new QLabel(tr("NavPilot, CornerPilot & OBD2 radio not available"), this);
+    QLabel *no_bt = new QLabel(tr("NavPilot & CornerPilot radio not available"), this);
     no_bt->setWordWrap(true);
     no_bt->setStyleSheet(QString("font-size: 22px; font-weight: 500; color: %1; padding: 28px 16px;")
                              .arg(theme::TEXT_SECONDARY.name()));
@@ -206,7 +206,7 @@ void BluetoothUI::refresh() {
   }
 
   if (!bt_manager->isBluetoothPowered()) {
-    QLabel *bt_off = new QLabel(tr("NavPilot, CornerPilot & OBD2 radio is turned off"), this);
+    QLabel *bt_off = new QLabel(tr("NavPilot & CornerPilot radio is turned off"), this);
     bt_off->setWordWrap(true);
     bt_off->setStyleSheet(QString("font-size: 22px; font-weight: 600; color: %1; padding: 28px 16px;")
                               .arg(theme::WARNING.name()));
@@ -253,7 +253,7 @@ void BluetoothUI::showDeviceCategories() {
 
   if (bt_manager->seenDevices.isEmpty()) {
     QLabel *no_devices = new QLabel(
-        tr("No accessories found yet.\n\nPut NavPilot, CornerPilot, or an OBD2 adapter into pairing mode to connect."),
+        tr("No accessories found yet.\n\nPut NavPilot or CornerPilot into pairing mode to connect."),
         this);
     no_devices->setWordWrap(true);
     no_devices->setStyleSheet(QString("font-size: 20px; color: %1; padding: 28px 16px;").arg(theme::TEXT_MUTED.name()));

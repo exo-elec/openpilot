@@ -67,20 +67,6 @@ static void update_state(UIState *s) {
   }
   scene.nav_speed_limit_ms = speed_limit_ms;
   
-  // OBD2 telemetry — copy primitives out before sm buffer is recycled
-  if (sm.valid("obdState")) {
-    auto obd = sm["obdState"].getObdState();
-    scene.obd_state.vehicle_type   = obd.getVehicleType();
-    scene.obd_state.battery_soc    = obd.getBatterySoc();
-    scene.obd_state.battery_voltage = obd.getBatteryVoltage();
-    scene.obd_state.battery_current = obd.getBatteryCurrent();
-    scene.obd_state.motor_temp     = obd.getMotorTemp();
-    scene.obd_state.engine_rpm     = obd.getEngineRpm();
-    scene.obd_state.coolant_temp   = obd.getCoolantTemp();
-    scene.obd_state.fuel_level     = obd.getFuelLevel();
-    // scene.obd_state.error_codes    = obd.getErrorCodes();  // EOP: not in ObdState schema
-  }
-
   // Voice assistant state — copy primitives out
   if (sm.valid("voiceState")) {
     auto vs = sm["voiceState"].getVoiceState();
@@ -150,7 +136,7 @@ UIState::UIState(QObject *parent) : QObject(parent) {
     "carParams", "driverMonitoringState", "carState",
     "wideRoadCameraState", "managerState", "selfdriveState", "longitudinalPlan",
     "navInstruction", "navRoute", "liveLocationKalman", "mapdOut",
-    "obdState", "voiceState", "ttsStatus", "micStatus",
+    "voiceState", "ttsStatus", "micStatus",
     "gpsLocation", "gpsLocationExternal",
     "pandaState", "sensorEvents", "alccState",
   });

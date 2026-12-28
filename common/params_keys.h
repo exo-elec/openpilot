@@ -283,11 +283,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"BLERadarCommissionReq", {CLEAR_ON_MANAGER_START, STRING, ""}},
     {"BLERadarPairingOpen", {PERSISTENT, BOOL, "0"}},
     {"BLERadarRoster", {PERSISTENT, STRING, ""}},  // extra corner-radar BLE/WiFi MACs (system/bluetoothd/ble_central.py)
-    {"AccessoryStatus", {CLEAR_ON_MANAGER_START, JSON, ""}},  // unified radar/obd2/phone state (system/bluetoothd/accessory_status.py)
+    {"AccessoryStatus", {CLEAR_ON_MANAGER_START, JSON, ""}},  // unified radar/phone state (system/bluetoothd/accessory_status.py)
     {"CameraView", {CLEAR_ON_MANAGER_START, STRING, "road"}},  // active onroad camera view ("road","wide","side_left","side_right","rear")
     {"DriverSide", {PERSISTENT, STRING, "right"}},  // "left" or "right" (default "right" for RHD; mirrored on 01M/02M)
     {"WideDockCard", {PERSISTENT, STRING, "surround"}},  // 02M dock card choice: "next_turn", "surround", "trip"
-    {"ObdBleDeviceAddr", {PERSISTENT, STRING, ""}},  // paired BLE OBD2 dongle MAC (system/bluetoothd/obd_ble.py)
     {"PlpMapHorizon", {CLEAR_ON_MANAGER_START, STRING, ""}},  // live NavPilot BLE PLP horizon snapshot for MapSpeed fallback
     {"RemoteDisengageRequest", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, BOOL, "0"}},  // one-shot user disengage via NavPilot PLP
     {"MapRegion", {PERSISTENT, STRING, "thailand"}},
@@ -413,10 +412,8 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"SLCOffset6", {PERSISTENT, FLOAT, "0.0"}},
     {"SLCOffset7", {PERSISTENT, FLOAT, "0.0"}},
     {"SOCControllerEnabled", {PERSISTENT, BOOL, "1"}},
-    {"SPPAutoReconnect", {PERSISTENT, BOOL, "1"}},
     {"SPPChannel", {PERSISTENT, INT, "1"}},
     {"SPPDeviceName", {PERSISTENT, STRING, ""}},
-    {"SPPEnabled", {PERSISTENT, BOOL, "0"}},
     {"SPPMaxClients", {PERSISTENT, INT, "3"}},
     {"SPPPairedDevice", {PERSISTENT, STRING, ""}},
     {"SPPRpcRequest", {CLEAR_ON_MANAGER_START, STRING, ""}},

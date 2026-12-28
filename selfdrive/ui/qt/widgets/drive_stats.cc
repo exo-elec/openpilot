@@ -503,7 +503,7 @@ SetupWidget::SetupWidget(QWidget* parent) : QFrame(parent) {
   content_layout->addWidget(features_title);
 
   QStringList features = {
-    tr("• Pair NavPilot, CornerPilot & OBD2 in Settings"),
+    tr("• Pair NavPilot & CornerPilot in Settings"),
     tr("• Control Drive Mode & Settings from NavPilot")
   };
 

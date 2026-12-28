@@ -574,10 +574,9 @@ void SettingsWindow::refreshCategorySubtitles() {
     const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(acc)).object();
     const QString ph = root["phone"].toObject()["label"].toString(tr("NavPilot not paired"));
     const QString rd = root["radar"].toObject()["label"].toString(tr("CornerPilot not installed"));
-    const QString obd = root["obd2"].toObject()["label"].toString(tr("OBD2 not installed"));
-    category_rows[2]->setSubtitle(ph + QString::fromUtf8(" · ") + rd + QString::fromUtf8(" · ") + obd);
+    category_rows[2]->setSubtitle(ph + QString::fromUtf8(" · ") + rd);
   } else {
-    category_rows[2]->setSubtitle(tr("NavPilot, CornerPilot & OBD2 pairing"));
+    category_rows[2]->setSubtitle(tr("NavPilot & CornerPilot pairing"));
   }
 
   // Display summary
@@ -669,7 +668,7 @@ SettingsWindow::SettingsWindow(QWidget *parent) : QFrame(parent) {
   QList<PanelEntry> entries = {
     {QString::fromUtf8("\u2699"), tr("Device"), tr("Calibration, offline maps, software & power"), device},
     {QString::fromUtf8("\u25CE"), tr("WiFi"), tr("Wireless network & hotspot"), networking},
-    {QString::fromUtf8("\u21C4"), tr("Bluetooth"), tr("NavPilot, CornerPilot & OBD2 pairing"), bluetooth_ui},
+    {QString::fromUtf8("\u21C4"), tr("Bluetooth"), tr("NavPilot & CornerPilot pairing"), bluetooth_ui},
     {QString::fromUtf8("\u25B6"), tr("Driving"), tr("Drive mode, steering, lane change & speed"), toggles},
     {QString::fromUtf8("\u25B3"), tr("Safety"), tr("Collision alerts, blind-spot & recording"), new ExoPilotPanel(this, ExoPilotPanel::SAFETY)},
     {QString::fromUtf8("\u2600"), tr("Display"), tr("Brightness, units & driving view"), new ExoPilotPanel(this, ExoPilotPanel::DISPLAY)},

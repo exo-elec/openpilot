@@ -119,7 +119,7 @@ WideDockWidget::WideDockWidget(QWidget *parent) : QFrame(parent) {
   tl->addWidget(turn_secondary_);
   tl->addStretch(1);
 
-  turn_footer_ = new QLabel(tr("NavPilot not paired · CornerPilot not installed · OBD2 not installed"), turn_card);
+  turn_footer_ = new QLabel(tr("NavPilot not paired · CornerPilot not installed"), turn_card);
   turn_footer_->setWordWrap(true);
   turn_footer_->setStyleSheet(QString(
       "QLabel { background-color: %1; color: %2; border: 1px solid %3; "
@@ -324,7 +324,6 @@ void WideDockWidget::refreshAccessoryCorners() {
   const std::string raw = Params().get("AccessoryStatus");
   QString nav_lbl = tr("NavPilot not paired");
   QString summary = tr("CornerPilot not installed");
-  QString obd_lbl = tr("OBD2 not installed");
   QJsonObject corners_obj;
   if (!raw.empty()) {
     const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(raw)).object();
@@ -337,14 +336,10 @@ void WideDockWidget::refreshAccessoryCorners() {
       if (!ro["label"].toString().isEmpty()) summary = ro["label"].toString();
       corners_obj = ro["corners"].toObject();
     }
-    if (root.contains("obd2")) {
-      const QString lbl = root["obd2"].toObject()["label"].toString();
-      if (!lbl.isEmpty()) obd_lbl = lbl;
-    }
   }
   surround_summary_->setText(summary);
   if (turn_footer_) {
-    turn_footer_->setText(nav_lbl + QString::fromUtf8(" · ") + summary + QString::fromUtf8(" · ") + obd_lbl);
+    turn_footer_->setText(nav_lbl + QString::fromUtf8(" · ") + summary);
   }
 
   static const std::array<std::pair<const char *, const char *>, 4> kCornerDefs = {{
