@@ -2,6 +2,13 @@
 
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
+## 2026-12-28
+- OBD: "pull data from BLE direct connect with ELM327 via BLE and decode here [NavPilot] instead of decode at openpilot;
+  we will use a general Chinese ELM327". NavPilot connects to the dongle and decodes OBD itself. openpilot keeps its
+  read-only BLE OBD2 client (EOP10+, `system/bluetoothd/obd_ble.py`) but does not need it: a BLE ELM327 takes one
+  connection at a time, so pair the dongle with NavPilot only and leave it unpaired in openpilot (openpilot then shows
+  "OBD2 not installed"). OBD values that openpilot sends in `vehicle.telemetry` extras simply stay absent.
+
 ## 2026-12-23
 - EOP10 longitudinal gains: "set as fit properly openpilot behaviour". Uses upstream openpilot's Tesla values (`card.py`).
 - Three open questions of the 2026-12-23 handoff: "follow openpilot style". Applied on EOP10+ as:
