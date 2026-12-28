@@ -98,7 +98,6 @@ private:
   QTimer *timer = nullptr;
   QPushButton *phone_pill = nullptr;
   QPushButton *radar_pill = nullptr;
-  QPushButton *obd_pill = nullptr;
   QLabel *temp_pill = nullptr;
   ElidedLabel *date = nullptr;
   ElidedLabel *version = nullptr;

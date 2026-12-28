@@ -90,7 +90,7 @@ QuickShadeOverlay::QuickShadeOverlay(QWidget *parent) : QFrame(parent) {
                            .arg(theme::TEXT_PRIMARY.name()));
   head->addWidget(title);
 
-  status_summary = new QLabel(tr("NavPilot not paired · CornerPilot not installed · OBD2 not installed"), sheet);
+  status_summary = new QLabel(tr("NavPilot not paired · CornerPilot not installed"), sheet);
   status_summary->setStyleSheet(QString("font-size: 16px; font-weight: 500; color: %1; background: transparent;")
                                     .arg(theme::TEXT_MUTED.name()));
   head->addWidget(status_summary, 1);
@@ -271,7 +271,6 @@ void QuickShadeOverlay::refreshStatusChips() {
   const std::string raw = params.get("AccessoryStatus");
   QString phone = tr("NavPilot not paired");
   QString radar = tr("CornerPilot not installed");
-  QString obd = tr("OBD2 not installed");
   if (!raw.empty()) {
     const QJsonObject root = QJsonDocument::fromJson(QByteArray::fromStdString(raw)).object();
     if (root.contains("phone")) {
@@ -282,12 +281,8 @@ void QuickShadeOverlay::refreshStatusChips() {
       const QString lbl = root["radar"].toObject()["label"].toString();
       if (!lbl.isEmpty()) radar = lbl;
     }
-    if (root.contains("obd2")) {
-      const QString lbl = root["obd2"].toObject()["label"].toString();
-      if (!lbl.isEmpty()) obd = lbl;
-    }
   }
-  status_summary->setText(phone + QString::fromUtf8("  \u00B7  ") + radar + QString::fromUtf8("  \u00B7  ") + obd);
+  status_summary->setText(phone + QString::fromUtf8("  \u00B7  ") + radar);
 }
 
 void QuickShadeOverlay::refresh() {
@@ -538,8 +533,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
 
   phone_pill = new QPushButton(tr("NavPilot not paired"), this);
   radar_pill = new QPushButton(tr("CornerPilot not installed"), this);
-  obd_pill = new QPushButton(tr("OBD2 not installed"), this);
-  for (QPushButton *pill : {phone_pill, radar_pill, obd_pill}) {
+  for (QPushButton *pill : {phone_pill, radar_pill}) {
     pill->setFixedHeight(38);
     pill->setCursor(Qt::PointingHandCursor);
     QObject::connect(pill, &QPushButton::clicked, this, [this]() { emit openSettings(0, "BluetoothPanel"); });
@@ -626,7 +620,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
       // 02M (1600x600): truly symmetric 3-column wide row (Trip | Ready Hero | NavPilot)
       hero_layout->addStretch(1);
       auto *gesture_hint = new QLabel(
-          tr("Pair NavPilot, CornerPilot, or an OBD2 dongle anytime in Settings."), hero_card);
+          tr("Pair NavPilot or CornerPilot anytime in Settings."), hero_card);
       gesture_hint->setWordWrap(true);
       gesture_hint->setStyleSheet(QString("font-size: 15px; color: %1; background: transparent;")
                                       .arg(theme::TEXT_MUTED.name()));
@@ -748,7 +742,7 @@ OffroadHome::OffroadHome(QWidget *parent) : QFrame(parent) {
       QObject::connect(b, &QPushButton::clicked, this, [this, panel]() { emit openSettings(0, panel); });
       al->addWidget(b);
     };
-    addShortcut(tr("Pair NavPilot, CornerPilot && OBD2"), "BluetoothPanel", theme::Control::PRIMARY);
+    addShortcut(tr("Pair NavPilot && CornerPilot"), "BluetoothPanel", theme::Control::PRIMARY);
     addShortcut(tr("Driving && Speed Controls"), "DrivingPanel", theme::Control::SECONDARY);
     addShortcut(tr("Display && Brightness"), "DisplayPanel", theme::Control::SECONDARY);
     al->addStretch(1);
@@ -946,7 +940,6 @@ void OffroadHome::refreshAccessoryStatus() {
   const std::string raw = params.get("AccessoryStatus");
   QString phone_label = tr("NavPilot not paired"), phone_state = "not_paired";
   QString radar_label = tr("CornerPilot not installed"), radar_state = "not_installed";
-  QString obd_label = tr("OBD2 not installed"), obd_state = "not_installed";
   QJsonObject corners_obj;
 
   if (!raw.empty()) {
@@ -962,11 +955,6 @@ void OffroadHome::refreshAccessoryStatus() {
       if (!o["state"].toString().isEmpty()) radar_state = o["state"].toString();
       corners_obj = o["corners"].toObject();
     }
-    if (root.contains("obd2")) {
-      const QJsonObject o = root["obd2"].toObject();
-      if (!o["label"].toString().isEmpty()) obd_label = o["label"].toString();
-      if (!o["state"].toString().isEmpty()) obd_state = o["state"].toString();
-    }
   } else if (params.getBool("NavPilotPaired")) {
     phone_label = tr("NavPilot searching");
     phone_state = "searching";
@@ -974,7 +962,6 @@ void OffroadHome::refreshAccessoryStatus() {
 
   styleStatusPill(phone_pill, phone_label, phone_state);
   styleStatusPill(radar_pill, radar_label, radar_state);
-  styleStatusPill(obd_pill, obd_label, obd_state);
 
   static const std::array<std::pair<const char *, const char *>, 4> kCorners = {{
       {"FL", "Front Left"}, {"FR", "Front Right"}, {"RL", "Rear Left"}, {"RR", "Rear Right"},
