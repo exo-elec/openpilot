@@ -195,11 +195,6 @@ class PlpGATT:
             return False
         return self.companion.send_perception_scene(self.session, payload)
 
-    def send_obd_status(self, payload: dict) -> bool:
-        if self.companion is None:
-            return False
-        return self.companion.send_obd_status(self.session, payload)
-
     def send_setting_changed(self, control_id: str, value: object, source: str = 'device') -> bool:
         if self.companion is None:
             return False

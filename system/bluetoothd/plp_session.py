@@ -81,9 +81,9 @@ class PlpSession:
 
         # ONE pm/sm for the whole process — msgq rejects multiple publishers
         if messaging:
-            self.pm = messaging.PubMaster(['obdCommand', 'voiceCommandRequest', 'vehicleData'])
+            self.pm = messaging.PubMaster(['voiceCommandRequest', 'vehicleData'])
             self.sm = messaging.SubMaster([
-                'carState', 'obdState', 'livePose',
+                'carState', 'livePose',
                 'selfdriveState', 'controlsState',
                 'blindSpotAlert', 'radar2d', 'radarCornerTracks',
             ])
@@ -248,38 +248,13 @@ class PlpSession:
             return
         self.sm.update(0)
 
-        if self.sm.updated['carState'] or self.sm.updated.get('obdState'):
+        if self.sm.updated['carState']:
             try:
                 cs = self.sm['carState']
                 if self.sm.updated['carState']:
                     self._update_parked(cs)
-                obd = self.sm['obdState'] if self.sm.updated.get('obdState') else None
+                # OBD-II values are NavPilot's own (docs/DECISIONS.md 2026-12-28); none are sent from here.
                 extra: dict = {}
-                if obd is not None and obd.obdConnected:
-                    if obd.engineRpm > 0:
-                      extra['engineRpm']      = round(obd.engineRpm, 1)
-                    if obd.coolantTemp > -40:
-                      extra['coolantTemp']    = round(obd.coolantTemp, 1)
-                    if obd.fuelLevel >= 0:
-                      extra['fuelLevel']      = round(obd.fuelLevel, 1)
-                    if obd.throttlePos >= 0:
-                      extra['throttlePos']    = round(obd.throttlePos, 1)
-                    if obd.odometer > 0:
-                      extra['odometer']       = round(obd.odometer, 1)
-                    if obd.batterySoc >= 0:
-                      extra['batterySoc']     = round(obd.batterySoc, 1)
-                    if obd.batteryVoltage > 0:
-                      extra['batteryVoltage'] = round(obd.batteryVoltage, 1)
-                    if obd.batteryCurrent != 0:
-                      extra['batteryCurrent'] = round(obd.batteryCurrent, 1)
-                    if obd.batteryTempMax > -40:
-                      extra['batteryTempMax'] = round(obd.batteryTempMax, 1)
-                    if obd.rangeRemaining > 0:
-                      extra['rangeRemaining'] = round(obd.rangeRemaining, 1)
-                    if obd.motorTemp > -40:
-                      extra['motorTemp']      = round(obd.motorTemp, 1)
-                    if obd.inverterTemp > -40:
-                      extra['inverterTemp']   = round(obd.inverterTemp, 1)
                 extra.update(motion_fields(standstill=bool(getattr(cs, 'standstill', False)),
                                            monotonic_ms=int(time.monotonic() * 1000),
                                            **self._yaw_rate()))

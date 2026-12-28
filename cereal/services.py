@@ -156,16 +156,12 @@ _services: dict[str, tuple] = {
   "livestreamRearRightEncodeData": (False, 20.),
 
   # OBD2 / PLP
-  "obdCommand": (False, 0.),           # SPP/GATT → obd2d
-  "obdResponse": (False, 0.),          # obd2d → SPP
-  "obdState": (True, 2., 10),          # Periodic OBD state (RPM, speed, temps)
   "adaptiveDrivingState": (True, 2., 10),   # Adaptive driving params from adaptd
   "vehicleData": (True, 2., 10),            # Interpreted OBD from NavPilot (PLP v5)
   "voiceCommandRequest": (False, 0.),       # bluetoothd → voice pipeline
 
   # Bluetooth SPP services
   # NOTE: HFP removed - both projects use SPP-only with I2S speaker
-  "sppStatus": (True, 1., 1),     # SPP connection status
 
   # ExoPilot Hailo AI Detection Services (monod)
   "monoDetections": (True, 20., 5),    # Multi-camera YOLO detections

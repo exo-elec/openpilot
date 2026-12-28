@@ -131,7 +131,6 @@ procs = [
   PythonProcess("inferenced", "system.inferenced.inferenced", always_run),  # Centralized compute HAL
   PythonProcess("subscribed", "system.subscribed.subscribed", always_run),  # EOP: NavPilot subscription & hardware auth
   PythonProcess("bluetoothd", "system.bluetoothd.bluetoothd", always_run),
-  PythonProcess("obd2d", "exopilot.system.obd2d.obd2d", always_run),
   PythonProcess("adaptd", "exopilot.selfdrive.adaptd.adaptd", always_run),
 
   # Audio output (local alert tones only; language voice handled by Azure server)

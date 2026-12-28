@@ -40,12 +40,13 @@ start, and where BLE and BLE-only PLP v5 start**, with the **stock openpilot lay
 colours only (`selfdrive/ui/qt/palette.h`). RKNN `monod` (`exopilot/selfdrive/monod/rknn.py`
 + pure ranging/light helpers in `monod.py`), stereo/`gridd`/`surfaced`, `pathd` (`SharedPathdHost`,
 `CutInSpeed`, `DPP`, `RuleChannelConsumer`, `TLSC`), `AEB` (stereo-camera verified here, never
-mono-only on Comma 3), BLE devices (`CornerPilot`, read-only BLE ELM327 `OBD2` dongle),
+mono-only on Comma 3), BLE devices (`CornerPilot`; OBD-II moved to NavPilot 2026-12-28),
 and BLE PLP v5 companion control (`plp_gatt.py`, `plp_session.py`, `exopilot/system/plp/`,
 `system/bluetoothd/device_controls.py`, `accessory_status.py`) start here; `dev/NGP10` is the
 comma 3 Chestnut eGPU + Comma-3 add-ons jig with no BLE, no PLP, no `monod`/`gridd`/`pathd`,
 and no stereo/side-camera ADAS, and `dev/01M` / `dev/02M` are UX/UI only. openpilot is the
-product; NavPilot, CornerPilot, and OBD2 are accessories, all connected to openpilot. Read
+product; NavPilot and CornerPilot are accessories, all connected to openpilot (an ELM327
+OBD2 dongle pairs with NavPilot, which reads and decodes it). Read
 `docs/BRANCH_PURPOSES.md` for every branch's purpose and limits, and work on the
 lineage branches directly.
 
@@ -157,9 +158,7 @@ offset added to a y-right path), SOC (read `yRel` as right),
 | `common/core_config.py` | CPU affinity mapping |
 | `system/bluetoothd/plp_gatt.py` | BLE GATT server (PLP v5 over BLE, NavPilot companion link) |
 | `system/bluetoothd/device_controls.py` | Authoritative `device.setting_set` / `setting_changed` ↔ typed `Params` bridge |
-| `system/bluetoothd/obd_ble.py` | Read-only BLE ELM327 OBD2 dongle helpers & state machine |
-| `system/bluetoothd/accessory_status.py` | Unified CornerPilot/OBD2/NavPilot status (`AccessoryStatus` param) |
-| `system/bluetoothd/spp.py` | Classic SPP server (RFCOMM, third-party OBD scanners) |
+| `system/bluetoothd/accessory_status.py` | Unified CornerPilot/NavPilot status (`AccessoryStatus` param) |
 | `selfdrive/adaptd/adaptd.py` | Adaptive driving daemon (renamed from elm327d) |
 
 ## Branch model
