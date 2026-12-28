@@ -43,7 +43,6 @@ CRITICAL_DAEMONS = [
     "exopilot.selfdrive.navigation.nav_voice",
     "exopilot.selfdrive.surfaced.surfaced",
     "selfdrive.soundd.soundd",
-    "exopilot.system.obd2d.obd2d",
     "exopilot.system.recordd.recordd",
     "exopilot.selfdrive.tripd.keys",
     # Vehicle interface & adaptive driving

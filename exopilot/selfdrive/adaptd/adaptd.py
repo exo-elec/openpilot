@@ -5,14 +5,13 @@ Receives interpreted OBD VehicleData from NavPilot via BLE PLP v5,
 computes adaptive driving profiles (personality, accel limits),
 and publishes adaptiveDrivingState for controlsd/selfdrived.
 
-Architecture (clean separation):
-    obd2d ──(raw OBD, NO interpretation)──> BLE ──> NavPilot
-    NavPilot ──(interprets Mode 22 PIDs)──> BLE PLP v5 ──> bluetoothd PlpSession
+Architecture (docs/DECISIONS.md 2026-12-28: OBD-II is NavPilot's own):
+    ELM327 dongle ──BLE──> NavPilot (reads and decodes OBD, Mode 22 PIDs)
+    NavPilot ──(vehicle.data, PLP v5 over BLE)──> bluetoothd PlpSession
     bluetoothd ──(vehicleData)──> adaptd ──(adaptiveDrivingState)──> controlsd
 
-Design principle: obd2d does ZERO interpretation. All PID decoding, proprietary
-Mode 22 parsing, and vehicle-specific logic lives in NavPilot (subscription).
-adaptd ONLY consumes vehicleData from NavPilot — never from obd2d.
+openpilot reads no OBD itself. With NavPilot not connected, adaptd holds its last
+profile until the data times out, then falls back to the default profile.
 """
 from __future__ import annotations
 
@@ -253,38 +252,10 @@ class AdaptD:
 
     if messaging:
       self.pm = messaging.PubMaster(['adaptiveDrivingState'])
-      self.sm = messaging.SubMaster(['vehicleData', 'obdState'], frequency=int(1 / DT_CTRL))
+      self.sm = messaging.SubMaster(['vehicleData'], frequency=int(1 / DT_CTRL))
     else:
       self.pm = None
       self.sm = None
-
-  def _obd_state_to_vehicle_data(self, obd) -> VehicleData:
-    """Convert obdState to VehicleData for fallback adaptation.
-
-    obd2d provides basic Mode 01 PIDs. We map what we have; missing
-    fields stay at sentinel values so the computer ignores them.
-    """
-    vd = VehicleData.new_message()
-    vd.valid = obd.obdConnected
-    vd.batterySoc = obd.batterySoc if obd.batterySoc >= 0 else -1.0
-    vd.batteryVoltage = obd.batteryVoltage if obd.batteryVoltage > 0 else -1.0
-    vd.batteryCurrent = obd.batteryCurrent if obd.batteryCurrent != 0 else 0.0
-    vd.batteryTempMax = obd.batteryTempMax if obd.batteryTempMax > -40 else -273.0
-    vd.batteryTempMin = obd.batteryTempMin if obd.batteryTempMin > -40 else -273.0
-    vd.rangeRemaining = obd.rangeRemaining if obd.rangeRemaining > 0 else -1.0
-    vd.motorTemp = obd.motorTemp if obd.motorTemp > -40 else -273.0
-    vd.inverterTemp = obd.inverterTemp if obd.inverterTemp > -40 else -273.0
-    vd.engineRpm = obd.engineRpm if obd.engineRpm > 0 else -1.0
-    vd.coolantTemp = obd.coolantTemp if obd.coolantTemp > -40 else -273.0
-    vd.throttlePos = obd.throttlePos if obd.throttlePos >= 0 else -1.0
-    vd.engineLoad = obd.engineLoad if obd.engineLoad >= 0 else -1.0
-    vd.fuelLevel = obd.fuelLevel if obd.fuelLevel >= 0 else -1.0
-    vd.vehicleSpeed = obd.vehicleSpeed if obd.vehicleSpeed >= 0 else -1.0
-    vd.odometer = obd.odometer if obd.odometer > 0 else -1.0
-    vd.vin = obd.vin
-    vd.vehicleType = obd.vehicleType
-    vd.timestamp = int(time.time() * 1e9)  # noqa: TID251
-    return vd
 
   def _refresh_params(self) -> None:
     """Refresh daemon params."""
@@ -341,9 +312,6 @@ class AdaptD:
 
     if self.sm and self.sm.updated['vehicleData']:
       vd = self.sm['vehicleData']
-    elif self.sm and self.sm.updated['obdState']:
-      # Fallback: use obd2d's basic OBD data when NavPilot isn't connected
-      vd = self._obd_state_to_vehicle_data(self.sm['obdState'])
 
     if vd is not None:
       self._last_data_time = time.monotonic()

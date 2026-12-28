@@ -258,9 +258,8 @@ def test_callback_runtime_error_returns_internal_error_without_killing_session()
   assert len(info_replies) == 1 and info_replies[0].kind == R.KIND_RESPONSE
 
 
-def test_setting_set_obd_setup_and_radar_roster_commission_roundtrip():
+def test_setting_set_and_radar_roster_commission_roundtrip():
   from exopilot.system.plp.companion import apply_radar_commission_to_params, apply_radar_roster_to_params
-  from openpilot.system.bluetoothd.obd_ble import ObdBleManager
 
   store: dict[str, str] = {}
 
@@ -272,7 +271,6 @@ def test_setting_set_obd_setup_and_radar_roster_commission_roundtrip():
       store[k] = v
 
   params = _FakeParams()
-  obd = ObdBleManager(params=params)
   parked = [False]
   applied: list[tuple[str, object]] = []
 
@@ -282,7 +280,6 @@ def test_setting_set_obd_setup_and_radar_roster_commission_roundtrip():
     enable_drive=True,
     enable_perception=True,
     on_setting_set=lambda cid, val: (applied.append((cid, val)) or val),
-    on_obd_setup=lambda payload, is_parked: obd.handle_setup(payload, parked=is_parked),
     on_radar_roster=lambda cmd: apply_radar_roster_to_params(params, cmd),
     on_radar_commission=lambda cmd, is_parked: apply_radar_commission_to_params(params, cmd, parked=is_parked),
     is_parked=lambda: parked[0],
@@ -291,11 +288,9 @@ def test_setting_set_obd_setup_and_radar_roster_commission_roundtrip():
     comp,
     (('core', 1, 1), ('device', 1, 1), ('vehicle', 1, 1), ('drive', 1, 1), ('perception', 1, 1)),
   )
-  got_set, got_chg, got_obd, got_obd_st, got_roster, got_comm, got_scene = [], [], [], [], [], [], []
+  got_set, got_chg, got_roster, got_comm, got_scene = [], [], [], [], []
   phone.on('device.setting_set', got_set.append)
   phone.on('device.setting_changed', got_chg.append)
-  phone.on('vehicle.obd_setup', got_obd.append)
-  phone.on('vehicle.obd_status', got_obd_st.append)
   phone.on('perception.radar_roster', got_roster.append)
   phone.on('perception.radar_commission', got_comm.append)
   phone.on('perception.scene', got_scene.append)
@@ -308,18 +303,12 @@ def test_setting_set_obd_setup_and_radar_roster_commission_roundtrip():
   phone.send(Message(R.KIND_REQUEST, ss.service, ss.message, b'{"id":"driver_side","value":"left"}', CH_INTERACTIVE, ENC_JSON, request_id=41))
   assert json.loads(got_set[-1].payload)['reason'] == 'parked_only'
 
-  # While parked: driver_side accepted, OBD pair accepted, radar commission accepted
+  # While parked: driver_side accepted, radar commission accepted
   parked[0] = True
   phone.send(Message(R.KIND_REQUEST, ss.service, ss.message, b'{"id":"driver_side","value":"left"}', CH_INTERACTIVE, ENC_JSON, request_id=42))
   assert json.loads(got_set[-1].payload)['accepted'] is True
   assert comp.send_setting_changed(device, 'driver_side', 'left') is True
   assert json.loads(got_chg[-1].payload) == {'id': 'driver_side', 'value': 'left', 'source': 'device'}
-
-  obd_req = R.BY_NAME['vehicle.obd_setup']
-  phone.send(Message(R.KIND_REQUEST, obd_req.service, obd_req.message, b'{"action":"pair","address":"AA:BB:CC:DD:EE:11"}', CH_INTERACTIVE, ENC_JSON, request_id=43))
-  assert json.loads(got_obd[-1].payload)['ok'] is True
-  assert comp.send_obd_status(device, obd.status_payload()) is True
-  assert json.loads(got_obd_st[-1].payload)['address'] == 'AA:BB:CC:DD:EE:11'
 
   rr = R.BY_NAME['perception.radar_roster']
   phone.send(Message(R.KIND_REQUEST, rr.service, rr.message, b'{"action":"add","address":"B4:35:22:AA:BB:CC"}', CH_INTERACTIVE, ENC_JSON, request_id=44))

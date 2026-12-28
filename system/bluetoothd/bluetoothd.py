@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Bluetooth daemon for OpenPilot.
 
-Manages Classic SPP (RFCOMM, ELM327 passthrough for third-party OBD scanner
-apps) and PLP v5 over BLE GATT (NavPilot, the device's sole companion app)
-simultaneously.
+Manages PLP v5 over BLE GATT (NavPilot, the device's sole companion app) and the
+CornerPilot BLE radar link. OBD-II, including any ELM327 dongle, is NavPilot's own
+(docs/DECISIONS.md 2026-12-28).
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ except ImportError:
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.system.bluetoothd import spp, pairing_agent, plp_session, ble_central, plp_gatt, obd_ble, accessory_status, device_controls
+from openpilot.system.bluetoothd import pairing_agent, plp_session, ble_central, plp_gatt, accessory_status, device_controls
 from openpilot.system.hardware import HARDWARE
 from exopilot.system.plp.companion import (
     CompanionHandlers,
@@ -64,7 +64,7 @@ def _set_adapter_discoverable(bus: dbus.Bus, discoverable: bool = True,
 
 
 class BluetoothD:
-    """Main Bluetooth daemon — Classic SPP + BLE GATT simultaneously."""
+    """Main Bluetooth daemon — PLP v5 over BLE GATT and the CornerPilot BLE link."""
 
     def __init__(self):
         self.params = Params()
@@ -83,7 +83,6 @@ class BluetoothD:
         # BLE central for CornerPilot side radars — self-gates on BluetoothRadarEnabled.
         # Created BEFORE the session so pairing/roster/commissioning requests resolve against it.
         self.ble_central = ble_central.BLECentral(params=self.params)
-        self.obd_ble = obd_ble.ObdBleManager(params=self.params)
         self._last_accessory_fingerprint: tuple | None = None
         self._last_settings_snapshot: dict[str, object] | None = None
 
@@ -101,7 +100,7 @@ class BluetoothD:
                 hardware=HARDWARE.get_device_type(),
                 requires_pairing=True,
                 is_paired=True,
-                supported_services=('telemetry', 'adaptiveDriving', 'settings', 'obd2', 'radar'),
+                supported_services=('telemetry', 'adaptiveDriving', 'settings', 'radar'),
             )
             info['parked'] = _is_parked()
             info['settings'] = device_controls.read_settings_snapshot(self.params)
@@ -137,12 +136,6 @@ class BluetoothD:
                 cloudlog.warning(f'bluetoothd: direct radar commissioning failed ({e}); queueing')
             return apply_radar_commission_to_params(self.params, cmd, parked=parked)
 
-        def _on_obd_setup(payload: dict, parked: bool) -> dict:
-            res = self.obd_ble.handle_setup(payload, parked=parked)
-            self.plp_gatt.send_obd_status(self.obd_ble.status_payload())
-            self._publish_accessory_status(force=True)
-            return res
-
         def _on_setting_set(control_id: str, value: object) -> object:
             applied = device_controls.apply_setting(
                 self.params,
@@ -155,7 +148,7 @@ class BluetoothD:
             return applied
 
         # PLP v5 over BLE on its own GATT service — NavPilot's sole companion link.
-        # Covers NavPilot remote controls, CornerPilot side radars, and BLE OBD2 dongle.
+        # Covers NavPilot remote controls and CornerPilot side radars. OBD-II is NavPilot's own (DECISIONS 2026-12-28).
         plp_companion = CompanionHandlers(
             hardware=HARDWARE.get_device_type(),
             requires_pairing=True,
@@ -169,7 +162,6 @@ class BluetoothD:
             on_radar_roster=_on_radar_roster,
             on_radar_commission=_on_radar_commission,
             on_vehicle_data=lambda data: self._session.publish_vehicle_data(data),
-            on_obd_setup=_on_obd_setup,
             on_setting_set=_on_setting_set,
             is_parked=_is_parked,
         )
@@ -179,20 +171,17 @@ class BluetoothD:
         # ONE shared session — ensures a single PubMaster per service in this process
         self._session = plp_session.PlpSession(params=self.params, ble_central=self.ble_central, plp_sink=self.plp_gatt)
 
-        self.sppd  = spp.SPPD(params=self.params, session=self._session)
         self._pairing_agent = None
 
     def _build_accessory_snapshot(self) -> dict:
         installed = len(self.ble_central.pairs_dump())
         reporting = self.ble_central.reporting_corner_count() if self.ble_central.enabled else 0
-        obd_st = self.obd_ble.status_payload()
         phone_paired = bool(self.params.get_bool('NavPilotPaired'))
         phone_connected = self.plp_gatt.is_connected()
         return accessory_status.build_accessory_status(
             radar_enabled=self.ble_central.enabled,
             radar_installed_corners=installed,
             radar_reporting_corners=reporting,
-            obd_status=obd_st,
             phone_paired=phone_paired,
             phone_connected=phone_connected,
         )
@@ -201,7 +190,6 @@ class BluetoothD:
         snap = self._build_accessory_snapshot()
         fingerprint = (
             snap['radar']['state'], snap['radar']['installed'], snap['radar']['reporting'],
-            snap['obd2']['state'],
             snap['phone']['state'],
         )
         if force or fingerprint != self._last_accessory_fingerprint:
@@ -256,9 +244,6 @@ class BluetoothD:
         self._session.start()
         cloudlog.info('bluetoothd: PLP session started')
 
-        # Start Classic SPP (RFCOMM) — ELM327 passthrough for third-party OBD scanner apps
-        self.sppd.run()
-        cloudlog.info('bluetoothd: SPP started')
 
         # Start PLP v5 over BLE — NavPilot's only companion link
         if self.bus:
@@ -297,7 +282,6 @@ class BluetoothD:
         self.plp_gatt.stop()
         self.ble_central.stop()
         pairing_agent.unregister_agent(self._pairing_agent)
-        self.sppd.stop()
         if self._glib_loop:
             self._glib_loop.quit()
         cloudlog.info('bluetoothd: stopped')

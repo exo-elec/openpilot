@@ -103,7 +103,6 @@ DAEMON_CORE_TYPE = {
     # Communication / Subscription
     "bluetoothd": CORE_LITTLE,  # BLE/Phone
     "subscribed": CORE_LITTLE,  # NavPilot subscription & hardware auth
-    "obd2d": CORE_LITTLE,       # OBD2 bridge for bluetoothd
 
     # UI
     "ui": CORE_LITTLE,          # Display UI

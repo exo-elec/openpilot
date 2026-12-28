@@ -49,7 +49,6 @@ MODULES=(
     "exopilot/selfdrive/gridd/lazy_bev.py"
     "system/socketd/socketd.py"
     "system/bluetoothd/bluetoothd.py"
-    "exopilot/system/obd2d/obd2d.py"
 )
 
 for module in "${MODULES[@]}"; do
@@ -73,7 +72,6 @@ IMPORTS=(
     "exopilot.selfdrive.pathd.blindspot:check_lane_change_safety"
     "exopilot.selfdrive.pathd.path_corridor_fusion:fuse_corridor_boundaries"
     "exopilot.selfdrive.gridd.lazy_bev:LazyBEV"
-    "exopilot.system.obd2d.obd2d:OBD2SocketCANBridge"
 )
 
 for import_str in "${IMPORTS[@]}"; do
