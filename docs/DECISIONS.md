@@ -3,6 +3,8 @@
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
 ## 2026-12-28
+- OBD code: "change the code now". obd2d, the BLE ELM327 client, the SPP ELM327 bridge and their services,
+  params and UI were removed from EOP10/01M/02M. adaptd takes battery values only from NavPilot. `docs/eop/NAVPILOT_SCOPE.md`.
 - Scope: "trip plan, SOC, range, charging planning and the OBD2 features all go to NavPilot; openpilot focuses only on
   driving, or at most odometer and trip". Nothing is deleted yet; what is in openpilot today is listed, marked as
   moving, in `docs/eop/NAVPILOT_SCOPE.md`.
