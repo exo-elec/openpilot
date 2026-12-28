@@ -3,6 +3,9 @@
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
 ## 2026-12-28
+- Scope: "trip plan, SOC, range, charging planning and the OBD2 features all go to NavPilot; openpilot focuses only on
+  driving, or at most odometer and trip". Nothing is deleted yet; what is in openpilot today is listed, marked as
+  moving, in `docs/eop/NAVPILOT_SCOPE.md`.
 - OBD: "pull data from BLE direct connect with ELM327 via BLE and decode here [NavPilot] instead of decode at openpilot;
   we will use a general Chinese ELM327". NavPilot connects to the dongle and decodes OBD itself. openpilot keeps its
   read-only BLE OBD2 client (EOP10+, `system/bluetoothd/obd_ble.py`) but does not need it: a BLE ELM327 takes one
