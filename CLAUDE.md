@@ -2,6 +2,11 @@
 
 # CLAUDE.md
 
+## How to work (owner, 2026-12-29)
+The five rules are in `AGENTS.md` (imported above): size tiers, Tee's plan approval only for code
+that moves the car, a read-only reviewer that never weakens tests, stop after 3 failed fix rounds,
+and a handoff at about 60% context.
+
 Guidance for Claude Code when working on this openpilot fork.
 
 ## Before you claim or resume work
