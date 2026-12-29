@@ -54,6 +54,17 @@ in `docs/DECISIONS.md` so nobody asks twice.
 7. New shared code goes on `dev/NGP10` first; `exopilot/tools/lineage.py`
    fails if a portable NGP10 file is edited on a later branch.
 
+## How to work (owner, 2026-12-29)
+1. Size: a 1-2 line fix is done directly. Bigger work gets a short plan first (a few lines in the
+   handoff or the chat), to save credits.
+2. Tee approves the plan before coding only for code that moves the car: opendbc/panda safety,
+   control and actuation limits, driver monitoring, and commands from NavPilot to openpilot.
+   Everything else keeps going without asking.
+3. The reviewer is read-only and never deletes, skips or weakens a test to make it pass.
+4. Circuit breaker: after 3 failed fix rounds on the same problem, stop, write the handoff
+   (what was tried, what failed, the next idea) and move on.
+5. Context: at about 60% of the context window, write the handoff and continue in a fresh session.
+
 ## Review
 Before merging forward, a fresh-context reviewer (subagent `reviewer`, or
 the `peer-review` skill) checks the diff. Approve when it clearly improves
