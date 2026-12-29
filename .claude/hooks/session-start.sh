@@ -14,4 +14,6 @@ if [ -n "$LATEST" ]; then
   head -60 "$LATEST"
 fi
 echo "== Run the resume-work skill before editing code."
+SK=$(ls -1 .claude/skills 2>/dev/null | tr '\n' ' ')
+[ -n "$SK" ] && echo "== Skills in this repo (use them automatically, see AGENTS.md 'Skills'): $SK"
 exit 0
