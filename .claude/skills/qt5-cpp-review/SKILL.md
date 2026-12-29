@@ -1,6 +1,7 @@
 ---
 name: qt5-cpp-review
 description: >-
+  Use before merging forward any change under selfdrive/ui/.
   Review and audit Qt 5.15 C++ Widgets, QPainter, QOpenGLWidget, and QSS code
   under selfdrive/ui/. Runs deterministic linting (Qt5 C++ + QSS + automotive
   HMI rules) followed by focused manual inspection across ownership, 20 Hz RT
