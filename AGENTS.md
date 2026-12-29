@@ -65,6 +65,23 @@ in `docs/DECISIONS.md` so nobody asks twice.
    (what was tried, what failed, the next idea) and move on.
 5. Context: at about 60% of the context window, write the handoff and continue in a fresh session.
 
+## Skills: use them without being asked
+- Start of session, resume, after compact: `resume-work`
+- Before any non-trivial approach, after 2 failed tries, before "done": ask the `advisor` subagent
+- Task names a metric, or "faster / smaller / more accurate": `improve-loop` (SIL or replay only;
+  never improve a metric by loosening a limit or a test; `safety-gate` still applies)
+- Ready to push: `merge-forward` (it calls `peer-review`, `scrutinize` for UI changes, `safety-gate`
+  for ADAS safety paths)
+- Before stopping or at ~60% context: `handoff`
+- Repo-specific: `safety-gate` (vehicle motion, driver monitoring), `road-test-card` (anything that
+  needs the real car), `qt5-automotive-ui` and `qt5-cpp-review` (anything under `selfdrive/ui/`)
+
+## UX notes
+The screen is used by the driver, in the car, while driving. Everything onroad must be readable at a
+glance in under 2 s. Never hide or cover a safety warning, an alert or the driver-monitoring state;
+add no new alert that distracts. Offroad screens are used parked, often by voice-first owners: plain
+words, large touch targets.
+
 ## Review
 Before merging forward, a fresh-context reviewer (subagent `reviewer`, or
 the `peer-review` skill) checks the diff. Approve when it clearly improves

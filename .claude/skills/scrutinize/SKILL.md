@@ -1,6 +1,6 @@
 ---
 name: scrutinize
-description: Outsider-perspective end-to-end review of a plan, PR, or code change. First questions intent and whether a simpler/more elegant approach would achieve the same goal, then traces the actual code path (not just the diff) to verify the change does what it claims. Output is concise, actionable, and every call carries its rationale. Trigger on /scrutinize and proactively whenever the user asks to review, audit, sanity-check, or get a second opinion on a plan, PR, diff, design doc, or proposed code change.
+description: Use before merging forward any change that touches the onroad or offroad UI, a HUD overlay, settings screen or other display, before committing a non-trivial plan, PR or code change, and when asked to scrutinize, review, audit or sanity-check one. Outsider end-to-end review: questions intent and simpler options, traces the real code path, and checks UX/UI for a driver in the car plus performance, security, failure handling and docs. Read-only.
 ---
 
 # Scrutinize
@@ -83,3 +83,29 @@ Close with a one-line verdict: ship / fix-then-ship / rework / reject — with t
 - **One simpler-alternative pass is mandatory.** Even on small changes, spend one breath asking if the whole thing is necessary. Skip only if the user explicitly says "don't question scope."
 - **Don't pad with style nits when there's a structural problem.** If step 1 or step 2 surfaces a real issue, lead with it; defer nits or drop them.
 - **No flattery, no hedging.** "This is a great PR but..." adds nothing. State the finding.
+
+## UX/UI and other quality (2026-12-29)
+
+**UX/UI** (read the repo's UX notes in AGENTS.md first):
+1. Can the user tell at a glance what state it is in? Loading, empty, error,
+   stale data and offline each have a visible state.
+2. Errors say what happened and what to do, in plain words; no stack traces.
+3. Numbers: units shown, sensible rounding; a chart where a trend matters
+   more than exact values.
+4. Consistency: same names, colours, positions as the rest of the app.
+5. Accessibility: readable font size and contrast, no meaning by colour only,
+   large enough touch targets.
+6. Driving screens (ADAS): glanceable in under 2 s, no new alerts that
+   distract, never hide a safety warning or driver-monitoring state.
+7. Responsiveness: the UI never freezes on I/O; slow work shows progress.
+
+**Other quality**:
+8. Performance: no work in render/ISR/hot loops that could move elsewhere;
+   memory and timing within the repo's budgets.
+9. Security: no secrets or tokens in code or logs; inputs from network,
+   serial or files are validated.
+10. Failure handling: what happens on disconnect, bad data, power loss.
+11. Docs: user-visible change noted in the README or docs; handoff lists
+    what Tee should look at on the real device.
+
+Add these findings to the same BLOCKING / NON-BLOCKING lists. Never edit files.

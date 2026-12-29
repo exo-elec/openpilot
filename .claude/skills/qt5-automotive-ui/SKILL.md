@@ -1,6 +1,7 @@
 ---
 name: qt5-automotive-ui
 description: >-
+  Use when creating, styling, refactoring or auditing any screen under selfdrive/ui/.
   Design, evolve, and audit Qt 5.15 C++ Widgets/QPainter/QSS automotive HMIs
   for openpilot and ExoPilot across comma 3/3X (2160x1080), 01M (1024x600), and
   02M (1600x600) while gradually converging toward Nagasware UX/UI. Trigger when

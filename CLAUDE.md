@@ -6,6 +6,7 @@
 The five rules are in `AGENTS.md` (imported above): size tiers, Tee's plan approval only for code
 that moves the car, a read-only reviewer that never weakens tests, stop after 3 failed fix rounds,
 and a handoff at about 60% context.
+Skills run without being asked (map in `AGENTS.md` "Skills"); UI work follows its "UX notes".
 
 ## Branch purpose
 

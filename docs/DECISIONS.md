@@ -3,6 +3,8 @@
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
 ## 2026-12-29
+- Skills pack v2: agents use skills without being asked (`AGENTS.md` "Skills"); added `improve-loop` (SIL/replay
+  only), the `advisor` subagent, UX/UI checks in `scrutinize`, and "UX notes" for the driving screen.
 - Workflow: five rules added to `AGENTS.md` ("How to work"): size tiers, plan approval only for code that moves the car,
   read-only reviewer that never weakens tests, stop after 3 failed fix rounds, handoff at about 60% context. No
   multi-model swarm and no setup wizard.
