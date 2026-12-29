@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Use before stopping work, before a likely quota pause, and after every push. Writes the handoff note another agent needs to continue without asking Tee.
+description: Use before stopping work, before a likely quota pause, after every push, after 3 failed fix rounds on one problem, and at about 60% context. Writes the handoff note another agent needs to continue without asking Tee.
 ---
 
 Write `docs/handoff/YYYY-MM-DD-<agent>.md` (append if it exists), in English:
