@@ -12,6 +12,7 @@ exist on the remote.
 3. Run the `peer-review` skill (or the `reviewer` subagent) on
    `git diff origin/<main>...HEAD`. Fix blocking findings.
 4. ADAS repos: if the diff touches a safety path, run `safety-gate` first.
+   If the diff touches a screen, GUI, chart or display, also run `scrutinize`.
 5. For each main branch in the repo's merge-forward order:
    `git checkout <main> && git merge --ff-only origin/<main>` then
    `git merge --no-ff <working-branch>` and `git push origin <main>`.
