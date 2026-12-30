@@ -2,6 +2,12 @@
 
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
+## 2026-12-30
+- Wi-Fi share and LAN link: "share the Wi-Fi login so both connect, and use it as an IP LAN channel"; first use: "side
+  camera when turning, or the rear view camera" on NavPilot; also a Tesla-style 3D view. Built on EOP10 and up
+  (`PLP_V5_SPEC.md` section 13); the plan for the other LAN uses is in `docs/research/LAN_LINK_2026-12-30.md`.
+  The driving model never depends on the LAN.
+
 ## 2026-12-29
 - Skills pack v2: agents use skills without being asked (`AGENTS.md` "Skills"); added `improve-loop` (SIL/replay
   only), the `advisor` subagent, UX/UI checks in `scrutinize`, and "UX notes" for the driving screen.
