@@ -65,6 +65,14 @@ static void update_state(UIState *s) {
       speed_limit_ms = nsl;  // already m/s
     }
   }
+  // Last: the limit the planner resolved (speedLimitState), which carries NavPilot's map horizon when offline mapd is
+  // absent. Display only: the UI never feeds the planner. Stale (not alive) shows nothing.
+  if (speed_limit_ms == 0.0f && sm.valid("speedLimitState")) {
+    const auto sls = sm["speedLimitState"].getSpeedLimitState();
+    if (sls.getActive() && sls.getLimitMps() > 0.0f) {
+      speed_limit_ms = sls.getLimitMps();
+    }
+  }
   scene.nav_speed_limit_ms = speed_limit_ms;
   
   // Voice assistant state — copy primitives out
@@ -135,7 +143,7 @@ UIState::UIState(QObject *parent) : QObject(parent) {
     "modelV2", "controlsState", "liveCalibration", "radarState", "deviceState",
     "carParams", "driverMonitoringState", "carState",
     "wideRoadCameraState", "managerState", "selfdriveState", "longitudinalPlan",
-    "navInstruction", "navRoute", "liveLocationKalman", "mapdOut",
+    "navInstruction", "navRoute", "liveLocationKalman", "mapdOut", "speedLimitState",
     "voiceState", "ttsStatus", "micStatus",
     "gpsLocation", "gpsLocationExternal",
     "pandaState", "sensorEvents", "alccState",
