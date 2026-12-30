@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import math
 
+from exopilot.system.plp.scene_tracks import Measurement, SceneTracker
+
 MAX_ACTORS = 24
 POLY_POINTS = 11          # model points kept per line (every 3rd of 33)
 CURVATURE_FULL = 0.02     # 1/m that maps to pathCurvature +-1 (a 50 m radius)
@@ -97,24 +99,54 @@ def from_radar4d(r4) -> list[dict]:
   return actors
 
 
+LEFT_CORNERS, RIGHT_CORNERS = (0, 2), (1, 3)   # CornerPilot corner numbers (side_units.py)
+
+
+def side_unknown(radar4d) -> list[str]:
+  """Sides with no reporting CornerPilot radar. The phone draws them as unknown, never as clear."""
+  if radar4d is None:
+    return ['left', 'right']
+  live = set(getattr(radar4d, 'bleCorners', []))
+  return [side for side, corners in (('left', LEFT_CORNERS), ('right', RIGHT_CORNERS)) if not live.intersection(corners)]
+
+
+def front_detections(mono) -> list[tuple[float, float, str, tuple]]:
+  """Road-camera detections from monod: (x, y-right, COCO class, (u, v, w, h)). Class and colour only."""
+  out = []
+  for d in getattr(mono, 'detections', []):
+    if str(getattr(d, 'cameraSource', 'road')) not in ('road', 'wide_road', 'drivevision_fused'):
+      continue
+    x, y = _f(d.x, 1), _f(-d.y, 2)
+    if x is not None and y is not None and x > 0:
+      out.append((x, y, str(d.className), (float(d.u), float(d.v), float(d.w), float(d.h))))
+  return out
+
+
 def build_scene(*, model=None, radar_state=None, side=None, rear=None, radar4d=None, car_state=None,
-                compact: bool = False) -> dict:
-  """One scene frame. `compact` (BLE) drops the polylines and keeps the actors and scalars."""
+                compact: bool = False, tracker: SceneTracker | None = None, now: float = 0.0, mono=None) -> dict:
+  """One scene frame. `compact` (BLE) drops the polylines and keeps the actors and scalars.
+
+  With a `tracker`, actors are stable tracks (front leads and CornerPilot radar; side and rear camera detections
+  only confirm). Without one, actors are this frame's leads and radar objects, with no ids kept between frames.
+  """
   scene: dict = {}
   if model is not None:
     scene.update(from_model(model))
-  actors: list[dict] = []
-  if radar_state is not None:
-    actors += from_radar_state(radar_state)
-    lead = next((a for a in actors if a.get('isLead')), None)
-    if lead is not None:
-      scene['leadDistanceM'] = lead['x']
-  for src, fn in ((side, lambda m: from_detections(m, 's')), (rear, lambda m: from_detections(m, 'b')),
-                  (radar4d, from_radar4d)):
-    if src is not None:
-      actors += fn(src)
-  actors.sort(key=lambda a: a['x'] * a['x'] + a['y'] * a['y'])
-  scene['actors'] = actors[:MAX_ACTORS]
+  leads = from_radar_state(radar_state) if radar_state is not None else []
+  lead = next((a for a in leads if a.get('isLead')), None)
+  if lead is not None:
+    scene['leadDistanceM'] = lead['x']
+  radar = from_radar4d(radar4d) if radar4d is not None else []
+  if tracker is not None:
+    meas = [Measurement(a['x'], a['y'], a.get('vRel') or 0.0, 'car', 'lead', bool(a.get('isLead'))) for a in leads]
+    meas += [Measurement(a['x'], a['y'], a.get('vRel') or 0.0, 'car', 'radar') for a in radar]
+    confirm = [(a['x'], a['y']) for src in (side, rear) if src is not None for a in from_detections(src, '')]
+    tracker.update(now, meas, confirm, front_detections(mono) if mono is not None else [])
+    scene['actors'] = tracker.actors(now, MAX_ACTORS)
+  else:
+    actors = sorted(leads + radar, key=lambda a: a['x'] * a['x'] + a['y'] * a['y'])
+    scene['actors'] = actors[:MAX_ACTORS]
+  scene['sideUnknown'] = side_unknown(radar4d)
   if car_state is not None:
     scene['vEgo'] = _f(car_state.vEgo, 2)
     scene['steeringAngleDeg'] = _f(car_state.steeringAngleDeg, 1)

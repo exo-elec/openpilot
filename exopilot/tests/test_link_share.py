@@ -151,7 +151,7 @@ def test_scene_flips_left_frames_to_right_once():
   s = build_scene(model=model, radar_state=rs, side=side, radar4d=r4, car_state=NS(vEgo=20.0, steeringAngleDeg=-3.0))
   by_id = {a['id']: a for a in s['actors']}
   assert by_id['leadOne']['y'] == -1.5 and by_id['leadOne']['isLead'] and s['leadDistanceM'] == 30.0
-  assert by_id['s4']['y'] == -3.0                                 # left of the car -> negative y-right
+  assert 's4' not in by_id                                        # side cameras never place a car
   assert by_id['r7']['y'] == -10.0                                # azimuth +90 = left
   assert s['laneLines'][0][0] == [0.0, 0.5] and s['pathCurvature'] == 0.5 and s['rightLaneProb'] == 0.8
   compact = build_scene(model=model, radar_state=rs, compact=True)
@@ -167,10 +167,11 @@ def test_camstream_trigger_and_frame_header():
   assert t.update(5.0, True, False, True, None) == ('rear', 'reverse')                      # reverse wins
   nside = Trigger(('rear',))
   assert nside.update(0.0, True, False, False, None) == (None, '')                          # no side camera here
-  from openpilot.system.camstreamd.camstreamd import surround_order
-  s = Trigger(('side_left', 'rear', 'road'))
-  assert s.update(0.0, False, False, False, ('surround', True, 0.0)) == ('surround', 'request')
-  assert [surround_order(s.available, i) for i in range(4)] == ['side_left', 'rear', 'road', 'side_left']
+  from openpilot.system.camstreamd.camstreamd import front_order
+  s = Trigger(('side_left', 'rear', 'road', 'stereo_left'))
+  assert s.update(0.0, False, False, False, ('front', True, 0.0)) == ('front', 'request')
+  assert [front_order(s.available, i) for i in range(3)] == ['road', 'stereo_left', 'road']   # never side or rear
+  assert front_order(('side_left', 'rear'), 0) is None
   raw = pack_frame('rear', 1234, b'jpeg')
   assert unpack_header(raw) == ('rear', True, 1234, 4) and raw[16:] == b'jpeg'
 
@@ -199,3 +200,39 @@ def test_link_runner_offers_lan_only_over_ble_and_rotates_token(monkeypatch):
     assert r.token() is None
   finally:
     r.stop()
+
+
+def test_tracks_keep_one_id_from_front_to_beside_and_side_camera_only_confirms():
+  from exopilot.system.plp.scene_tracks import STALE_S, Measurement, SceneTracker
+  tr = SceneTracker()
+  tr.update(0.0, [Measurement(8.0, -3.2, -2.0, source='lead')], front_dets=[(8.0, -3.2, 'truck', (0.3, 0.5, 0.1, 0.1))])
+  first = tr.actors(0.0)[0]
+  assert first['class'] == 'truck' and first['kind'] == 'truck' and tr.colour_wanted()
+  tr.set_colour(tr.tracks[0].id, 'red')
+  # the car slows relative to us and moves beside us: now only CornerPilot radar sees it
+  tr.update(0.5, [Measurement(7.2, -3.3, -2.0, source='radar')], side_confirm=[(6.0, -3.0)])
+  a = tr.actors(0.5)[0]
+  assert a['id'] == first['id'] and a['source'] == 'radar' and a['class'] == 'truck' and a['colour'] == 'red'
+  assert a['cameraConfirmed'] and a['confidence'] > first['confidence']
+  tr.update(0.6, [], side_confirm=[(0.0, 3.0)])                   # a side-camera hit alone makes no track
+  assert len(tr.tracks) == 1
+  tr.update(0.5 + STALE_S + 0.1, [])
+  assert tr.tracks == []                                          # stale: dropped, never kept as clear
+
+
+def test_side_unknown_when_cornerpilot_side_is_silent():
+  from exopilot.system.plp.scene import side_unknown
+  assert side_unknown(None) == ['left', 'right']
+  assert side_unknown(NS(bleCorners=[1, 3])) == ['left']
+
+
+def test_dominant_colour():
+  import numpy as np
+  from exopilot.system.plp.scene_tracks import dominant_colour
+  red = np.zeros((20, 20, 3), np.uint8)
+  red[..., 2] = 200
+  white = np.full((20, 20, 3), 235, np.uint8)
+  blue = np.zeros((20, 20, 3), np.uint8)
+  blue[..., 0] = 180
+  assert dominant_colour(red) == 'red' and dominant_colour(white) == 'white' and dominant_colour(blue) == 'blue'
+  assert dominant_colour(np.full((20, 20, 3), 20, np.uint8)) == 'black'

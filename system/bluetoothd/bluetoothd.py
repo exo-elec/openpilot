@@ -76,7 +76,7 @@ def _available_cameras(params) -> tuple[str, ...]:
             cams += ['side_left', 'side_right']
         if params.get_bool('RearCameraEnabled') and HARDWARE.has_rear_camera():
             cams.append('rear')
-        cams += ['road', 'wide_road']     # v4l2d, on every board bluetoothd runs on
+        cams += ['road', 'wide_road', 'stereo_left', 'stereo_right']     # v4l2d, on every board bluetoothd runs on
     except Exception:   # a board without these detectors has neither camera
         return ()
     return tuple(cams)
