@@ -68,6 +68,12 @@ PAGES: list[Page] = [
   Page("cruise", [
     Control("AEBEnabled", Kind.TOGGLE, "Automatic Emergency Braking (AEB)", desc="⚠️ SAFETY-CRITICAL: Requires extensive testing.\nRSS-based emergency braking for collision avoidance.\nUses radar + vision + monod detections.\nDisabled by default - enable only after validation."),
     Control("NavBleEnabled", Kind.TOGGLE, "BLE Navigation App", desc="Bluetooth connection for wireless destination input via mobile app."),
+    Control("NavPilotWifiShare", Kind.TOGGLE, "NavPilot · Share Wi-Fi", desc="Share the Wi-Fi login with NavPilot over Bluetooth, both ways, so both join the same network. Joins only when not on Wi-Fi."),
+    Control("NavPilotLanLink", Kind.TOGGLE, "NavPilot · Wi-Fi Link", desc="Talk to NavPilot over the shared Wi-Fi for bigger data. Bluetooth stays as the fallback. Driving never depends on it."),
+    Control("NavPilotCameraView", Kind.TOGGLE, "NavPilot · Camera View", desc="Show the side camera on NavPilot while a blinker is on and the rear camera in reverse."),
+    Control("NavPilotRealityView", Kind.TOGGLE, "NavPilot · Reality View", desc="Send lanes, path and the cars around us so NavPilot can draw a 3D view."),
+    Control("NavPilotTrafficLights", Kind.TOGGLE, "NavPilot · Traffic Lights", desc="Include the traffic lights the road camera sees in NavPilot's 3D view. Display only."),
+    Control("NavPilotTripLog", Kind.TOGGLE, "NavPilot · Trip Replay", desc="Keep a small record of each drive so NavPilot can replay it in 3D. Stored on this device."),
     Control("NudgeEnabled", Kind.TOGGLE, "Stereo Path Nudge", desc="Enable stereo-based path enhancements:\n• LatNudge — lateral obstacle avoidance using stereo boundaries\n• LonNudge — speed reduction based on drivable distance and occupancy"),
     Control("RCSCEnabled", Kind.TOGGLE, "Road Condition Speed Controller (RCSC)", desc="Detects wet, icy, snowy, or debris-covered roads.\nAutomatically reduces speed for hazardous conditions.\nUses surfaced's surface score, else the camera card's road segmentation."),
     Control("TSCTargetLatAccel", Kind.SPINBOX, "Curve Speed Limit:", desc="Max lateral acceleration for curve speed control. Lower = more cautious.", min=1.0, max=2.5, step=0.1, unit="m/s²"),

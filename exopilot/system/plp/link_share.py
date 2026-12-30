@@ -35,6 +35,16 @@ _WIFI_SHARE = registry.BY_NAME['system.wifi_share']
 _LAN_OFFER = registry.BY_NAME['system.lan_offer']
 _CAMERA_STREAM = registry.BY_NAME['perception.camera_stream']
 _CAMERA_REQUEST = registry.BY_NAME['perception.camera_request']
+_TRIP_LIST = registry.BY_NAME['system.trip_list']
+_TRIP_CHUNK = registry.BY_NAME['system.trip_chunk']
+
+# Owner toggles (2026-12-30), Params keys; all on by default except GuardModeEnabled (camstreamd/guardd).
+FLAG_WIFI_SHARE = 'NavPilotWifiShare'
+FLAG_LAN_LINK = 'NavPilotLanLink'
+FLAG_CAMERA_VIEW = 'NavPilotCameraView'
+FLAG_REALITY_VIEW = 'NavPilotRealityView'
+FLAG_TRAFFIC = 'NavPilotTrafficLights'
+FLAG_TRIP_LOG = 'NavPilotTripLog'
 
 SECURITY = ('open', 'wpa2', 'wpa3')
 CAMERAS = ('side_left', 'side_right', 'rear', 'road', 'wide_road', 'stereo_left', 'stereo_right')   # wire ids 0..6
@@ -152,11 +162,15 @@ class LinkShare:
                available_cameras: tuple[str, ...] = (),
                on_camera_request: Callable[[str, bool, bool], dict] | None = None,
                is_parked: Callable[[], bool] | None = None,
+               flag: Callable[[str], bool] | None = None,
+               trip_dir: str | None = None,
                clock: Callable[[], float] = time.monotonic) -> None:
     self.backend = backend
     self.available_cameras = tuple(c for c in available_cameras if c in CAMERAS)
     self._on_camera_request_cb = on_camera_request
     self._is_parked = is_parked or (lambda: True)
+    self.flag = flag or (lambda name: True)
+    self.trip_dir = trip_dir
     self.clock = clock
     self.peer_wifi: WifiState | None = None
     self._tried: set[str] = set()       # shares joined this BLE session
@@ -179,6 +193,9 @@ class LinkShare:
       session.on('system.wifi_share', lambda m: self._on_wifi_share(session, m))
     else:
       session.on('system.wifi_share', self._refuse_share)
+      if self.trip_dir is not None:
+        session.on('system.trip_list', self._on_trip_list)
+        session.on('system.trip_chunk', self._on_trip_chunk)
     if self.available_cameras and self._on_camera_request_cb is not None:
       session.on('perception.camera_request', self._on_camera_request)
 
@@ -199,6 +216,8 @@ class LinkShare:
   def _on_wifi_share(self, session: PlpSession, m: Message) -> Message | None:
     if m.kind == registry.KIND_RESPONSE:          # the phone's answer to our own share
       return None
+    if not self.flag(FLAG_WIFI_SHARE):
+      return _reply(m, _WIFI_SHARE, {'ok': False, 'reason': 'turned_off'})
     try:
       cred = parse_wifi_share(m.payload)
     except ValueError as e:
@@ -218,12 +237,29 @@ class LinkShare:
       camera, on = parse_camera_request(m.payload)
     except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as e:
       return dispatch.error_reply(m, dispatch.ERR_BAD_PAYLOAD, str(e))
+    if not self.flag(FLAG_CAMERA_VIEW):
+      return _reply(m, _CAMERA_REQUEST, {'ok': False, 'reason': 'turned_off'})
     if camera != FRONT and camera not in self.available_cameras:
       return _reply(m, _CAMERA_REQUEST, {'ok': False, 'reason': 'no_such_camera'})
     if on and camera.startswith('side') and not self._is_parked():
       return _reply(m, _CAMERA_REQUEST, {'ok': False, 'reason': 'parked_only'})
     assert self._on_camera_request_cb is not None
     return _reply(m, _CAMERA_REQUEST, self._on_camera_request_cb(camera, on, self._is_parked()))
+
+  def _on_trip_list(self, m: Message) -> Message:
+    from exopilot.system.plp.trip_log import list_trips
+    assert self.trip_dir is not None
+    return _reply(m, _TRIP_LIST, {'trips': list_trips(self.trip_dir) if self.flag(FLAG_TRIP_LOG) else []})
+
+  def _on_trip_chunk(self, m: Message) -> Message:
+    from exopilot.system.plp.trip_log import read_chunk
+    assert self.trip_dir is not None
+    try:
+      d = json.loads(m.payload.decode('utf-8'))
+      body = read_chunk(d.get('name'), d.get('offset', 0), self.trip_dir)
+    except (ValueError, OSError, AttributeError, UnicodeDecodeError) as e:
+      return dispatch.error_reply(m, dispatch.ERR_BAD_PAYLOAD, 'trip_chunk: ' + type(e).__name__)
+    return _reply(m, _TRIP_CHUNK, body)
 
   # ---- outbound ----
   @staticmethod
@@ -239,7 +275,8 @@ class LinkShare:
 
   def maybe_offer_share(self, ble_session: PlpSession | None, state: WifiState) -> bool:
     """Send our network to the phone once, if it has none. BLE sessions only."""
-    if not self._negotiated(ble_session, 'system') or not should_offer(state, self.peer_wifi, self._offered):
+    if not self.flag(FLAG_WIFI_SHARE) or not self._negotiated(ble_session, 'system') or \
+       not should_offer(state, self.peer_wifi, self._offered):
       return False
     cred = self.backend.secret_for(state.ssid)
     self._offered.add(state.ssid)

@@ -712,6 +712,24 @@
    "note": "BLE only: the device's LAN address, PLP TCP port, video port and a one-session token the phone sends first on each TCP connection"
   },
   {
+   "service": "system",
+   "id": 7,
+   "name": "trip_list",
+   "dir": "p2d",
+   "v4": [],
+   "status": "active",
+   "note": "LAN only: list the recorded drives for replay in the reality view"
+  },
+  {
+   "service": "system",
+   "id": 8,
+   "name": "trip_chunk",
+   "dir": "p2d",
+   "v4": [],
+   "status": "active",
+   "note": "LAN only: one 32 KB base64 chunk of a recorded drive, by name and offset"
+  },
+  {
    "service": "device",
    "id": 3,
    "name": "setting_set",
