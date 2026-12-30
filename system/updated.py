@@ -290,6 +290,14 @@ def check_git_saved() -> bool:
 MIN_DATE = datetime.datetime(year=2022, month=4, day=1)
 
 
+def _metered() -> bool:
+  try:
+    from openpilot.system.hardware.uplink import current
+    return current()[1]
+  except Exception:
+    return True
+
+
 def main() -> None:
   params = Params()
 
@@ -339,6 +347,13 @@ def main() -> None:
     if is_onroad or time_wrong:
       wait_helper.sleep(30)
       cloudlog.info("not running updater, not offroad")
+      continue
+
+    # The uplink may be the T-Box's SIM hotspot (owner, 2026-12-30): on a metered network, nothing is downloaded on a
+    # timer; an update is fetched only when the driver asks for one (Software > Check for update).
+    if not update_now and _metered():
+      cloudlog.info("not checking for updates: metered uplink")
+      wait_helper.sleep(60 * 10)
       continue
 
     saved = check_git_saved()

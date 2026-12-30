@@ -8,7 +8,8 @@ Kept away from driving: its own low-priority process (nice 19, little cores), re
 publishes (no camera of its own), never blocks: at most one frame is in flight, and a frame the socket
 cannot take right away is dropped. It never publishes anything openpilot drives on.
 
-Wire (TCP, VIDEO_PORT, bound to the Wi-Fi address): the phone sends the 16-byte LAN token first, then
+Wire (TLS, VIDEO_PORT, bound to the Wi-Fi address, the same pinned certificate as the PLP port; NavPilot
+contract WIFI_SHARE_AND_LAN_LINK.md sections 5 and 6): inside TLS the phone sends the 16-byte LAN token first, then
 reads frames, each a 16-byte header `EOPV`, camera u8, flags u8 (bit 0 keyframe), u16 0, pts_ms u32,
 length u32, then the payload.
 Camera ids: 0 side_left, 1 side_right, 2 rear, 3 road, 4 wide_road, 5 stereo_left, 6 stereo_right.
@@ -18,7 +19,8 @@ Codec: MJPEG on this branch (every frame is a keyframe). H.264 from the
 RK3588 hardware encoder is the next step and needs a board test.
 
 Link files (written by bluetoothd, directory LINK_DIR, 0700, files 0600):
-  lan.json             {"ip", "token"}          where to listen and the token to require
+  lan.json             {"ip", "token", "certSha256", "certDir", "camera"}   where to listen, the token to require
+                                                and the TLS pair bluetoothd made (camstreamd only loads it)
   camera_request.json  {"camera", "on", "t"}    a view NavPilot asked for
   camera_stream.json   {...}                    what we stream now; bluetoothd forwards it to NavPilot
 """
@@ -31,6 +33,7 @@ import socket
 import struct
 import time
 
+from exopilot.system.plp import lan_tls
 from exopilot.system.plp.lan import read_token, token_ok
 from exopilot.system.plp.link_share import CAMERAS, FRONT, FRONT_CAMERAS, VIDEO_PORT
 
@@ -134,6 +137,15 @@ class CamStreamD:
     self.bound = ''
     self.client: socket.socket | None = None
     self.vipc: dict = {}
+    self.tls = None                # SSLContext for the certificate bluetoothd advertised
+    self.tls_sha = ''
+
+  def _load_tls(self, sha: str, cert_dir: str) -> None:
+    """Load the pair once per advertised hash; a pair that does not match the hash is never served."""
+    if sha == self.tls_sha:
+      return
+    got = lan_tls.load_context(cert_dir) if sha else None
+    self.tls, self.tls_sha = (got[0], sha) if got is not None and got[1] == sha else (None, '')
 
   def _listen(self, ip: str) -> None:
     if ip == self.bound:
@@ -161,13 +173,19 @@ class CamStreamD:
     if self.listener is None:
       return
     try:
-      conn, _ = self.listener.accept()
+      raw, _ = self.listener.accept()
     except (BlockingIOError, OSError):
       return
+    if self.tls is None:
+      raw.close()
+      return
+    conn = None
     try:
+      conn = lan_tls.wrap_server(self.tls, raw, 1.0)
       ok = token_ok(read_token(conn, timeout=1.0), token)
-    except OSError:
-      ok = False
+    except (OSError, ValueError):
+      (conn if conn is not None else raw).close()
+      return
     if not ok:
       conn.close()
       return
@@ -222,7 +240,9 @@ class CamStreamD:
           token = bytes.fromhex(lan.get('token', '')) or None
         except ValueError:
           token = None
-        self._listen(str(lan.get('ip', '')) if lan.get('camera', True) else '')   # NavPilotCameraView off: no port
+        self._load_tls(str(lan.get('certSha256', '')), str(lan.get('certDir', lan_tls.CERT_DIR)))
+        # NavPilotCameraView off, or no TLS pair yet: no port (plain TCP video is never served)
+        self._listen(str(lan.get('ip', '')) if lan.get('camera', True) and self.tls is not None else '')
         r = read_json('camera_request.json')
         request = (r['camera'], bool(r['on']), float(r['t'])) if r and r.get('camera') in (*CAMERAS, FRONT) and 't' in r else None
       self._accept(token)
