@@ -19,7 +19,8 @@ SECRET = 'correct horse battery'
 
 
 class FakeWifi:
-  def __init__(self, state=WifiState(), secret=None):
+  def __init__(self, state=None, secret=None):
+    state = state or WifiState()
     self._state, self._secret, self.joined = state, secret, []
 
   def state(self):
@@ -166,6 +167,10 @@ def test_camstream_trigger_and_frame_header():
   assert t.update(5.0, True, False, True, None) == ('rear', 'reverse')                      # reverse wins
   nside = Trigger(('rear',))
   assert nside.update(0.0, True, False, False, None) == (None, '')                          # no side camera here
+  from openpilot.system.camstreamd.camstreamd import surround_order
+  s = Trigger(('side_left', 'rear', 'road'))
+  assert s.update(0.0, False, False, False, ('surround', True, 0.0)) == ('surround', 'request')
+  assert [surround_order(s.available, i) for i in range(4)] == ['side_left', 'rear', 'road', 'side_left']
   raw = pack_frame('rear', 1234, b'jpeg')
   assert unpack_header(raw) == ('rear', True, 1234, 4) and raw[16:] == b'jpeg'
 
