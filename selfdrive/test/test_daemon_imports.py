@@ -53,6 +53,7 @@ CRITICAL_DAEMONS = [
     "system.inferenced.client",
     "system.subscribed.subscribed",
     "system.uvcd.uvcd",
+    "system.camstreamd.camstreamd",
     "exopilot.system.steamd.steamd",
     "system.manager.manager",
     # Platform status / logging daemons (always_run in process_config)

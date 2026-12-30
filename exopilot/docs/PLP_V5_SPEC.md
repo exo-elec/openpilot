@@ -186,6 +186,41 @@ estimate: missing means unknown, never 0. All of it is data out of openpilot; no
 
 What "clean" means here: PLP exists beside NCP, nothing in v4.1 behaviour regressed, and every unverified hardware piece is listed above. Next milestones: (1) host-side `plpd` handlers for `nav.*`, `drive.mission`/`alert`, and `perception.scene` (`modelV2`/`radarState`/`stereoObjects`); (2) physical iPhone/Android USB & BLE bench soak on EOP10/01M/02M; (3) move remaining `auth`/`vehicle`/`system` handlers; (4) retire NCP v4.1.
 
+## 13. LAN link, Wi-Fi share, camera view and scene (2026-12-30, openpilot side)
+
+Owner request: share the Wi-Fi login both ways so openpilot and NavPilot end up on the same network, then use that
+LAN as an IP channel (BLE stays as the fallback). First uses: the side camera on NavPilot while turning, the rear
+camera in reverse, and a 3D "reality view" scene. The navpilot repo owns the final spec; this section is what
+openpilot implements (EOP10 and up; NGP10 has no BLE and no PLP) and proposes there.
+
+Messages (registry.json):
+
+| Message | Dir | Link | Body |
+|---|---|---|---|
+| `system.wifi_status` (9, 4) | both | any | `{connected, ssid, band}`. Sent on hello and on change. No address, no secret. |
+| `system.wifi_share` (9, 5) | both | BLE only | Request `{ssid, psk, security: open/wpa2/wpa3, hidden}`, response `{ok, reason}`. Refused with an error on TCP. |
+| `system.lan_offer` (9, 6) | d2p | BLE only | `{ip, port: 5601, videoPort: 5602 or 0, token: 32 hex}`. |
+| `perception.camera_stream` (5, 7) | d2p | any | `{camera, active, reason: blinker/reverse/request, codec, width, height, fps}`. |
+| `perception.camera_request` (5, 8) | p2d | any | `{camera: side_left/side_right/rear, on}`, response `{ok, reason}`. Side cameras only while parked. |
+| `perception.scene` (5, 4) | d2p | any | Additive to NavPilot's `PerceptionSceneModel`: `actors` (x forward, y RIGHT), `pathCurvature`, lane probs, `leadDistanceM`, plus new `laneLines`, `roadEdges`, `path` (lists of [x, y-right]), `vEgo`, `steeringAngleDeg`. 20 Hz on the LAN; 2 Hz without polylines on BLE. |
+
+Rules:
+- Join only when this side has no Wi-Fi; never replace an active network; one join per share per BLE session; never
+  share our own hotspot. A share goes out once per BLE session, only when the phone reports it is not connected.
+- Secrets: never logged, never in Params or our files. openpilot passes the password to nmcli on stdin and
+  NetworkManager keeps it in its own root-only store. Enterprise (802.1X) networks are not shared.
+- LAN PLP: TCP 5601 on the Wi-Fi address only (never 0.0.0.0), same framing as the retired cable transport, header CRC,
+  hello `link: tcp`, `payload_crc: false`. The phone sends the 16-byte token first; anything else is dropped before a
+  PLP byte is parsed. The token is new for every BLE session and lives 10 minutes after BLE drops.
+- Video: TCP 5602, same token first, then frames: 16-byte header `EOPV`, camera u8 (0 side_left, 1 side_right,
+  2 rear), flags u8 (bit 0 keyframe), u16 0, pts_ms u32, length u32, then the payload. MJPEG now (640x360, 15 fps);
+  H.264 from the RK3588 hardware encoder is next and needs a board test. Target under 200 ms glass to glass; a frame
+  the socket cannot take is dropped, never queued.
+- Triggers: blinker left or right shows that side; reverse shows the rear and wins over a blinker; the view stays
+  2 s after the trigger ends; a manual request ends after 2 minutes.
+- Isolation: the video runs in `camstreamd` (nice 19, little cores) from frames `uvcd` already publishes; the LAN and
+  scene loops run in bluetoothd threads. None of them publishes anything driving reads.
+
 ## References
 
 [Jetlink link protocol and USB reference](https://github.com/zoompilot/jetlink/blob/main/docs/link-protocol.md) (the proven design this follows for the iPhone network, the Android bulk interface, padding, and header-only CRC) · [Apple QA1931](https://developer.apple.com/library/archive/qa/qa1931/_index.html) · [Silicon Labs, connection parameters for Apple devices](https://docs.silabs.com/bluetooth/3.3/bluetooth-miscellaneous-mobile/selecting-suitable-connection-parameters-for-apple-devices) · [Apple CBL2CAPChannel](https://developer.apple.com/documentation/corebluetooth/cbl2capchannel.md) · [Android API 29 BluetoothDevice changes](https://developer.android.com/sdk/api_diff/29/changes/android.bluetooth.BluetoothDevice) · [Apple forum, iOS 11 L2CAP throughput](https://developer.apple.com/forums/thread/89644) · [Android Open Accessory 2.0](https://source.android.com/docs/core/interaction/accessories/aoa2) · [Plugable, Ethernet on iPhone](https://kb.plugable.com/question/3306827) · [Apple forum, iPhone USB-C accessory](https://origin-devforums.apple.com/forums/thread/836307) · [Linux CDC-NCM Apple interface patch](https://lkml.iu.edu/hypermail/linux/kernel/2406.0/07870.html) · [Synacktiv, iOS USB networking](https://synacktiv.com/en/publications/ios-a-journey-in-the-usb-networking-stack) · [Nordic, L2CAP CoC vs GATT](https://devzone.nordicsemi.com/f/nordic-q-a/92201/l2cap-connection-oriented-channel-coc---how-is-it-different-then-hvx/387447) · [RF Essentials, BLE throughput](https://rfessentials.com/resources/rf-glossary/ble-throughput/) · [Go crc32 source](https://go.googlesource.com/go/+/go1.16/src/hash/crc32/crc32.go) · [Intel forum, CRC32C](https://community.intel.com/t5/Intel-ISA-Extensions/Question-about-CRC32-instruction-polynomial/m-p/882142) · [CoAP option numbers (RIOT)](https://doc.riot-os.org/rustdoc/latest/src/coap_numbers/option.rs.html) · [CoAP uri-path-abbrev draft](https://datatracker.ietf.org/doc/html/draft-ietf-core-uri-path-abbrev-05) · [Waku, Noise device pairing](https://github.com/waku-org/specs/blob/master/standards/application/device-pairing.md) · [Protobuf evolution guide](https://oneuptime.com/blog/post/2026-01-24-protocol-buffer-evolution/view)
