@@ -11,8 +11,9 @@ cannot take right away is dropped. It never publishes anything openpilot drives 
 Wire (TCP, VIDEO_PORT, bound to the Wi-Fi address): the phone sends the 16-byte LAN token first, then
 reads frames, each a 16-byte header `EOPV`, camera u8, flags u8 (bit 0 keyframe), u16 0, pts_ms u32,
 length u32, then the payload.
-Camera ids: 0 side_left, 1 side_right, 2 rear, 3 road, 4 wide_road.
-A `surround` request (parked) sends every available camera in turn, one per frame, for NavPilot's 360 view.
+Camera ids: 0 side_left, 1 side_right, 2 rear, 3 road, 4 wide_road, 5 stereo_left, 6 stereo_right.
+A `front` request sends the front cameras (road, wide, stereo pair) in turn, one per frame, for NavPilot's reality
+view. Side and rear never go into it (owner, 2026-12-30: their mounting angles are not known).
 Codec: MJPEG on this branch (every frame is a keyframe). H.264 from the
 RK3588 hardware encoder is the next step and needs a board test.
 
@@ -31,7 +32,7 @@ import struct
 import time
 
 from exopilot.system.plp.lan import read_token, token_ok
-from exopilot.system.plp.link_share import CAMERAS, SURROUND, VIDEO_PORT
+from exopilot.system.plp.link_share import CAMERAS, FRONT, FRONT_CAMERAS, VIDEO_PORT
 
 LINK_DIR = os.environ.get('EOP_LINK_DIR', '/dev/shm/eop_link')
 MAGIC = b'EOPV'
@@ -54,9 +55,10 @@ def unpack_header(raw: bytes) -> tuple[str, bool, int, int]:
   return CAMERAS[cam], bool(flags & 1), pts, length
 
 
-def surround_order(available: tuple[str, ...], tick: int) -> str:
-  """Surround view: one camera per frame, in turn, so total bandwidth stays that of one stream."""
-  return available[tick % len(available)]
+def front_order(available: tuple[str, ...], tick: int) -> str | None:
+  """Reality view: the front cameras, one per frame in turn, so the load stays that of one stream."""
+  front = [c for c in FRONT_CAMERAS if c in available]
+  return front[tick % len(front)] if front else None
 
 
 class Trigger:
@@ -76,8 +78,8 @@ class Trigger:
       want, reason = 'side_left', 'blinker'
     elif right and not left and 'side_right' in self.available:
       want, reason = 'side_right', 'blinker'
-    elif request is not None and request[1] and now - request[2] < REQUEST_TTL_S and request[0] == SURROUND and self.available:
-      want, reason = SURROUND, 'request'
+    elif request is not None and request[1] and now - request[2] < REQUEST_TTL_S and request[0] == FRONT and any(c in self.available for c in FRONT_CAMERAS):
+      want, reason = FRONT, 'request'
     elif request is not None and request[1] and now - request[2] < REQUEST_TTL_S and request[0] in self.available:
       want, reason = request[0], 'request'
     if want is not None:
@@ -126,7 +128,7 @@ class CamStreamD:
       available += ['side_left', 'side_right']
     if params.get_bool('RearCameraEnabled') and getattr(HARDWARE, 'has_rear_camera', lambda: False)():
       available.append('rear')
-    available += ['road', 'wide_road']     # v4l2d on every ExoPilot board
+    available += ['road', 'wide_road', 'stereo_left', 'stereo_right']     # v4l2d on every ExoPilot board
     self.trigger = Trigger(tuple(available))
     self.listener: socket.socket | None = None
     self.bound = ''
@@ -175,7 +177,7 @@ class CamStreamD:
     self.client = conn
 
   def _frame(self, camera: str):
-    """BGR frame: uvcd serves BGR (side, rear); v4l2d serves NV12 (road, wide)."""
+    """BGR frame: uvcd serves BGR (side, rear); v4l2d serves NV12 (road, wide, stereo)."""
     import cv2
     import numpy as np
     from msgq.visionipc import VisionIpcClient, VisionStreamType
@@ -183,7 +185,9 @@ class CamStreamD:
                'side_right': ('uvcd', VisionStreamType.VISION_STREAM_SIDE_RIGHT),
                'rear': ('uvcd', VisionStreamType.VISION_STREAM_REAR),
                'road': ('v4l2d', VisionStreamType.VISION_STREAM_ROAD),
-               'wide_road': ('v4l2d', VisionStreamType.VISION_STREAM_WIDE_ROAD)}
+               'wide_road': ('v4l2d', VisionStreamType.VISION_STREAM_WIDE_ROAD),
+               'stereo_left': ('v4l2d', VisionStreamType.VISION_STREAM_STEREO_LEFT),
+               'stereo_right': ('v4l2d', VisionStreamType.VISION_STREAM_STEREO_RIGHT)}
     c = self.vipc.get(camera)
     if c is None:
       server, stream = streams[camera]
@@ -220,7 +224,7 @@ class CamStreamD:
           token = None
         self._listen(str(lan.get('ip', '')))
         r = read_json('camera_request.json')
-        request = (r['camera'], bool(r['on']), float(r['t'])) if r and r.get('camera') in (*CAMERAS, SURROUND) and 't' in r else None
+        request = (r['camera'], bool(r['on']), float(r['t'])) if r and r.get('camera') in (*CAMERAS, FRONT) and 't' in r else None
       self._accept(token)
       cs = sm['carState']
       camera, reason = self.trigger.update(t0, bool(cs.leftBlinker), bool(cs.rightBlinker),
@@ -231,8 +235,8 @@ class CamStreamD:
         write_json('camera_stream.json', state)
         last_state = state
       tick += 1
-      if camera == SURROUND:
-        camera = surround_order(self.trigger.available, tick)
+      if camera == FRONT:
+        camera = front_order(self.trigger.available, tick)
       if camera is not None and self.client is not None:
         img = self._frame(camera)
         if img is not None:

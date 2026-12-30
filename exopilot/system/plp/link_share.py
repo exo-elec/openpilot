@@ -37,8 +37,11 @@ _CAMERA_STREAM = registry.BY_NAME['perception.camera_stream']
 _CAMERA_REQUEST = registry.BY_NAME['perception.camera_request']
 
 SECURITY = ('open', 'wpa2', 'wpa3')
-CAMERAS = ('side_left', 'side_right', 'rear', 'road', 'wide_road')   # wire ids 0..4 (camstreamd header)
-SURROUND = 'surround'      # camera_request only: every available camera in turn, for NavPilot's 360 view
+CAMERAS = ('side_left', 'side_right', 'rear', 'road', 'wide_road', 'stereo_left', 'stereo_right')   # wire ids 0..6
+FRONT_CAMERAS = ('road', 'wide_road', 'stereo_left', 'stereo_right')
+# camera_request only: the front cameras in turn, for NavPilot's reality view. Front only (owner, 2026-12-30):
+# the side camera mounting angles are not known, so side and rear feed only the blinker and reverse popups.
+FRONT = 'front'
 LAN_PORT = 5601      # PLP over TCP (the retired cable transport's port)
 VIDEO_PORT = 5602    # camera frames, see camstreamd
 TOKEN_BYTES = 16
@@ -129,8 +132,8 @@ def should_offer(local: WifiState, peer: WifiState | None, already_offered: set[
 
 def parse_camera_request(raw: bytes) -> tuple[str, bool]:
   d = json.loads(raw.decode('utf-8'))
-  if not isinstance(d, dict) or d.get('camera') not in (*CAMERAS, SURROUND) or not isinstance(d.get('on'), bool):
-    raise ValueError('camera_request: needs camera (side_left, side_right, rear, road, wide_road, surround) and on (bool)')
+  if not isinstance(d, dict) or d.get('camera') not in (*CAMERAS, FRONT) or not isinstance(d.get('on'), bool):
+    raise ValueError('camera_request: needs camera (one of CAMERAS, or front) and on (bool)')
   return d['camera'], d['on']
 
 
@@ -215,9 +218,9 @@ class LinkShare:
       camera, on = parse_camera_request(m.payload)
     except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as e:
       return dispatch.error_reply(m, dispatch.ERR_BAD_PAYLOAD, str(e))
-    if camera != SURROUND and camera not in self.available_cameras:
+    if camera != FRONT and camera not in self.available_cameras:
       return _reply(m, _CAMERA_REQUEST, {'ok': False, 'reason': 'no_such_camera'})
-    if on and (camera.startswith('side') or camera == SURROUND) and not self._is_parked():
+    if on and camera.startswith('side') and not self._is_parked():
       return _reply(m, _CAMERA_REQUEST, {'ok': False, 'reason': 'parked_only'})
     assert self._on_camera_request_cb is not None
     return _reply(m, _CAMERA_REQUEST, self._on_camera_request_cb(camera, on, self._is_parked()))

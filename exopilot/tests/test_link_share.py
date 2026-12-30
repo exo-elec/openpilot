@@ -167,10 +167,11 @@ def test_camstream_trigger_and_frame_header():
   assert t.update(5.0, True, False, True, None) == ('rear', 'reverse')                      # reverse wins
   nside = Trigger(('rear',))
   assert nside.update(0.0, True, False, False, None) == (None, '')                          # no side camera here
-  from openpilot.system.camstreamd.camstreamd import surround_order
-  s = Trigger(('side_left', 'rear', 'road'))
-  assert s.update(0.0, False, False, False, ('surround', True, 0.0)) == ('surround', 'request')
-  assert [surround_order(s.available, i) for i in range(4)] == ['side_left', 'rear', 'road', 'side_left']
+  from openpilot.system.camstreamd.camstreamd import front_order
+  s = Trigger(('side_left', 'rear', 'road', 'stereo_left'))
+  assert s.update(0.0, False, False, False, ('front', True, 0.0)) == ('front', 'request')
+  assert [front_order(s.available, i) for i in range(3)] == ['road', 'stereo_left', 'road']   # never side or rear
+  assert front_order(('side_left', 'rear'), 0) is None
   raw = pack_frame('rear', 1234, b'jpeg')
   assert unpack_header(raw) == ('rear', True, 1234, 4) and raw[16:] == b'jpeg'
 
