@@ -33,6 +33,16 @@ def crop_box(frame, box):
   return frame[y0:y1, x0:x1] if x1 - x0 >= 8 and y1 - y0 >= 8 else None
 
 
+def scene_route(lan, ble, view: bool, log: bool, have_trips: bool) -> tuple[object | None, object | None, bool]:
+  """Where the scene goes: (LAN session, BLE session, record a trip). LAN wins; BLE gets 2 Hz compact frames;
+  with the reality view off nothing is sent, but the trip log (its own toggle) still records."""
+  if not view:
+    lan = ble = None
+  if lan is not None:
+    ble = None
+  return lan, ble, bool(log and have_trips)
+
+
 class LinkRunner:
   def __init__(self, share: LinkShare, ble_session: Callable[[], object | None], lan_setup: Callable[[object], None],
                lan_hello: Hello, write_link_file: Callable[[str, dict], None] | None = None,
@@ -149,11 +159,10 @@ class LinkRunner:
     trips = TripLog(self.trip_dir) if self.trip_dir else None
     while self._running:
       t0 = self.clock()
-      lan, ble = self.lan.session, self._ble_session()
-      view, traffic, log = self.flags.get(FLAG_REALITY_VIEW, True), self.flags.get(FLAG_TRAFFIC, True), self.flags.get(FLAG_TRIP_LOG, True)
-      if not view:
-        lan = ble = None
-      if lan is None and ble is None and not (log and trips is not None):
+      traffic = self.flags.get(FLAG_TRAFFIC, True)
+      lan, ble, log = scene_route(self.lan.session, self._ble_session(), self.flags.get(FLAG_REALITY_VIEW, True),
+                                  self.flags.get(FLAG_TRIP_LOG, True), trips is not None)
+      if lan is None and ble is None and not log:
         if trips is not None:
           trips.close()
         time.sleep(0.5)
@@ -180,6 +189,8 @@ class LinkRunner:
           self.send_scene(ble, compact)
         if log and trips is not None:
           trips.add(scene)
+        elif trips is not None:
+          trips.close()
         wanted = tracker.colour_wanted()
         if wanted and t0 - last_colour >= COLOUR_PERIOD_S:
           last_colour = t0

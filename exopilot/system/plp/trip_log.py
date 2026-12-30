@@ -51,6 +51,7 @@ class TripLog:
     self._f.write(json.dumps({'t': round(now - self._start, 2), 'scene': scene}, separators=(',', ':')) + '\n')
     if now - self._flushed >= FLUSH_S:
       self._f.flush()                 # Z_SYNC_FLUSH: everything up to here decompresses after a hard power cut
+      self._sync()
       self._flushed = now
     return True
 
@@ -63,6 +64,13 @@ class TripLog:
     self._f = gzip.open(self.path, 'wt', compresslevel=5)
     self._f.write(json.dumps({'format': 'eop-scene-log', 'version': 1, 'hz': HZ}) + '\n')
     self._start = now
+
+  def _sync(self) -> None:
+    """Put the flushed bytes on the disk itself: the car cuts power at car-off, page cache would be lost."""
+    try:
+      os.fsync(self._f.buffer.fileobj.fileno())
+    except (AttributeError, OSError, ValueError):
+      pass
 
   def close(self) -> None:
     if self._f is not None:
