@@ -25,6 +25,11 @@ except ImportError:
 
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
+from exopilot.system.plp.hello import Hello
+from exopilot.system.plp.link_share import LinkShare
+from exopilot.system.plp.wifi_nm import NmWifi
+from openpilot.system.bluetoothd.link_runner import LinkRunner
+from openpilot.system.camstreamd.camstreamd import read_json, write_json
 from openpilot.system.bluetoothd import pairing_agent, plp_session, ble_central, plp_gatt, accessory_status, device_controls
 from openpilot.system.hardware import HARDWARE
 from exopilot.system.plp.companion import (
@@ -61,6 +66,19 @@ def _set_adapter_discoverable(bus: dbus.Bus, discoverable: bool = True,
         props.Set('org.bluez.Adapter1', 'PairableTimeout', dbus.UInt32(0))
     except Exception as e:
         cloudlog.warning(f'bluetoothd: discoverable setup error: {e}')
+
+
+def _available_cameras(params) -> tuple[str, ...]:
+    """Cameras NavPilot may view: only what this board has and the owner turned on (none on a comma 3)."""
+    cams: list[str] = []
+    try:
+        if params.get_bool('SideCamerasEnabled') and HARDWARE.has_side_cameras():
+            cams += ['side_left', 'side_right']
+        if params.get_bool('RearCameraEnabled') and HARDWARE.has_rear_camera():
+            cams.append('rear')
+    except Exception:   # a board without these detectors has neither camera
+        return ()
+    return tuple(cams)
 
 
 class BluetoothD:
@@ -136,6 +154,10 @@ class BluetoothD:
                 cloudlog.warning(f'bluetoothd: direct radar commissioning failed ({e}); queueing')
             return apply_radar_commission_to_params(self.params, cmd, parked=parked)
 
+        def _on_camera_request(camera: str, on: bool, parked: bool) -> dict:
+            write_json('camera_request.json', {'camera': camera, 'on': on, 't': time.monotonic()})
+            return {'ok': True, 'reason': ''}
+
         def _on_setting_set(control_id: str, value: object) -> object:
             applied = device_controls.apply_setting(
                 self.params,
@@ -166,7 +188,21 @@ class BluetoothD:
             is_parked=_is_parked,
         )
         locate_sink = LocateSink(on_horizon=lambda h: publish_horizon_to_params(self.params, h))
-        self.plp_gatt = plp_gatt.PlpGATT(sink=locate_sink, companion=plp_companion)
+        # Wi-Fi share with NavPilot, the LAN link and camera views (owner request 2026-12-30)
+        self.link_share = LinkShare(NmWifi(), available_cameras=_available_cameras(self.params),
+                                    on_camera_request=_on_camera_request, is_parked=_is_parked)
+        self.plp_gatt = plp_gatt.PlpGATT(sink=locate_sink, companion=plp_companion, link_share=self.link_share)
+
+        def _lan_setup(session) -> None:
+            locate_sink.attach(session)
+            plp_companion.attach(session)
+
+        lan_extra = self.link_share.advertised_services(bool(self.link_share.available_cameras))
+        lan_hello = Hello(max_payload=16384, max_message=1 << 20, services=plp_gatt.device_hello(plp_companion, lan_extra).services,
+                          link='tcp', payload_crc=False)
+        self.link = LinkRunner(self.link_share, lambda: self.plp_gatt.session if self.plp_gatt.is_connected() else None,
+                               _lan_setup, lan_hello, write_link_file=write_json, read_link_file=read_json)
+        self.link.send_scene = plp_companion.send_perception_scene
 
         # ONE shared session — ensures a single PubMaster per service in this process
         self._session = plp_session.PlpSession(params=self.params, ble_central=self.ble_central, plp_sink=self.plp_gatt)
@@ -263,6 +299,7 @@ class BluetoothD:
             else:
                 cloudlog.warning('bluetoothd: BLE central not available')
 
+        self.link.start()
         self._publish_accessory_status(force=True)
         cloudlog.info('bluetoothd: running')
 
@@ -279,6 +316,7 @@ class BluetoothD:
     def stop(self) -> None:
         cloudlog.info('bluetoothd: stopping')
         self._session.stop()
+        self.link.stop()
         self.plp_gatt.stop()
         self.ble_central.stop()
         pairing_agent.unregister_agent(self._pairing_agent)

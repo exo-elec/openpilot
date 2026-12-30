@@ -421,6 +421,24 @@
    "note": "parked-only CPG1 commissioning write to an IWR6843+EFR32 side-radar gateway"
   },
   {
+   "service": "perception",
+   "id": 7,
+   "name": "camera_stream",
+   "dir": "d2p",
+   "v4": [],
+   "status": "active",
+   "note": "which camera is streaming on the video port and why (blinker, reverse, request), with codec and size"
+  },
+  {
+   "service": "perception",
+   "id": 8,
+   "name": "camera_request",
+   "dir": "p2d",
+   "v4": [],
+   "status": "active",
+   "note": "phone asks to start or stop a camera view; side cameras only while parked"
+  },
+  {
    "service": "auth",
    "id": 1,
    "name": "handshake",
@@ -665,6 +683,33 @@
    ],
    "status": "active",
    "note": "generic data response"
+  },
+  {
+   "service": "system",
+   "id": 4,
+   "name": "wifi_status",
+   "dir": "both",
+   "v4": [],
+   "status": "active",
+   "note": "this side's Wi-Fi state: connected, ssid, band; sent on hello and on change, never carries a secret"
+  },
+  {
+   "service": "system",
+   "id": 5,
+   "name": "wifi_share",
+   "dir": "both",
+   "v4": [],
+   "status": "active",
+   "note": "request: Wi-Fi credentials for the peer to join; BLE only (bonded, encrypted); the receiver joins only when it has no Wi-Fi; never logged"
+  },
+  {
+   "service": "system",
+   "id": 6,
+   "name": "lan_offer",
+   "dir": "d2p",
+   "v4": [],
+   "status": "active",
+   "note": "BLE only: the device's LAN address, PLP TCP port, video port and a one-session token the phone sends first on each TCP connection"
   },
   {
    "service": "device",

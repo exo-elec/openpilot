@@ -230,6 +230,13 @@ procs = [
   PythonProcess("reard", "exopilot.selfdrive.reard.reard", ignition_on,
                 enabled_callback=lambda started, params, CP:
                   ignition_on(started, params, CP) and _cached_param_bool(params, "RearCameraEnabled")),
+  # Side/rear camera view for NavPilot over the Wi-Fi LAN: nice 19, little cores, drops frames.
+  PythonProcess("camstreamd", "system.camstreamd.camstreamd", ignition_on,
+                enabled_callback=lambda started, params, CP:
+                  ignition_on(started, params, CP) and (
+                    _cached_param_bool(params, "SideCamerasEnabled") or
+                    _cached_param_bool(params, "RearCameraEnabled")
+                  )),
   # Semantic segmentation, every camera, on the camera-tier card (Hailo-8 /
   # DX-M1M). Idles when no card is fitted.
   PythonProcess("segd", "exopilot.selfdrive.segd.segd", ignition_on),

@@ -1,0 +1,144 @@
+"""Background loop that keeps the NavPilot Wi-Fi share, the LAN link and the camera-view state current.
+
+Runs in its own thread inside bluetoothd so a slow nmcli call never holds up BLE, radar or telemetry work.
+Nothing here touches a driving process. See `exopilot/system/plp/link_share.py` for the rules.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+
+from exopilot.system.plp.hello import Hello
+from exopilot.system.plp.lan import LanPLP
+from exopilot.system.plp.link_share import LinkShare, WifiState, new_token
+
+logger = logging.getLogger('bluetoothd.link')
+
+PERIOD_S = 2.0
+TOKEN_GRACE_S = 600.0     # a LAN token outlives its BLE session this long, then a reconnect needs BLE again
+
+
+class LinkRunner:
+  def __init__(self, share: LinkShare, ble_session: Callable[[], object | None], lan_setup: Callable[[object], None],
+               lan_hello: Hello, write_link_file: Callable[[str, dict], None] | None = None,
+               read_link_file: Callable[[str], dict | None] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+    self.share = share
+    self._ble_session = ble_session
+    self._write = write_link_file
+    self._read = read_link_file
+    self.clock = clock
+    self._token: bytes | None = None
+    self._token_session = None
+    self._token_until = 0.0
+    self.lan = LanPLP(lan_hello, lambda s: (share.attach(s, 'tcp'), lan_setup(s)), self.token)
+    self._last_ble = None
+    self._last_state: WifiState | None = None
+    self._last_offer: tuple | None = None
+    self._last_cam: dict | None = None
+    self._running = False
+    self._thread: threading.Thread | None = None
+    self._scene_thread: threading.Thread | None = None
+    self.send_scene: Callable[[object, dict], bool] | None = None   # set by bluetoothd (companion.send_perception_scene)
+
+  def token(self) -> bytes | None:
+    if self._token is not None and self._token_session is None and self.clock() > self._token_until:
+      self._token = None
+    return self._token
+
+  def step(self) -> None:
+    ble = self._ble_session()
+    if ble is not self._last_ble:
+      self._last_ble = ble
+      self.share.reset_peer()
+      self._last_state = None
+      self._last_offer = None
+      if ble is not None:
+        self._token, self._token_session = new_token(), ble
+      elif self._token_session is not None:
+        self._token_session, self._token_until = None, self.clock() + TOKEN_GRACE_S
+
+    try:
+      state = self.share.backend.state()
+    except OSError:
+      state = WifiState()
+    if state != self._last_state:
+      self._last_state = state
+      for s in (ble, self.lan.session):
+        self.share.send_wifi_status(s, state)
+    self.share.maybe_offer_share(ble, state)
+
+    self.lan.serve_on(state.ip if state.connected and not state.is_hotspot else '')
+    token = self.token()
+    if self._write is not None:
+      self._write('lan.json', {'ip': self.lan.bind_addr, 'token': token.hex() if token else ''})
+    offer = (id(ble), self.lan.bind_addr, token)
+    if ble is not None and token is not None and self.lan.bind_addr and offer != self._last_offer:
+      if self.share.send_lan_offer(ble, self.lan.bind_addr, token, video=bool(self.share.available_cameras)):
+        self._last_offer = offer
+
+    if self._read is not None and self.share.available_cameras:
+      cam = self._read('camera_stream.json')
+      if cam is not None and cam != self._last_cam:
+        self._last_cam = cam
+        for s in (self.lan.session, ble):
+          if self.share.send_camera_stream(s, cam):
+            break
+
+  def start(self) -> None:
+    if self._thread is not None:
+      return
+    self._running = True
+    self._thread = threading.Thread(target=self._loop, daemon=True, name='plp_link')
+    self._thread.start()
+    if self.send_scene is not None:
+      self._scene_thread = threading.Thread(target=self._scene_loop, daemon=True, name='plp_scene')
+      self._scene_thread.start()
+
+  def _scene_loop(self) -> None:
+    """perception.scene: 20 Hz with lane geometry on the LAN, 2 Hz compact on BLE. Drops, never queues."""
+    import cereal.messaging as messaging
+    from exopilot.system.plp.scene import build_scene
+    services = ['modelV2', 'radarState', 'carState', 'sideDetections', 'rearDetections', 'radar4d']
+    sm = messaging.SubMaster(services, ignore_alive=services, ignore_valid=services)
+    last_ble = 0.0
+    while self._running:
+      t0 = self.clock()
+      lan, ble = self.lan.session, self._ble_session()
+      if lan is None and ble is None:
+        time.sleep(0.5)
+        continue
+      sm.update(0)
+      def fresh(name: str):
+        return sm[name] if sm.recv_frame[name] > 0 and sm.alive[name] else None
+      try:
+        if lan is not None:
+          self.send_scene(lan, build_scene(model=fresh('modelV2'), radar_state=fresh('radarState'), side=fresh('sideDetections'),
+                                           rear=fresh('rearDetections'), radar4d=fresh('radar4d'), car_state=fresh('carState')))
+        elif t0 - last_ble >= 0.5:
+          last_ble = t0
+          self.send_scene(ble, build_scene(model=fresh('modelV2'), radar_state=fresh('radarState'), side=fresh('sideDetections'),
+                                           rear=fresh('rearDetections'), radar4d=fresh('radar4d'), car_state=fresh('carState'),
+                                           compact=True))
+      except Exception:
+        logger.exception('scene frame failed')
+      time.sleep(max(0.0, 0.05 - (self.clock() - t0)))
+
+  def _loop(self) -> None:
+    while self._running:
+      try:
+        self.step()
+      except Exception:
+        logger.exception('link runner step failed')    # the step never handles a secret in its messages
+      time.sleep(PERIOD_S)
+
+  def stop(self) -> None:
+    self._running = False
+    self.lan.stop()
+    if self._scene_thread is not None:
+      self._scene_thread.join(timeout=3.0)
+      self._scene_thread = None
+    if self._thread is not None:
+      self._thread.join(timeout=3.0)
+      self._thread = None

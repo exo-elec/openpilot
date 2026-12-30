@@ -1,0 +1,196 @@
+"""Wi-Fi share, LAN link, camera view and scene stream to NavPilot (owner request 2026-12-30)."""
+import json
+import socket
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+
+from exopilot.system.plp import registry as R
+from exopilot.system.plp.channel import Message
+from exopilot.system.plp.frame import CH_INTERACTIVE, ENC_JSON
+from exopilot.system.plp.hello import Hello
+from exopilot.system.plp.lan import LanPLP
+from exopilot.system.plp.link_share import LinkShare, WifiCredential, WifiState, parse_wifi_share, should_offer
+from exopilot.system.plp.scene import build_scene
+from exopilot.system.plp.session import PlpSession
+
+SECRET = 'correct horse battery'
+
+
+class FakeWifi:
+  def __init__(self, state=WifiState(), secret=None):
+    self._state, self._secret, self.joined = state, secret, []
+
+  def state(self):
+    return self._state
+
+  def secret_for(self, ssid):
+    return self._secret if self._secret and self._secret.ssid == ssid else None
+
+  def join(self, cred):
+    self.joined.append(cred)
+    self._state = WifiState(connected=True, ssid=cred.ssid, ip='10.0.0.5')
+    return True, ''
+
+
+def _pair(share: LinkShare, link: str = 'ble'):
+  box = {}
+  svcs = (('core', 1, 1), ('system', 1, 1), ('perception', 1, 1))
+  phone = PlpSession(Hello(services=svcs, max_payload=4096, link=link, payload_crc=False), lambda b: box['d'].feed(b), role='phone')
+  dev = PlpSession(Hello(services=svcs, max_payload=4096, link=link, payload_crc=False), lambda b: box['p'].feed(b), role='device')
+  share.attach(dev, link)
+  box['p'], box['d'] = phone, dev
+  phone.hello_request()
+  return phone, dev
+
+
+def _share_msg(body: dict, rid: int = 9) -> Message:
+  d = R.BY_NAME['system.wifi_share']
+  return Message(R.KIND_REQUEST, d.service, d.message, json.dumps(body).encode(), CH_INTERACTIVE, ENC_JSON, rid)
+
+
+def test_parse_validates_and_never_shows_the_secret():
+  c = parse_wifi_share(json.dumps({'ssid': 'Home', 'psk': SECRET}).encode())
+  assert c.security == 'wpa2' and SECRET not in repr(c)
+  for bad in ({'ssid': '', 'psk': SECRET}, {'ssid': 'x' * 33, 'psk': SECRET}, {'ssid': 'H', 'psk': 'short'},
+              {'ssid': 'H', 'psk': SECRET, 'security': 'wep'}, {'ssid': 'H', 'psk': 'x', 'security': 'open'}):
+    with pytest.raises(ValueError) as e:
+      parse_wifi_share(json.dumps(bad).encode())
+    assert SECRET not in str(e.value)
+
+
+def test_ble_share_joins_only_when_disconnected_and_only_once():
+  wifi = FakeWifi()
+  share = LinkShare(wifi)
+  phone, _ = _pair(share)
+  got = []
+  phone.on('system.wifi_share', got.append)
+  phone.send(_share_msg({'ssid': 'Home', 'psk': SECRET}))
+  assert json.loads(got[-1].payload) == {'ok': True, 'reason': ''} and wifi.joined[0].ssid == 'Home'
+  phone.send(_share_msg({'ssid': 'Cafe', 'psk': SECRET}, 10))     # now connected: never replace a network
+  assert json.loads(got[-1].payload) == {'ok': False, 'reason': 'already_connected'} and len(wifi.joined) == 1
+
+
+def test_share_over_lan_is_refused():
+  wifi = FakeWifi()
+  phone, _ = _pair(LinkShare(wifi), link='tcp')
+  errs = []
+  phone.on('system.wifi_share', errs.append)
+  phone.send(_share_msg({'ssid': 'Home', 'psk': SECRET}))
+  assert not wifi.joined and errs and errs[-1].kind == R.KIND_ERROR
+
+
+def test_offer_sends_our_network_once_when_phone_has_none():
+  home = WifiState(connected=True, ssid='Home', ip='10.0.0.2')
+  wifi = FakeWifi(home, WifiCredential('Home', SECRET))
+  share = LinkShare(wifi)
+  phone, dev = _pair(share)
+  got = []
+  phone.on('system.wifi_share', got.append)
+  assert not share.maybe_offer_share(dev, home)                  # peer state unknown yet
+  share.peer_wifi = WifiState(connected=False)
+  assert share.maybe_offer_share(dev, home)
+  assert json.loads(got[-1].payload)['psk'] == SECRET
+  assert not share.maybe_offer_share(dev, home)                  # once per BLE session
+  assert not should_offer(WifiState(connected=True, ssid='Hot', is_hotspot=True), WifiState(), set())
+
+
+def test_camera_request_side_is_parked_only_and_unknown_camera_refused():
+  calls = []
+  parked = [False]
+  share = LinkShare(FakeWifi(), available_cameras=('side_left', 'side_right'),
+                    on_camera_request=lambda c, on, p: (calls.append((c, on)) or {'ok': True, 'reason': ''}),
+                    is_parked=lambda: parked[0])
+  phone, _ = _pair(share)
+  got = []
+  phone.on('perception.camera_request', got.append)
+  d = R.BY_NAME['perception.camera_request']
+  def ask(body, rid):
+    phone.send(Message(R.KIND_REQUEST, d.service, d.message, json.dumps(body).encode(), CH_INTERACTIVE, ENC_JSON, rid))
+    return json.loads(got[-1].payload)
+  assert ask({'camera': 'side_left', 'on': True}, 1)['reason'] == 'parked_only'
+  assert ask({'camera': 'rear', 'on': True}, 2)['reason'] == 'no_such_camera'
+  parked[0] = True
+  assert ask({'camera': 'side_left', 'on': True}, 3)['ok'] and calls == [('side_left', True)]
+
+
+def test_lan_needs_the_token_before_any_plp_byte():
+  token = b'\x11' * 16
+  setups = []
+  lan = LanPLP(Hello(services=(('core', 1, 1),), link='tcp', payload_crc=False), setups.append, lambda: token, port=0)
+  lan.serve_on('127.0.0.1')
+  try:
+    port = lan.bound_port
+    bad = socket.create_connection(('127.0.0.1', port), timeout=2)
+    bad.sendall(b'\x00' * 16)
+    bad.settimeout(2)
+    assert bad.recv(10) == b''                                   # dropped
+    good = socket.create_connection(('127.0.0.1', port), timeout=2)
+    good.sendall(token)
+    for _ in range(50):
+      if setups:
+        break
+      time.sleep(0.02)
+    assert len(setups) == 1
+    good.close()
+    bad.close()
+  finally:
+    lan.stop()
+
+
+def test_scene_flips_left_frames_to_right_once():
+  lane = NS(x=[float(i) for i in range(33)], y=[0.5] * 33)
+  model = NS(laneLines=[lane] * 4, laneLineProbs=[0.1, 0.9, 0.8, 0.1], roadEdges=[lane] * 2, position=lane,
+             action=NS(desiredCurvature=0.01))
+  lead = NS(status=True, dRel=30.0, yRel=1.5, vRel=-2.0)
+  rs = NS(leadOne=lead, leadTwo=NS(status=False))
+  side = NS(detections=[NS(x=-5.0, y=3.0, trackId=4, className='car', vx=1.0)])
+  r4 = NS(objects=[NS(isStatic=False, rangM=10.0, azimuth=90.0, trackId=7, vRel=0.0)])
+  s = build_scene(model=model, radar_state=rs, side=side, radar4d=r4, car_state=NS(vEgo=20.0, steeringAngleDeg=-3.0))
+  by_id = {a['id']: a for a in s['actors']}
+  assert by_id['leadOne']['y'] == -1.5 and by_id['leadOne']['isLead'] and s['leadDistanceM'] == 30.0
+  assert by_id['s4']['y'] == -3.0                                 # left of the car -> negative y-right
+  assert by_id['r7']['y'] == -10.0                                # azimuth +90 = left
+  assert s['laneLines'][0][0] == [0.0, 0.5] and s['pathCurvature'] == 0.5 and s['rightLaneProb'] == 0.8
+  compact = build_scene(model=model, radar_state=rs, compact=True)
+  assert 'laneLines' not in compact and 'path' not in compact and compact['actors']
+
+
+def test_camstream_trigger_and_frame_header():
+  from openpilot.system.camstreamd.camstreamd import HOLD_S, Trigger, pack_frame, unpack_header
+  t = Trigger(('side_left', 'side_right', 'rear'))
+  assert t.update(0.0, True, False, False, None) == ('side_left', 'blinker')
+  assert t.update(0.0 + HOLD_S / 2, False, False, False, None) == ('side_left', 'blinker')   # held
+  assert t.update(0.0 + HOLD_S + 0.1, False, False, False, None) == (None, '')
+  assert t.update(5.0, True, False, True, None) == ('rear', 'reverse')                      # reverse wins
+  nside = Trigger(('rear',))
+  assert nside.update(0.0, True, False, False, None) == (None, '')                          # no side camera here
+  raw = pack_frame('rear', 1234, b'jpeg')
+  assert unpack_header(raw) == ('rear', True, 1234, 4) and raw[16:] == b'jpeg'
+
+
+def test_link_runner_offers_lan_only_over_ble_and_rotates_token(monkeypatch):
+  from openpilot.system.bluetoothd.link_runner import TOKEN_GRACE_S, LinkRunner
+  wifi = FakeWifi(WifiState(connected=True, ssid='Home', ip='127.0.0.1'))
+  share = LinkShare(wifi)
+  phone, dev = _pair(share)
+  offers = []
+  phone.on('system.lan_offer', offers.append)
+  ble = [dev]
+  now = [100.0]
+  files = {}
+  r = LinkRunner(share, lambda: ble[0], lambda s: None, Hello(link='tcp', payload_crc=False),
+                 write_link_file=lambda n, b: files.__setitem__(n, b), clock=lambda: now[0])
+  r.lan.port = 0
+  try:
+    r.step()
+    assert offers and json.loads(offers[-1].payload)['token'] == r.token().hex() and files['lan.json']['ip'] == '127.0.0.1'
+    first = r.token()
+    ble[0] = None
+    r.step()
+    assert r.token() == first                                     # grace after BLE drops
+    now[0] += TOKEN_GRACE_S + 1
+    assert r.token() is None
+  finally:
+    r.stop()
