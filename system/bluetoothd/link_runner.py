@@ -17,7 +17,17 @@ from exopilot.system.plp.link_share import LinkShare, WifiState, new_token
 logger = logging.getLogger('bluetoothd.link')
 
 PERIOD_S = 2.0
+COLOUR_PERIOD_S = 0.5     # at most 2 colour looks a second, each on one road frame
 TOKEN_GRACE_S = 600.0     # a LAN token outlives its BLE session this long, then a reconnect needs BLE again
+
+
+def crop_box(frame, box):
+  """Crop a normalised (u centre, v centre, w, h) box from a frame; None when it is too small."""
+  fh, fw = frame.shape[:2]
+  u, v, bw, bh = box
+  x0, x1 = int(max(0.0, u - bw / 2) * fw), int(min(1.0, u + bw / 2) * fw)
+  y0, y1 = int(max(0.0, v - bh / 2) * fh), int(min(1.0, v + bh / 2) * fh)
+  return frame[y0:y1, x0:x1] if x1 - x0 >= 8 and y1 - y0 >= 8 else None
 
 
 class LinkRunner:
@@ -40,6 +50,7 @@ class LinkRunner:
     self._running = False
     self._thread: threading.Thread | None = None
     self._scene_thread: threading.Thread | None = None
+    self._road_vipc = None
     self.send_scene: Callable[[object, dict], bool] | None = None   # set by bluetoothd (companion.send_perception_scene)
 
   def token(self) -> bytes | None:
@@ -100,7 +111,10 @@ class LinkRunner:
     """perception.scene: 20 Hz with lane geometry on the LAN, 2 Hz compact on BLE. Drops, never queues."""
     import cereal.messaging as messaging
     from exopilot.system.plp.scene import build_scene
-    services = ['modelV2', 'radarState', 'carState', 'sideDetections', 'rearDetections', 'radar4d']
+    from exopilot.system.plp.scene_tracks import SceneTracker, dominant_colour
+    tracker = SceneTracker()
+    last_colour = 0.0
+    services = ['modelV2', 'radarState', 'carState', 'sideDetections', 'rearDetections', 'radar4d', 'monoDetections']
     sm = messaging.SubMaster(services, ignore_alive=services, ignore_valid=services)
     last_ble = 0.0
     while self._running:
@@ -115,15 +129,43 @@ class LinkRunner:
       try:
         if lan is not None:
           self.send_scene(lan, build_scene(model=fresh('modelV2'), radar_state=fresh('radarState'), side=fresh('sideDetections'),
-                                           rear=fresh('rearDetections'), radar4d=fresh('radar4d'), car_state=fresh('carState')))
+                                           rear=fresh('rearDetections'), radar4d=fresh('radar4d'), car_state=fresh('carState'),
+                                           tracker=tracker, now=t0, mono=fresh('monoDetections')))
         elif t0 - last_ble >= 0.5:
           last_ble = t0
           self.send_scene(ble, build_scene(model=fresh('modelV2'), radar_state=fresh('radarState'), side=fresh('sideDetections'),
                                            rear=fresh('rearDetections'), radar4d=fresh('radar4d'), car_state=fresh('carState'),
-                                           compact=True))
+                                           compact=True, tracker=tracker, now=t0, mono=fresh('monoDetections')))
+        wanted = tracker.colour_wanted()
+        if wanted and t0 - last_colour >= COLOUR_PERIOD_S:
+          last_colour = t0
+          road = self._road_frame()
+          if road is not None:
+            for tid, box in wanted[:2]:
+              crop = crop_box(road, box)
+              if crop is not None:
+                tracker.set_colour(tid, dominant_colour(crop))
       except Exception:
         logger.exception('scene frame failed')
       time.sleep(max(0.0, 0.05 - (self.clock() - t0)))
+
+  def _road_frame(self):
+    """Latest road frame as BGR, half size, for vehicle colours. None when v4l2d is not serving."""
+    import cv2
+    import numpy as np
+    from msgq.visionipc import VisionIpcClient, VisionStreamType
+    if self._road_vipc is None:
+      c = VisionIpcClient('v4l2d', VisionStreamType.VISION_STREAM_ROAD, True)
+      if not c.connect(False):
+        return None
+      self._road_vipc = c
+    c = self._road_vipc
+    buf = c.recv(timeout_ms=10)
+    if buf is None:
+      return None
+    h, w, stride = c.height, c.width, getattr(buf, 'stride', c.width)
+    yuv = np.frombuffer(buf.data, dtype=np.uint8)[:stride * h * 3 // 2].reshape((h * 3 // 2, stride))[:, :w]
+    return cv2.cvtColor(np.ascontiguousarray(yuv), cv2.COLOR_YUV2BGR_NV12)
 
   def _loop(self) -> None:
     while self._running:
