@@ -122,8 +122,33 @@ def front_detections(mono) -> list[tuple[float, float, str, tuple]]:
   return out
 
 
+LIGHT_STATE = {0: 'unknown', 1: 'red', 2: 'yellow', 3: 'green'}   # MonoDetection.trafficLightState ordinals
+
+
+def traffic_controls(mono) -> dict:
+  """Traffic lights and stop signs the road camera sees (monod), for the reality view. Display only."""
+  lights, stops = [], []
+  for d in getattr(mono, 'detections', []):
+    name = str(getattr(d, 'className', '')).lower()
+    x, y = _f(d.x, 1), _f(-d.y, 2)
+    if x is None or y is None or x <= 0:
+      continue
+    if name == 'traffic light':
+      lights.append({'x': x, 'y': y, 'state': LIGHT_STATE.get(int(getattr(d, 'trafficLightState', 0)), 'unknown'),
+                     'confidence': _f(getattr(d, 'trafficLightConfidence', 0.0))})
+    elif name == 'stop sign':
+      stops.append({'x': x, 'y': y})
+  out = {}
+  if lights:
+    out['trafficLights'] = sorted(lights, key=lambda a: a['x'])[:4]
+  if stops:
+    out['stopSigns'] = sorted(stops, key=lambda a: a['x'])[:2]
+  return out
+
+
 def build_scene(*, model=None, radar_state=None, side=None, rear=None, radar4d=None, car_state=None,
-                compact: bool = False, tracker: SceneTracker | None = None, now: float = 0.0, mono=None) -> dict:
+                compact: bool = False, tracker: SceneTracker | None = None, now: float = 0.0, mono=None,
+                traffic: bool = True) -> dict:
   """One scene frame. `compact` (BLE) drops the polylines and keeps the actors and scalars.
 
   With a `tracker`, actors are stable tracks (front leads and CornerPilot radar; side and rear camera detections
@@ -147,6 +172,8 @@ def build_scene(*, model=None, radar_state=None, side=None, rear=None, radar4d=N
     actors = sorted(leads + radar, key=lambda a: a['x'] * a['x'] + a['y'] * a['y'])
     scene['actors'] = actors[:MAX_ACTORS]
   scene['sideUnknown'] = side_unknown(radar4d)
+  if traffic and mono is not None:
+    scene.update(traffic_controls(mono))
   if car_state is not None:
     scene['vEgo'] = _f(car_state.vEgo, 2)
     scene['steeringAngleDeg'] = _f(car_state.steeringAngleDeg, 1)

@@ -3,6 +3,12 @@
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
 ## 2026-12-30
+- Parked guard mode is shelved: "NavPilot powers off with the car" and "EOP10 powers off too". It needs always-on
+  12 V, a low-power wake source (radar or accelerometer) and a battery cutoff circuit first. No guard code is built.
+- Every new NavPilot-link feature has its own on/off toggle in ExoPilot settings ("an on/off option like VTSC"):
+  Wi-Fi share, Wi-Fi link, camera view, reality view, traffic lights, trip replay. All on by default.
+- Six follow-ups ("do it"): traffic lights in the 3D view and trip replay are built; lane advice that changes lanes
+  moves the car, so it is a plan for Tee's approval only; speed limit stays display only.
 - Reality view: "use only the front images, the side cameras' mounting angles are not known". Front cameras (road,
   wide, stereo pair) only; side and rear feed only the blinker and reverse popups.
 - Cars beside us: "when there is a car beside us we must track and show it". Placed by CornerPilot radar, one id

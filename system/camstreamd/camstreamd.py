@@ -222,7 +222,7 @@ class CamStreamD:
           token = bytes.fromhex(lan.get('token', '')) or None
         except ValueError:
           token = None
-        self._listen(str(lan.get('ip', '')))
+        self._listen(str(lan.get('ip', '')) if lan.get('camera', True) else '')   # NavPilotCameraView off: no port
         r = read_json('camera_request.json')
         request = (r['camera'], bool(r['on']), float(r['t'])) if r and r.get('camera') in (*CAMERAS, FRONT) and 't' in r else None
       self._accept(token)

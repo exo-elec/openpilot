@@ -345,6 +345,18 @@ void ExoPilotPanel::add_longitudinal_toggles() {
       tr("Bluetooth connection for wireless destination input via mobile app."),
       "", this));
 
+  // NavPilot link features (owner 2026-12-30): each one can be turned off on its own; driving never depends on them.
+  for (auto &[param, title, desc] : std::vector<std::tuple<QString, QString, QString>>{
+      {"NavPilotWifiShare", tr("NavPilot \u00B7 Share Wi-Fi"), tr("Share the Wi-Fi login with NavPilot over Bluetooth, both ways, so both join the same network. Joins only when not on Wi-Fi.")},
+      {"NavPilotLanLink", tr("NavPilot \u00B7 Wi-Fi Link"), tr("Talk to NavPilot over the shared Wi-Fi for bigger data. Bluetooth stays as the fallback. Driving never depends on it.")},
+      {"NavPilotCameraView", tr("NavPilot \u00B7 Camera View"), tr("Show the side camera on NavPilot while a blinker is on and the rear camera in reverse.")},
+      {"NavPilotRealityView", tr("NavPilot \u00B7 Reality View"), tr("Send lanes, path and the cars around us so NavPilot can draw a 3D view.")},
+      {"NavPilotTrafficLights", tr("NavPilot \u00B7 Traffic Lights"), tr("Include the traffic lights the road camera sees in NavPilot's 3D view. Display only.")},
+      {"NavPilotTripLog", tr("NavPilot \u00B7 Trip Replay"), tr("Keep a small record of each drive so NavPilot can replay it in 3D. Stored on this device.")},
+  }) {
+    addItem(new ParamControl(param, title, desc, "", this));
+  }
+
   // If no toggles were added, hide the label
   if (!has_toggle && label) {
     label->hide();

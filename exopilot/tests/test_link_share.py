@@ -236,3 +236,27 @@ def test_dominant_colour():
   blue[..., 0] = 180
   assert dominant_colour(red) == 'red' and dominant_colour(white) == 'white' and dominant_colour(blue) == 'blue'
   assert dominant_colour(np.full((20, 20, 3), 20, np.uint8)) == 'black'
+
+
+def test_trip_log_survives_a_cut_and_serves_chunks(tmp_path):
+  import gzip
+  import zlib
+  from exopilot.system.plp.trip_log import TripLog, list_trips, read_chunk
+  now = [0.0]
+  log = TripLog(str(tmp_path), clock=lambda: now[0])
+  for i in range(20):
+    now[0] = i * 0.3
+    log.add({'vEgo': i})
+  log._f.flush()            # what a periodic flush leaves on disk; then the power goes (no close)
+  name = list_trips(str(tmp_path))[0]['name']
+  raw = (tmp_path / name).read_bytes()
+  text = zlib.decompressobj(31).decompress(raw).decode()
+  lines = [json.loads(x) for x in text.splitlines() if x]
+  assert lines[0]['format'] == 'eop-scene-log' and lines[-1]['scene']['vEgo'] == 19
+  first = read_chunk(name, 0, str(tmp_path))
+  assert first['offset'] == 0 and first['data']
+  with pytest.raises(ValueError):
+    read_chunk('../etc/passwd', 0, str(tmp_path))
+  log.close()
+  with gzip.open(tmp_path / name, 'rt') as f:
+    assert sum(1 for _ in f) == 21
