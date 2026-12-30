@@ -115,16 +115,13 @@ openpilot sends `0x488 DAS_steeringControl`, `0x2B9 DAS_control`, `0x27D APS_eac
 Read 2026-12-30 ~06:10 UTC: openpilot `dev/EOP10` `a11275ca8`+ (after the merge forward), navpilot `master`,
 cornerpilot `dev/B520`, metadrive `main` `7c99b41`.
 
-- **C1 HIGH (in flight, owned by the openpilot LAN thread): the PLP registries disagree on Wi-Fi share
-  and the LAN offer.** navpilot's `packages/plp/registry/plp_registry.json` has service `net` (10) with
-  `wifi_state` (10,1), `key` (10,2), `wifi_offer` (10,3), `wifi_result` (10,4), `wifi_ask` (10,5) and
-  `lan_offer` (10,6). openpilot's pushed `exopilot/system/plp/registry.json` has no service 10 and uses
-  `system.wifi_status` (9,4), `system.wifi_share` (9,5) and `system.lan_offer` (system service).
-  Today a NavPilot `wifi_offer` or an openpilot `lan_offer` is not understood by the other side. The
-  openpilot thread's `WORKING.md` row ("net service 10, sealing, TLS 5601/5602") says it is moving to
-  NavPilot's layout; re-run the registry diff after it lands. The two copies of `PLP_V5_SPEC.md`
-  (openpilot `exopilot/docs/`, navpilot `docs/architecture/`) also differ (89 diff lines; openpilot
-  has section 13 with the old ids). Keep one owner: navpilot's copy, as decided on 2026-12-30.
+- **C1 resolved 2026-12-30 ~06:35 UTC, one leftover (LOW).** The openpilot LAN work landed on `dev/EOP10`
+  (`fead2613e`): openpilot now has NavPilot's service `net` (10) with the same ids (`wifi_state`, `key`,
+  `wifi_offer`, `wifi_result`, `wifi_ask`, `lan_offer`), and every NavPilot message exists in openpilot's
+  registry. openpilot still also lists the older `system.wifi_status` (9,4), `system.wifi_share` (9,5) and
+  `system.lan_offer` (9,6), which NavPilot does not have; mark them retired so nobody sends them. The two
+  copies of `PLP_V5_SPEC.md` (openpilot `exopilot/docs/`, navpilot `docs/architecture/`) still differ;
+  navpilot's copy is the owner's single spec (2026-12-30).
 - **C2 MEDIUM: trip replay has no NavPilot side.** openpilot serves `system.trip_list` (9,7) and
   `system.trip_chunk` (9,8) (`exopilot/system/plp/trip_log.py`, `link_share.py:38-39`); navpilot's
   registry and app have neither, so the "trip replay" feature cannot be used. Owner: navpilot thread.
