@@ -40,6 +40,11 @@ def _split_terse(line: str) -> list[str]:
   return out
 
 
+def security_of(key_mgmt: str) -> str:
+  """NetworkManager key-mgmt to the wire's security word; '' for enterprise and anything else not shared."""
+  return {'': 'open', 'none': 'open', 'sae': 'wpa3', 'wpa-psk': 'wpa2'}.get(key_mgmt, '')
+
+
 class NmWifi:
   def __init__(self, iface: str = 'wlan0') -> None:
     self.iface = iface
@@ -57,8 +62,8 @@ class NmWifi:
     return None
 
   def state(self) -> WifiState:
-    rc, out = _run(['-t', '-f', 'ACTIVE,SSID,FREQ', 'device', 'wifi', 'list', 'ifname', self.iface, '--rescan', 'no'])
-    ssid, band = '', ''
+    rc, out = _run(['-t', '-f', 'ACTIVE,SSID,FREQ,BSSID', 'device', 'wifi', 'list', 'ifname', self.iface, '--rescan', 'no'])
+    ssid, band, bssid = '', '', ''
     if rc == 0:
       for line in out.splitlines():
         f = _split_terse(line)
@@ -66,13 +71,22 @@ class NmWifi:
           ssid = f[1]
           freq = f[2].split()[0] if f[2] else ''
           band = '5' if freq.isdigit() and int(freq) >= 4900 else ('2.4' if freq.isdigit() else '')
+          bssid = f[3].lower() if len(f) >= 4 else ''
           break
     active = self._active_connection()
     is_hotspot = active is not None and active[1] == 'ap'
+    security = ''
+    if active is not None:
+      rc_k, km = _run(['-g', '802-11-wireless-security.key-mgmt', 'connection', 'show', 'id', active[0]])
+      security = security_of(km.strip()) if rc_k == 0 else ''
     rc, ip = _run(['-g', 'IP4.ADDRESS', 'device', 'show', self.iface])
     addr = ip.split('|')[0].strip().split('/')[0] if rc == 0 else ''
+    rc_m, metered = _run(['-g', 'GENERAL.METERED', 'device', 'show', self.iface])
+    rc_c, conn = _run(['networking', 'connectivity'])
     connected = bool(ssid) and bool(addr)
-    return WifiState(connected=connected, ssid=ssid, band=band, ip=addr, is_hotspot=is_hotspot)
+    return WifiState(connected=connected, ssid=ssid, band=band, ip=addr, is_hotspot=is_hotspot, security=security,
+                     metered=rc_m == 0 and metered.strip().startswith('yes'), internet=rc_c == 0 and conn.strip() == 'full',
+                     bssid=bssid)
 
   def secret_for(self, ssid: str) -> WifiCredential | None:
     active = self._active_connection()
@@ -88,13 +102,8 @@ class NmWifi:
     conn_ssid, key_mgmt, psk, hidden = (x.strip() for x in lines[:4])
     if conn_ssid != ssid:
       return None
-    if key_mgmt in ('', 'none'):
-      security = 'open'
-    elif key_mgmt == 'sae':
-      security = 'wpa3'
-    elif key_mgmt == 'wpa-psk':
-      security = 'wpa2'
-    else:
+    security = security_of(key_mgmt)
+    if not security:
       return None          # enterprise and others are not shared
     if security != 'open' and not psk:
       return None
@@ -109,4 +118,11 @@ class NmWifi:
       args = ['--ask', *args]
       stdin = cred.psk + '\n'
     rc, _ = _run(args, stdin=stdin, timeout=TIMEOUT_S + 5.0)
-    return (True, '') if rc == 0 else (False, 'join_failed')
+    if rc != 0:
+      return False, 'join_failed'
+    if cred.metered:
+      # A phone or box hotspot: NetworkManager reports it metered, so nothing uploads or updates over it.
+      active = self._active_connection()
+      if active is not None:
+        _run(['connection', 'modify', 'id', active[0], 'connection.metered', 'yes'])
+    return True, ''

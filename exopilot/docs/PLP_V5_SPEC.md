@@ -190,29 +190,44 @@ What "clean" means here: PLP exists beside NCP, nothing in v4.1 behaviour regres
 
 Owner request: share the Wi-Fi login both ways so openpilot and NavPilot end up on the same network, then use that
 LAN as an IP channel (BLE stays as the fallback). First uses: the side camera on NavPilot while turning, the rear
-camera in reverse, and a 3D "reality view" scene. The navpilot repo owns the final spec; this section is what
-openpilot implements (EOP10 and up; NGP10 has no BLE and no PLP) and proposes there.
+camera in reverse, and a 3D "reality view" scene. **Single contract:** NavPilot
+`docs/architecture/WIFI_SHARE_AND_LAN_LINK.md` (sections 3 to 6 and 8). This section lists only what openpilot does
+(EOP10 and up; NGP10 has no BLE and no PLP). Seal test vector: `exopilot/tests/fixtures/net_seal_vector.json`, copied
+from navpilot `packages/plp/test/fixtures/` and checked by `exopilot/tests/test_link_share.py`.
 
-Messages (registry.json):
+Messages (registry.json). `system.wifi_status` / `wifi_share` / `lan_offer` (9, 4-6) are **retired** (2026-12-30).
 
 | Message | Dir | Link | Body |
 |---|---|---|---|
-| `system.wifi_status` (9, 4) | both | any | `{connected, ssid, band}`. Sent on hello and on change. No address, no secret. |
-| `system.wifi_share` (9, 5) | both | BLE only | Request `{ssid, psk, security: open/wpa2/wpa3, hidden}`, response `{ok, reason}`. Refused with an error on TCP. |
-| `system.lan_offer` (9, 6) | d2p | BLE only | `{ip, port: 5601, videoPort: 5602 or 0, token: 32 hex}`. |
+| `net.wifi_state` (10, 1) | both | any | `{connected, ssid, bssid, band, security, metered, internet, hotspot, ipv4, canShare, canJoin, shareEnabled}`, null where unknown. On change and every 30 s. openpilot's `canJoin` is `auto` (share toggle on) or `none`. |
+| `net.key` (10, 2) | both | BLE only | `{pub, nonce}` (X25519 public key, 16-byte nonce, base64). One pair per BLE connection, never stored. openpilot answers NavPilot's request and sends its own once. |
+| `net.wifi_offer` (10, 3) | both | BLE only | Request `{"secret": sealed}`, response `{status: joined/declined/failed/needs_driver}`. openpilot answers within 60 s (nmcli runs off the BLE thread). |
+| `net.wifi_result` (10, 4) | both | BLE only | `{ssid, status}`, the later outcome of an offer the peer answered `needs_driver`. |
+| `net.wifi_ask` (10, 5) | both | any | `{reason: auto/driver}`: openpilot offers its network once more over BLE. |
+| `net.lan_offer` (10, 6) | d2p | BLE only | `{"secret": sealed {ip, port 5601, videoPort 5602 or 0, certSha256, cameras, ttlMs 600000, token}}`. Resent every 5 min while BLE is up. |
 | `perception.camera_stream` (5, 7) | d2p | any | `{camera, active, reason: blinker/reverse/request, codec, width, height, fps}`. |
 | `perception.camera_request` (5, 8) | p2d | any | `{camera: side_left/side_right/rear, on}`, response `{ok, reason}`. Side cameras only while parked. |
 | `perception.scene` (5, 4) | d2p | any | Additive to NavPilot's `PerceptionSceneModel`: `actors` (x forward, y RIGHT), `pathCurvature`, lane probs, `leadDistanceM`, plus new `laneLines`, `roadEdges`, `path` (lists of [x, y-right]), `vEgo`, `steeringAngleDeg`, `sideUnknown`. 20 Hz on the LAN; 2 Hz without polylines on BLE. Each actor is a track: see below. |
 
 Rules:
-- Join only when this side has no Wi-Fi; never replace an active network; one join per share per BLE session; never
-  share our own hotspot. A share goes out once per BLE session, only when the phone reports it is not connected.
+- Join only when this side has no Wi-Fi; never replace an active network (also on a `driver` offer); one join per
+  offer per BLE connection; never share our own hotspot. Our offer goes out once per BLE connection, only when
+  NavPilot reports it is not connected and can join, or when it sends `wifi_ask`.
+- Sealing (`exopilot/system/plp/net_seal.py`, pyca `cryptography`): key = HKDF-SHA256(X25519 shared secret,
+  salt = device nonce || NavPilot nonce, info `plp-net-seal-v1`); ChaCha20-Poly1305 with AAD
+  `plp-net-seal-v1|<message>|<sender role d or p>`. On TCP, `net.key` / `wifi_offer` / `wifi_result` requests are
+  answered `unsupported`.
 - Secrets: never logged, never in Params or our files. openpilot passes the password to nmcli on stdin and
-  NetworkManager keeps it in its own root-only store. Enterprise (802.1X) networks are not shared.
-- LAN PLP: TCP 5601 on the Wi-Fi address only (never 0.0.0.0), same framing as the retired cable transport, header CRC,
-  hello `link: tcp`, `payload_crc: false`. The phone sends the 16-byte token first; anything else is dropped before a
-  PLP byte is parsed. The token is new for every BLE session and lives 10 minutes after BLE drops.
-- Video: TCP 5602, same token first, then frames: 16-byte header `EOPV`, camera u8 (0 side_left, 1 side_right,
+  NetworkManager keeps it in its own root-only store. Enterprise (802.1X) networks are not shared. A `metered` offer
+  is saved with `connection.metered yes`, so nothing uploads or updates over a phone or box hotspot.
+- LAN PLP: TLS 1.2+ on 5601 on the Wi-Fi address only (never 0.0.0.0), self-signed ECDSA P-256 certificate made once
+  by bluetoothd (`exopilot/system/plp/lan_tls.py`, `/persist/plp_lan`, written with fsync and rename); NavPilot pins
+  its SHA-256 from `lan_offer`. Inside TLS the same framing as the retired cable transport, header CRC, hello
+  `link: tcp`, `payload_crc: false`. The phone sends the 16-byte raw token first; anything else is dropped before a
+  PLP byte is parsed. The token is new for every BLE connection and lives 10 minutes after BLE drops. No certificate,
+  no port: plain TCP is never served.
+- Video: TLS 5602 with the same certificate (camstreamd loads the pair bluetoothd made and serves only when its hash
+  matches the advertised one), same token first, then frames: 16-byte header `EOPV`, camera u8 (0 side_left, 1 side_right,
   2 rear), flags u8 (bit 0 keyframe), u16 0, pts_ms u32, length u32, then the payload. MJPEG now (640x360, 15 fps);
   H.264 from the RK3588 hardware encoder is next and needs a board test. Target under 200 ms glass to glass; a frame
   the socket cannot take is dropped, never queued.

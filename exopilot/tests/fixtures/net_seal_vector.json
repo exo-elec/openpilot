@@ -1,0 +1,45 @@
+{
+ "note": "net-seal-v1 vector; d = openpilot, p = NavPilot. Made by tool/make_net_seal_vector.py with pyca cryptography.",
+ "devicePrivate": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+ "navpilotPrivate": "ZWZnaGlqa2xtbm9wcXJzdHV2d3h5ent8fX5/gIGCg4Q=",
+ "devicePub": "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=",
+ "navpilotPub": "VxR2nRFr92Q2rnS8eT0sMK0ZA8WaxSc4BcfiaYtBDDY=",
+ "deviceNonce": "0NHS09TV1tfY2drb3N3e3w==",
+ "navpilotNonce": "oKGio6SlpqeoqaqrrK2urw==",
+ "key": "iHQ3wnU3b6Ask22+pK6pre9JPmbFnazsBuWA/I24Tu8=",
+ "sealed": [
+  {
+   "message": "wifi_offer",
+   "role": "d",
+   "plain": {
+    "psk": "ExoPilot 5G pass ไทย"
+   },
+   "box": {
+    "n": "AAAAAAAAAAAAAAAA",
+    "c": "6fc8A/SJEMhP/YcWBUhxQxUQ6n0pDGsZ86Qxw2F9mQ4aJX7AnVZV2jPqYDrp+7oKT64TEw=="
+   }
+  },
+  {
+   "message": "wifi_offer",
+   "role": "p",
+   "plain": {
+    "psk": "box-hotspot-123"
+   },
+   "box": {
+    "n": "AAECAwQFBgcICQoL",
+    "c": "scbVq6ZuiPpnPGvI1S2pjjSNNtc73r9gNwNpJvsdQXyqznW7jjKsiYY="
+   }
+  },
+  {
+   "message": "lan_offer",
+   "role": "d",
+   "plain": {
+    "token": "t0k3n"
+   },
+   "box": {
+    "n": "BwcHBwcHBwcHBwcH",
+    "c": "pXdprUl4QMfcP1KEq77k5hSPwHAPJ4Cu+fcApjAYAV6W"
+   }
+  }
+ ]
+}

@@ -175,6 +175,11 @@ class RockchipHardware(HardwareBase):
     def get_network_strength(self, network_type):
         return 0
 
+    def get_network_metered(self, network_type=None) -> bool:
+        """True on our own modem, on a phone or T-Box hotspot, and when unknown (system/hardware/uplink.py)."""
+        from openpilot.system.hardware.uplink import current
+        return current()[1]
+
     def get_networks(self):
         return []
 

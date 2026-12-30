@@ -1,16 +1,20 @@
-"""PLP over the Wi-Fi LAN: a TCP server on the device's Wi-Fi address for NavPilot (owner request 2026-12-30).
+"""PLP over the Wi-Fi LAN: a TLS server on the device's Wi-Fi address for NavPilot (owner request 2026-12-30).
 
-Built from the retired cable transport (same framing, header CRC, one phone at a time). The LAN is not a
-trusted wire, so each connection must start with the 16-byte token that bluetoothd sent to the bonded phone
-over BLE (`system.lan_offer`); anything else is dropped before a PLP byte is parsed. Bound to the Wi-Fi
-address only, never 0.0.0.0. BLE stays up as the fallback and is the only path for Wi-Fi credentials.
+Built from the retired cable transport (same framing, header CRC, one phone at a time). The LAN may be a hotspot
+others join, so it is wrapped in TLS with the device's pinned certificate (`lan_tls.py`), and inside TLS each
+connection must start with the 16-byte token that bluetoothd sent sealed to the bonded phone over BLE
+(`net.lan_offer`); anything else is dropped before a PLP byte is parsed. Bound to the Wi-Fi address only, never
+0.0.0.0. BLE stays up as the fallback and is the only path for Wi-Fi credentials (NavPilot contract,
+WIFI_SHARE_AND_LAN_LINK.md sections 3 and 5).
 """
 from __future__ import annotations
 
 import hmac
 import logging
 import socket
+import ssl
 import threading
+import time
 from collections.abc import Callable
 
 from exopilot.system.plp.hello import Hello
@@ -21,12 +25,16 @@ logger = logging.getLogger('plp.lan')
 
 RECV_BYTES = 65536
 TOKEN_TIMEOUT_S = 3.0
+POLL_S = 0.02            # TLS reads and writes share one lock; a read waits at most this long for data
+SEND_TIMEOUT_S = 2.0
 
 
 def _hard_close(sock: socket.socket | None) -> None:
   if sock is None:
     return
-  for action in (lambda: sock.shutdown(socket.SHUT_RDWR), sock.close):
+  # The base-class shutdown first: SSLSocket.shutdown/close drop the SSL object before the fd, and a send from
+  # another thread in that gap would go out in clear. After this a send fails (EPIPE) instead.
+  for action in (lambda: socket.socket.shutdown(sock, socket.SHUT_RDWR), sock.close):
     try:
       action()
     except OSError:
@@ -49,14 +57,23 @@ def token_ok(got: bytes, expected: bytes | None) -> bool:
   return expected is not None and len(got) == TOKEN_BYTES and hmac.compare_digest(got, expected)
 
 
+def _with_timeout(sock: socket.socket, timeout: float) -> socket.socket:
+  sock.settimeout(timeout)
+  return sock
+
+
 class LanPLP:
-  """`setup(session)` registers handlers on each new connection; `token()` returns the current token or None."""
+  """`setup(session)` registers handlers on each new connection; `token()` returns the current token or None.
+
+  `tls()` returns the server context; with None nothing is accepted (a plain-TCP PLP is never served).
+  """
 
   def __init__(self, hello: Hello, setup: Callable[[PlpSession], None], token: Callable[[], bytes | None],
-               port: int = LAN_PORT) -> None:
+               port: int = LAN_PORT, tls: Callable[[], ssl.SSLContext | None] | None = None) -> None:
     self.hello = hello
     self.setup = setup
     self.token = token
+    self.tls = tls or (lambda: None)
     self.port = port
     self.bind_addr = ''
     self.session: PlpSession | None = None
@@ -116,34 +133,56 @@ class LanPLP:
         return
       threading.Thread(target=self._handle, args=(conn,), daemon=True, name='plp_lan_conn').start()
 
-  def _handle(self, conn: socket.socket) -> None:
+  def _handle(self, raw_conn: socket.socket) -> None:
+    ctx = self.tls()
+    if ctx is None:
+      _hard_close(raw_conn)
+      return
+    conn = None
     try:
+      conn = ctx.wrap_socket(_with_timeout(raw_conn, TOKEN_TIMEOUT_S), server_side=True)
       got = read_token(conn)
-    except OSError:
-      got = b''
+    except (OSError, ValueError):
+      _hard_close(conn if conn is not None else raw_conn)
+      return
     if not token_ok(got, self.token()):
       _hard_close(conn)
       return
     _hard_close(self._client)                 # a new phone connection replaces the old one
     self._client = conn
+    io_lock = threading.Lock()                # one SSL object: never read and write it at the same time
 
-    def send(raw: bytes) -> None:
-      with self._send_lock:
+    def send(data: bytes) -> None:
+      with self._send_lock, io_lock:
         try:
-          conn.sendall(raw)
+          conn.settimeout(SEND_TIMEOUT_S)
+          conn.sendall(data)
         except OSError:
           _hard_close(conn)
+        finally:
+          try:
+            conn.settimeout(POLL_S)
+          except OSError:
+            pass
 
     session = PlpSession(self.hello, send, role='device')
     self.setup(session)
     self.session = session
+    conn.settimeout(POLL_S)
     try:
       while self._running:
-        data = conn.recv(RECV_BYTES)
+        with io_lock:
+          try:
+            data = conn.recv(RECV_BYTES)
+          except (TimeoutError, ssl.SSLWantReadError):
+            data = None
+        if data is None:
+          time.sleep(0.001)                   # let a waiting sender take the lock
+          continue
         if not data:
           break
         session.feed(data)
-    except OSError:
+    except (OSError, ValueError):
       pass
     finally:
       _hard_close(conn)

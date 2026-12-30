@@ -10,7 +10,8 @@
   "auth": 6,
   "voice": 7,
   "locate": 8,
-  "system": 9
+  "system": 9,
+  "net": 10
  },
  "v4_special": {
   "ack": 48,
@@ -690,8 +691,8 @@
    "name": "wifi_status",
    "dir": "both",
    "v4": [],
-   "status": "active",
-   "note": "this side's Wi-Fi state: connected, ssid, band; sent on hello and on change, never carries a secret"
+   "status": "retired",
+   "note": "retired 2026-12-30: replaced by the net service (10); NavPilot WIFI_SHARE_AND_LAN_LINK.md section 8"
   },
   {
    "service": "system",
@@ -699,8 +700,8 @@
    "name": "wifi_share",
    "dir": "both",
    "v4": [],
-   "status": "active",
-   "note": "request: Wi-Fi credentials for the peer to join; BLE only (bonded, encrypted); the receiver joins only when it has no Wi-Fi; never logged"
+   "status": "retired",
+   "note": "retired 2026-12-30: replaced by the net service (10); NavPilot WIFI_SHARE_AND_LAN_LINK.md section 8"
   },
   {
    "service": "system",
@@ -708,8 +709,8 @@
    "name": "lan_offer",
    "dir": "d2p",
    "v4": [],
-   "status": "active",
-   "note": "BLE only: the device's LAN address, PLP TCP port, video port and a one-session token the phone sends first on each TCP connection"
+   "status": "retired",
+   "note": "retired 2026-12-30: replaced by the net service (10); NavPilot WIFI_SHARE_AND_LAN_LINK.md section 8"
   },
   {
    "service": "system",
@@ -728,6 +729,60 @@
    "v4": [],
    "status": "active",
    "note": "LAN only: one 32 KB base64 chunk of a recorded drive, by name and offset"
+  },
+  {
+   "service": "net",
+   "id": 1,
+   "name": "wifi_state",
+   "dir": "both",
+   "v4": [],
+   "status": "active",
+   "note": "Wi-Fi state of the sender: SSID, band, metered, internet, can share or join (WIFI_SHARE_AND_LAN_LINK.md)"
+  },
+  {
+   "service": "net",
+   "id": 2,
+   "name": "key",
+   "dir": "both",
+   "v4": [],
+   "status": "active",
+   "note": "per-connection X25519 key and nonce for sealing net secrets; BLE only (WIFI_SHARE_AND_LAN_LINK.md)"
+  },
+  {
+   "service": "net",
+   "id": 3,
+   "name": "wifi_offer",
+   "dir": "both",
+   "v4": [],
+   "status": "active",
+   "note": "offer a Wi-Fi network with its sealed password; BLE only (WIFI_SHARE_AND_LAN_LINK.md)"
+  },
+  {
+   "service": "net",
+   "id": 4,
+   "name": "wifi_result",
+   "dir": "both",
+   "v4": [],
+   "status": "active",
+   "note": "answer to wifi_offer: joined, declined, failed or needs_driver (WIFI_SHARE_AND_LAN_LINK.md)"
+  },
+  {
+   "service": "net",
+   "id": 5,
+   "name": "wifi_ask",
+   "dir": "both",
+   "v4": [],
+   "status": "active",
+   "note": "ask the peer to offer its network now (WIFI_SHARE_AND_LAN_LINK.md)"
+  },
+  {
+   "service": "net",
+   "id": 6,
+   "name": "lan_offer",
+   "dir": "d2p",
+   "v4": [],
+   "status": "active",
+   "note": "LAN endpoint: IPv4, TLS ports, pinned cert hash, cameras, sealed token; BLE only (WIFI_SHARE_AND_LAN_LINK.md)"
   },
   {
    "service": "device",
