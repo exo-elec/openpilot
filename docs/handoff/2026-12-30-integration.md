@@ -10,15 +10,19 @@ Read-only review. Report: `docs/integration/INTEGRATION_CHECK_2026-12-30.md` (wr
   the gateway ignores, B5 stock LKA/ELK frames dropped in OVERRIDE while openpilot is not steering.
 
 ## Verify
-Docs only. `scripts/verify.sh` steps 1-3 (merge markers, ruff on changed Python: none, lineage) run;
-step 4 needs a built tree (`scons`), not built in this cloud session.
+Docs only. `scripts/verify.sh` steps 1-3 (merge markers, ruff on changed Python: none, lineage 56/56) pass;
+step 4 needs a built tree (`scons`), not built in this cloud session. Test runs: report section 5.
 
 ## Claimed files
 `docs/integration/INTEGRATION_CHECK_2026-12-30.md`, this handoff, one row in `docs/tasks/WORKING.md`.
 
+- Message contracts (report section 3), UX walk-through (section 4), cloud runs (section 5),
+  road-test card (section 6), plan items for Tee (section 7).
+
 ## Left
-Message contracts (PLP registry openpilot vs NavPilot, LAN link, CornerPilot BLE, MetaDrive),
-UX walk-through car on to car off, cloud test runs, road-test card.
+- Re-run the PLP registry diff after the openpilot LAN thread lands service 10 (C1).
+- Build openpilot (`scons`) and re-run MetaDrive MD-1..MD-5 + CornerPilot 3D on today's EOP10.
+- NavPilot `flutter test` needs a Flutter toolchain (not in this container).
 
 ## Decisions for Tee
 B1, B4, B5 change what moves the car: plan items, need Tee's OK before anyone codes them.
