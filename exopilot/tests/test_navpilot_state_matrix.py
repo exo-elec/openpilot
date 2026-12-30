@@ -25,8 +25,8 @@ HOME = WifiState(connected=True, ssid='Home', ip='127.0.0.1', security='wpa2', i
 
 
 class Wifi:
-  def __init__(self, state=WifiState()):
-    self._state, self.joined = state, []
+  def __init__(self, state=None):
+    self._state, self.joined = state or WifiState(), []
 
   def state(self):
     return self._state
@@ -242,8 +242,8 @@ def test_adaptd_without_navpilot_uses_the_default_profile(monkeypatch):
 # ---- M-uplink: the T-Box SIM hotspot as openpilot's internet, no modem needed ----------------------------
 def test_uplink_prefers_the_lowest_metric_and_treats_hotspots_and_cellular_as_metered():
   from openpilot.system.hardware.uplink import default_route_iface, metered_from
-  routes = ('default via 192.168.43.1 dev wlan0 proto dhcp metric 600\n'
-            'default via 10.64.0.1 dev wwan0 proto static metric 700\n')
+  routes = '\n'.join(('default via 192.168.43.1 dev wlan0 proto dhcp metric 600',
+                      'default via 10.64.0.1 dev wwan0 proto static metric 700'))
   assert default_route_iface(routes) == 'wlan0'                 # T-Box Wi-Fi wins over our own modem
   assert default_route_iface('default via 10.64.0.1 dev wwan0 metric 700\n') == 'wwan0'
   assert default_route_iface('') == ''                          # no uplink at all (no modem, no Wi-Fi)
