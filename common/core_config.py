@@ -66,6 +66,7 @@ DAEMON_CORE_TYPE = {
     "monod": CORE_BIG,          # Mono detection (RKNN NPU)
     "sided": CORE_BIG,          # Side camera perception
     "reard": CORE_BIG,          # Rear camera perception
+    "camstreamd": CORE_LITTLE,  # NavPilot camera view over Wi-Fi (low priority, drops frames)
     "segd": CORE_LITTLE,        # Card segmentation, all cameras (resize + IPC only)
     "pointcloudd": CORE_BIG,    # Point cloud recording
 

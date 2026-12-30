@@ -39,8 +39,9 @@ SERVICES = (('core', 1, 1), ('locate', 1, 1))
 _Base = dbus.service.Object if DBUS_AVAILABLE else object
 
 
-def device_hello(companion: CompanionHandlers | None = None) -> Hello:
+def device_hello(companion: CompanionHandlers | None = None, extra_services: tuple = ()) -> Hello:
     services = SERVICES + (companion.advertised_services() if companion is not None else ())
+    services += tuple(s for s in extra_services if s[0] not in {x[0] for x in services})
     return Hello(max_payload=512, max_message=1 << 20, services=services, link='ble')
 
 
@@ -157,9 +158,10 @@ class _Application(_Base):  # type: ignore[misc]
 class PlpGATT:
     """The PLP BLE transport: owns the D-Bus application and one PlpSession per subscribed phone."""
 
-    def __init__(self, sink: LocateSink | None = None, companion: CompanionHandlers | None = None):
+    def __init__(self, sink: LocateSink | None = None, companion: CompanionHandlers | None = None, link_share=None):
         self.sink = sink or LocateSink()
         self.companion = companion
+        self.link_share = link_share    # Wi-Fi share / LAN offer / camera requests (exopilot.system.plp.link_share)
         self._bus = None
         self._app = None
         self._tx: _TX | None = None
@@ -223,10 +225,13 @@ class PlpGATT:
         self._drop_session()
         assert self._tx is not None
         stream = BleStream(self._tx.notify_chunk, on_dead=self._drop_session)
-        session = PlpSession(device_hello(self.companion), stream.send, role='device')
+        extra = self.link_share.advertised_services(bool(self.link_share.available_cameras)) if self.link_share is not None else ()
+        session = PlpSession(device_hello(self.companion, extra), stream.send, role='device')
         self.sink.attach(session)
         if self.companion is not None:
             self.companion.attach(session)
+        if self.link_share is not None:
+            self.link_share.attach(session, 'ble')
         stream.start()
         self._stream, self.session = stream, session
         logger.info('PLP BLE: phone subscribed')
