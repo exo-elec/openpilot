@@ -216,6 +216,9 @@ Rules:
   2 rear), flags u8 (bit 0 keyframe), u16 0, pts_ms u32, length u32, then the payload. MJPEG now (640x360, 15 fps);
   H.264 from the RK3588 hardware encoder is next and needs a board test. Target under 200 ms glass to glass; a frame
   the socket cannot take is dropped, never queued.
+- Camera ids on the wire: 0 side_left, 1 side_right, 2 rear, 3 road, 4 wide_road. `camera_request` also takes
+  `surround` (parked only): every available camera in turn, one per frame, for NavPilot's 360 view
+  (`docs/research/SURROUND_VIEW_2026-12-30.md`; next: `perception.camera_geometry`).
 - Triggers: blinker left or right shows that side; reverse shows the rear and wins over a blinker; the view stays
   2 s after the trigger ends; a manual request ends after 2 minutes.
 - Isolation: the video runs in `camstreamd` (nice 19, little cores) from frames `uvcd` already publishes; the LAN and
