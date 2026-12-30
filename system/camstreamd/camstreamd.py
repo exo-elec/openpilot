@@ -10,7 +10,10 @@ cannot take right away is dropped. It never publishes anything openpilot drives 
 
 Wire (TCP, VIDEO_PORT, bound to the Wi-Fi address): the phone sends the 16-byte LAN token first, then
 reads frames, each a 16-byte header `EOPV`, camera u8, flags u8 (bit 0 keyframe), u16 0, pts_ms u32,
-length u32, then the payload. Codec: MJPEG on this branch (every frame is a keyframe). H.264 from the
+length u32, then the payload.
+Camera ids: 0 side_left, 1 side_right, 2 rear, 3 road, 4 wide_road.
+A `surround` request (parked) sends every available camera in turn, one per frame, for NavPilot's 360 view.
+Codec: MJPEG on this branch (every frame is a keyframe). H.264 from the
 RK3588 hardware encoder is the next step and needs a board test.
 
 Link files (written by bluetoothd, directory LINK_DIR, 0700, files 0600):
@@ -28,7 +31,7 @@ import struct
 import time
 
 from exopilot.system.plp.lan import read_token, token_ok
-from exopilot.system.plp.link_share import CAMERAS, VIDEO_PORT
+from exopilot.system.plp.link_share import CAMERAS, SURROUND, VIDEO_PORT
 
 LINK_DIR = os.environ.get('EOP_LINK_DIR', '/dev/shm/eop_link')
 MAGIC = b'EOPV'
@@ -51,6 +54,11 @@ def unpack_header(raw: bytes) -> tuple[str, bool, int, int]:
   return CAMERAS[cam], bool(flags & 1), pts, length
 
 
+def surround_order(available: tuple[str, ...], tick: int) -> str:
+  """Surround view: one camera per frame, in turn, so total bandwidth stays that of one stream."""
+  return available[tick % len(available)]
+
+
 class Trigger:
   """Which camera to show, from blinkers, gear and a manual request. Pure, so it is tested on the host."""
 
@@ -68,6 +76,8 @@ class Trigger:
       want, reason = 'side_left', 'blinker'
     elif right and not left and 'side_right' in self.available:
       want, reason = 'side_right', 'blinker'
+    elif request is not None and request[1] and now - request[2] < REQUEST_TTL_S and request[0] == SURROUND and self.available:
+      want, reason = SURROUND, 'request'
     elif request is not None and request[1] and now - request[2] < REQUEST_TTL_S and request[0] in self.available:
       want, reason = request[0], 'request'
     if want is not None:
@@ -116,6 +126,7 @@ class CamStreamD:
       available += ['side_left', 'side_right']
     if params.get_bool('RearCameraEnabled') and getattr(HARDWARE, 'has_rear_camera', lambda: False)():
       available.append('rear')
+    available += ['road', 'wide_road']     # v4l2d on every ExoPilot board
     self.trigger = Trigger(tuple(available))
     self.listener: socket.socket | None = None
     self.bound = ''
@@ -164,20 +175,30 @@ class CamStreamD:
     self.client = conn
 
   def _frame(self, camera: str):
+    """BGR frame: uvcd serves BGR (side, rear); v4l2d serves NV12 (road, wide)."""
+    import cv2
     import numpy as np
     from msgq.visionipc import VisionIpcClient, VisionStreamType
-    streams = {'side_left': VisionStreamType.VISION_STREAM_SIDE_LEFT, 'side_right': VisionStreamType.VISION_STREAM_SIDE_RIGHT,
-               'rear': VisionStreamType.VISION_STREAM_REAR}
+    streams = {'side_left': ('uvcd', VisionStreamType.VISION_STREAM_SIDE_LEFT),
+               'side_right': ('uvcd', VisionStreamType.VISION_STREAM_SIDE_RIGHT),
+               'rear': ('uvcd', VisionStreamType.VISION_STREAM_REAR),
+               'road': ('v4l2d', VisionStreamType.VISION_STREAM_ROAD),
+               'wide_road': ('v4l2d', VisionStreamType.VISION_STREAM_WIDE_ROAD)}
     c = self.vipc.get(camera)
     if c is None:
-      c = VisionIpcClient('uvcd', streams[camera], False)
+      server, stream = streams[camera]
+      c = VisionIpcClient(server, stream, False)
       if not c.connect(False):
         return None
       self.vipc[camera] = c
     buf = c.recv(timeout_ms=20)
     if buf is None:
       return None
-    return np.frombuffer(buf.data, dtype=np.uint8).reshape((c.height, c.width, 3))
+    if streams[camera][0] == 'uvcd':
+      return np.frombuffer(buf.data, dtype=np.uint8).reshape((c.height, c.width, 3))
+    h, w, stride = c.height, c.width, getattr(buf, 'stride', c.width)
+    yuv = np.frombuffer(buf.data, dtype=np.uint8)[:stride * h * 3 // 2].reshape((h * 3 // 2, stride))[:, :w]
+    return cv2.cvtColor(np.ascontiguousarray(yuv), cv2.COLOR_YUV2BGR_NV12)
 
   def run(self) -> None:
     import cv2
@@ -186,6 +207,7 @@ class CamStreamD:
     period, last_state, last_files = 1.0 / FPS, None, 0.0
     token: bytes | None = None
     request = None
+    tick = 0
     while True:
       t0 = time.monotonic()
       sm.update(0)
@@ -198,7 +220,7 @@ class CamStreamD:
           token = None
         self._listen(str(lan.get('ip', '')))
         r = read_json('camera_request.json')
-        request = (r['camera'], bool(r['on']), float(r['t'])) if r and r.get('camera') in CAMERAS and 't' in r else None
+        request = (r['camera'], bool(r['on']), float(r['t'])) if r and r.get('camera') in (*CAMERAS, SURROUND) and 't' in r else None
       self._accept(token)
       cs = sm['carState']
       camera, reason = self.trigger.update(t0, bool(cs.leftBlinker), bool(cs.rightBlinker),
@@ -208,6 +230,9 @@ class CamStreamD:
       if state != last_state:
         write_json('camera_stream.json', state)
         last_state = state
+      tick += 1
+      if camera == SURROUND:
+        camera = surround_order(self.trigger.available, tick)
       if camera is not None and self.client is not None:
         img = self._frame(camera)
         if img is not None:
