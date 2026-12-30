@@ -10,15 +10,18 @@ import threading
 import time
 from collections.abc import Callable
 
+from exopilot.system.plp import lan_tls
 from exopilot.system.plp.hello import Hello
 from exopilot.system.plp.lan import LanPLP
-from exopilot.system.plp.link_share import LinkShare, WifiState, new_token
+from exopilot.system.plp.link_share import LAN_TTL_MS, LinkShare, WifiState, new_token
 
 logger = logging.getLogger('bluetoothd.link')
 
 PERIOD_S = 2.0
 COLOUR_PERIOD_S = 0.5     # at most 2 colour looks a second, each on one road frame
 TOKEN_GRACE_S = 600.0     # a LAN token outlives its BLE session this long, then a reconnect needs BLE again
+STATE_RESEND_S = 30.0     # net.wifi_state on change and every 30 s (contract section 4)
+OFFER_RESEND_S = LAN_TTL_MS / 1000.0 / 2   # a fresh lan_offer well before the last one's ttlMs runs out
 
 
 def crop_box(frame, box):
@@ -33,7 +36,8 @@ def crop_box(frame, box):
 class LinkRunner:
   def __init__(self, share: LinkShare, ble_session: Callable[[], object | None], lan_setup: Callable[[object], None],
                lan_hello: Hello, write_link_file: Callable[[str, dict], None] | None = None,
-               read_link_file: Callable[[str], dict | None] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+               read_link_file: Callable[[str], dict | None] | None = None, clock: Callable[[], float] = time.monotonic,
+               cert_dir: str = lan_tls.CERT_DIR) -> None:
     self.share = share
     self._ble_session = ble_session
     self._write = write_link_file
@@ -42,10 +46,15 @@ class LinkRunner:
     self._token: bytes | None = None
     self._token_session = None
     self._token_until = 0.0
-    self.lan = LanPLP(lan_hello, lambda s: (share.attach(s, 'tcp'), lan_setup(s)), self.token)
+    self.cert_dir = cert_dir
+    self._tls = None              # (SSLContext, certSha256) once the stored pair loads
+    self.lan = LanPLP(lan_hello, lambda s: (share.attach(s, 'tcp'), lan_setup(s)), self.token,
+                      tls=lambda: self._tls[0] if self._tls else None)
     self._last_ble = None
     self._last_state: WifiState | None = None
+    self._last_state_t = -1e9
     self._last_offer: tuple | None = None
+    self._last_offer_t = -1e9
     self._last_cam: dict | None = None
     self._running = False
     self._thread: threading.Thread | None = None
@@ -68,37 +77,44 @@ class LinkRunner:
 
   def step(self) -> None:
     self._refresh_flags()
+    now = self.clock()
     ble = self._ble_session()
     if ble is not self._last_ble:
-      self._last_ble = ble
-      self.share.reset_peer()
+      self._last_ble = ble          # LinkShare.attach already started a fresh key and offer state for it
       self._last_state = None
       self._last_offer = None
       if ble is not None:
         self._token, self._token_session = new_token(), ble
       elif self._token_session is not None:
-        self._token_session, self._token_until = None, self.clock() + TOKEN_GRACE_S
+        self._token_session, self._token_until = None, now + TOKEN_GRACE_S
+    self.share.ensure_key(ble)
 
     try:
       state = self.share.backend.state()
     except OSError:
       state = WifiState()
-    if state != self._last_state:
-      self._last_state = state
+    if state != self._last_state or now - self._last_state_t >= STATE_RESEND_S:
+      self._last_state, self._last_state_t = state, now
       for s in (ble, self.lan.session):
         self.share.send_wifi_status(s, state)
     self.share.maybe_offer_share(ble, state)
 
     lan_on = self.flags.get('NavPilotLanLink', True)
-    self.lan.serve_on(state.ip if lan_on and state.connected and not state.is_hotspot else '')
+    if lan_on and self._tls is None:
+      self._tls = lan_tls.ensure_cert(self.cert_dir)       # made once, kept on the device; None if the disk refuses
+    serve = lan_on and state.connected and not state.is_hotspot and self._tls is not None
+    self.lan.serve_on(state.ip if serve else '')
     token = self.token()
+    cert_sha = self._tls[1] if self._tls else ''
     if self._write is not None:
-      self._write('lan.json', {'ip': self.lan.bind_addr, 'token': token.hex() if token else '',
-                               'camera': self.flags.get('NavPilotCameraView', True)})
-    offer = (id(ble), self.lan.bind_addr, token)
-    if ble is not None and token is not None and self.lan.bind_addr and offer != self._last_offer:
-      if self.share.send_lan_offer(ble, self.lan.bind_addr, token, video=bool(self.share.available_cameras)):
-        self._last_offer = offer
+      self._write('lan.json', {'ip': self.lan.bind_addr, 'token': token.hex() if token else '', 'certSha256': cert_sha,
+                               'certDir': self.cert_dir, 'camera': self.flags.get('NavPilotCameraView', True)})
+    video = bool(self.share.available_cameras) and self.flags.get('NavPilotCameraView', True)
+    offer = (id(ble), self.lan.bind_addr, token, cert_sha, video, id(self.share.seal))   # a new seal gets a new offer
+    if ble is not None and token is not None and self.lan.bind_addr and \
+       (offer != self._last_offer or now - self._last_offer_t >= OFFER_RESEND_S):
+      if self.share.send_lan_offer(ble, self.lan.bind_addr, token, video=video, cert_sha256=cert_sha):
+        self._last_offer, self._last_offer_t = offer, now
 
     if self._read is not None and self.share.available_cameras:
       cam = self._read('camera_stream.json')
