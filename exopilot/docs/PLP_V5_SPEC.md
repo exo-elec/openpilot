@@ -202,7 +202,7 @@ Messages (registry.json):
 | `system.lan_offer` (9, 6) | d2p | BLE only | `{ip, port: 5601, videoPort: 5602 or 0, token: 32 hex}`. |
 | `perception.camera_stream` (5, 7) | d2p | any | `{camera, active, reason: blinker/reverse/request, codec, width, height, fps}`. |
 | `perception.camera_request` (5, 8) | p2d | any | `{camera: side_left/side_right/rear, on}`, response `{ok, reason}`. Side cameras only while parked. |
-| `perception.scene` (5, 4) | d2p | any | Additive to NavPilot's `PerceptionSceneModel`: `actors` (x forward, y RIGHT), `pathCurvature`, lane probs, `leadDistanceM`, plus new `laneLines`, `roadEdges`, `path` (lists of [x, y-right]), `vEgo`, `steeringAngleDeg`. 20 Hz on the LAN; 2 Hz without polylines on BLE. |
+| `perception.scene` (5, 4) | d2p | any | Additive to NavPilot's `PerceptionSceneModel`: `actors` (x forward, y RIGHT), `pathCurvature`, lane probs, `leadDistanceM`, plus new `laneLines`, `roadEdges`, `path` (lists of [x, y-right]), `vEgo`, `steeringAngleDeg`, `sideUnknown`. 20 Hz on the LAN; 2 Hz without polylines on BLE. Each actor is a track: see below. |
 
 Rules:
 - Join only when this side has no Wi-Fi; never replace an active network; one join per share per BLE session; never
@@ -223,6 +223,17 @@ Rules:
   feed only the blinker and reverse popups.
 - Triggers: blinker left or right shows that side; reverse shows the rear and wins over a blinker; the view stays
   2 s after the trigger ends; a manual request ends after 2 minutes.
+- Tracks in `perception.scene` (owner, 2026-12-30: "cars beside us must be tracked and shown"): each actor is
+  `{id, kind, x, y, vRel, confidence 0..1, ageS, source: lead|radar, cameraConfirmed, isLead, class?, colour?}`.
+  One tracker takes the front leads (radarState) and the CornerPilot radar objects (radar4d), so a car keeps its id
+  while it moves from ahead to beside us or back. Positions come only from these. Side and rear camera detections
+  never place a car (their mounting angles are not known); one on the same side only sets `cameraConfirmed`. A track
+  with no update for 1 s is dropped. `sideUnknown` lists sides with no reporting CornerPilot radar; the phone draws them
+  as unknown, never as clear (the gridd rule).
+- Looks (owner, 2026-12-30: low-poly icons made closer to the real car): `class` (car, truck, bus, motorbike; COCO has
+  no SUV or pickup split) from monod's road-camera detections, and `colour` (white, silver, grey, black, red, orange,
+  yellow, green, blue, brown) from the road frame, both found while the car is in front and kept with the track id.
+  No image crops are sent (number plates and faces stay on the car).
 - Isolation: the video runs in `camstreamd` (nice 19, little cores) from frames `uvcd` already publishes; the LAN and
   scene loops run in bluetoothd threads. None of them publishes anything driving reads.
 

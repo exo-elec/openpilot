@@ -1,5 +1,10 @@
 # Real-image 360 / 3D view on NavPilot from ExoPilot cameras (2026-12-30)
 
+**Owner decisions, same day:** the reality view uses the **front cameras only** (road, wide, stereo pair), because
+the side camera mounting angles are not known; side and rear feed only the blinker and reverse popups. Cars
+beside us are still tracked and shown, placed by CornerPilot radar, as low-poly models with the class and colour
+the front camera saw (PLP_V5_SPEC section 13). The all-camera bowl below is kept as background only.
+
 Owner request: use the stereo and surround cameras ExoPilot already has to show a Tesla-style 3D view
 with real images on NavPilot. This note lists what the cameras can show, the pipeline, what is built
 and what needs the board.
@@ -47,8 +52,9 @@ Pre-rendered video from the RK3588 was ruled out: it needs the Mali GPU, which S
 critical path, and it fixes the viewing angle, which the phone view lets the driver turn.
 
 ## Built now (EOP10 and up, out of the control loop)
-- `camstreamd`: road and wide road added beside side and rear; a `surround` request (parked only) sends
-  every available camera in turn. Same token and frame header as the single-camera view.
+- `camstreamd`: road, wide and the stereo pair added beside side and rear; a `front` request sends the front
+  cameras in turn. Same token and frame header as the single-camera view.
+- Side tracks: `exopilot/system/plp/scene_tracks.py` (stable ids, radar positions, class and colour).
 - `perception.scene` already carries lanes, path and actors for the 3D overlay.
 
 ## Needs the board or the owner
