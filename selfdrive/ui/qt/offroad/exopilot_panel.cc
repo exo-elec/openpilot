@@ -466,6 +466,19 @@ void ExoPilotPanel::add_device_toggles() {
   addItem(settingsSection(tr("NavPilot")));
   add_param_toggle("NavBleEnabled", tr("NavPilot over Bluetooth"),
       tr("Send destinations and controls from NavPilot over Bluetooth."));
+  // NavPilot link features (owner 2026-12-30): each can be turned off on its own; driving never depends on them.
+  add_param_toggle("NavPilotWifiShare", tr("Share Wi-Fi with NavPilot"),
+      tr("Share the Wi-Fi login over Bluetooth, both ways, so both join the same network. Joins only when not on Wi-Fi."));
+  add_param_toggle("NavPilotLanLink", tr("NavPilot over Wi-Fi"),
+      tr("Bigger data over the shared Wi-Fi. Bluetooth stays as the fallback."));
+  add_param_toggle("NavPilotCameraView", tr("Camera View on NavPilot"),
+      tr("Side camera while a blinker is on, rear camera in reverse."));
+  add_param_toggle("NavPilotRealityView", tr("Reality View on NavPilot"),
+      tr("Lanes, path and the cars around us for NavPilot's 3D view."));
+  add_param_toggle("NavPilotTrafficLights", tr("Traffic Lights on NavPilot"),
+      tr("Show the traffic lights the road camera sees in the 3D view. Display only."));
+  add_param_toggle("NavPilotTripLog", tr("Trip Replay"),
+      tr("Keep a small record of each drive for replay on NavPilot. Stored on this device."));
   add_param_toggle("NavigationEnabled", tr("Navigation"),
       tr("Turn-by-turn with the route map beside the camera, routed on the device. "
          "Set a destination from NavPilot."));

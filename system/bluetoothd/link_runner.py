@@ -52,13 +52,22 @@ class LinkRunner:
     self._scene_thread: threading.Thread | None = None
     self._road_vipc = None
     self.send_scene: Callable[[object, dict], bool] | None = None   # set by bluetoothd (companion.send_perception_scene)
+    self.trip_dir: str | None = None                                  # set by bluetoothd to record trips
+    self.flags: dict[str, bool] = {}                                 # owner toggles, refreshed every step
 
   def token(self) -> bytes | None:
     if self._token is not None and self._token_session is None and self.clock() > self._token_until:
       self._token = None
     return self._token
 
+  def _refresh_flags(self) -> None:
+    from exopilot.system.plp.link_share import (FLAG_CAMERA_VIEW, FLAG_LAN_LINK, FLAG_REALITY_VIEW, FLAG_TRAFFIC, FLAG_TRIP_LOG,
+                                               FLAG_WIFI_SHARE)
+    self.flags = {k: bool(self.share.flag(k)) for k in (FLAG_WIFI_SHARE, FLAG_LAN_LINK, FLAG_CAMERA_VIEW, FLAG_REALITY_VIEW,
+                                                        FLAG_TRAFFIC, FLAG_TRIP_LOG)}
+
   def step(self) -> None:
+    self._refresh_flags()
     ble = self._ble_session()
     if ble is not self._last_ble:
       self._last_ble = ble
@@ -80,10 +89,12 @@ class LinkRunner:
         self.share.send_wifi_status(s, state)
     self.share.maybe_offer_share(ble, state)
 
-    self.lan.serve_on(state.ip if state.connected and not state.is_hotspot else '')
+    lan_on = self.flags.get('NavPilotLanLink', True)
+    self.lan.serve_on(state.ip if lan_on and state.connected and not state.is_hotspot else '')
     token = self.token()
     if self._write is not None:
-      self._write('lan.json', {'ip': self.lan.bind_addr, 'token': token.hex() if token else ''})
+      self._write('lan.json', {'ip': self.lan.bind_addr, 'token': token.hex() if token else '',
+                               'camera': self.flags.get('NavPilotCameraView', True)})
     offer = (id(ble), self.lan.bind_addr, token)
     if ble is not None and token is not None and self.lan.bind_addr and offer != self._last_offer:
       if self.share.send_lan_offer(ble, self.lan.bind_addr, token, video=bool(self.share.available_cameras)):
@@ -117,25 +128,42 @@ class LinkRunner:
     services = ['modelV2', 'radarState', 'carState', 'sideDetections', 'rearDetections', 'radar4d', 'monoDetections']
     sm = messaging.SubMaster(services, ignore_alive=services, ignore_valid=services)
     last_ble = 0.0
+    from exopilot.system.plp.link_share import FLAG_REALITY_VIEW, FLAG_TRAFFIC, FLAG_TRIP_LOG
+    from exopilot.system.plp.trip_log import TripLog
+    trips = TripLog(self.trip_dir) if self.trip_dir else None
     while self._running:
       t0 = self.clock()
       lan, ble = self.lan.session, self._ble_session()
-      if lan is None and ble is None:
+      view, traffic, log = self.flags.get(FLAG_REALITY_VIEW, True), self.flags.get(FLAG_TRAFFIC, True), self.flags.get(FLAG_TRIP_LOG, True)
+      if not view:
+        lan = ble = None
+      if lan is None and ble is None and not (log and trips is not None):
+        if trips is not None:
+          trips.close()
         time.sleep(0.5)
         continue
       sm.update(0)
       def fresh(name: str):
         return sm[name] if sm.recv_frame[name] > 0 and sm.alive[name] else None
       try:
+        cs = fresh('carState')
+        if cs is None:                 # offroad (or carState gone): nothing to show or record
+          if trips is not None:
+            trips.close()
+          time.sleep(0.2)
+          continue
+        scene = build_scene(model=fresh('modelV2'), radar_state=fresh('radarState'), side=fresh('sideDetections'),
+                            rear=fresh('rearDetections'), radar4d=fresh('radar4d'), car_state=cs,
+                            tracker=tracker, now=t0, mono=fresh('monoDetections'), traffic=traffic)
         if lan is not None:
-          self.send_scene(lan, build_scene(model=fresh('modelV2'), radar_state=fresh('radarState'), side=fresh('sideDetections'),
-                                           rear=fresh('rearDetections'), radar4d=fresh('radar4d'), car_state=fresh('carState'),
-                                           tracker=tracker, now=t0, mono=fresh('monoDetections')))
-        elif t0 - last_ble >= 0.5:
+          self.send_scene(lan, scene)
+        elif ble is not None and t0 - last_ble >= 0.5:
           last_ble = t0
-          self.send_scene(ble, build_scene(model=fresh('modelV2'), radar_state=fresh('radarState'), side=fresh('sideDetections'),
-                                           rear=fresh('rearDetections'), radar4d=fresh('radar4d'), car_state=fresh('carState'),
-                                           compact=True, tracker=tracker, now=t0, mono=fresh('monoDetections')))
+          compact = {k: v for k, v in scene.items() if k not in ('laneLines', 'roadEdges', 'path')}
+          compact['actors'] = compact.get('actors', [])[:8]
+          self.send_scene(ble, compact)
+        if log and trips is not None:
+          trips.add(scene)
         wanted = tracker.colour_wanted()
         if wanted and t0 - last_colour >= COLOUR_PERIOD_S:
           last_colour = t0
@@ -148,6 +176,8 @@ class LinkRunner:
       except Exception:
         logger.exception('scene frame failed')
       time.sleep(max(0.0, 0.05 - (self.clock() - t0)))
+    if trips is not None:
+      trips.close()
 
   def _road_frame(self):
     """Latest road frame as BGR, half size, for vehicle colours. None when v4l2d is not serving."""

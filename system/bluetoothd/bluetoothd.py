@@ -27,6 +27,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from exopilot.system.plp.hello import Hello
 from exopilot.system.plp.link_share import LinkShare
+from exopilot.system.plp.trip_log import LOG_DIR as TRIP_LOG_DIR
 from exopilot.system.plp.wifi_nm import NmWifi
 from openpilot.system.bluetoothd.link_runner import LinkRunner
 from openpilot.system.camstreamd.camstreamd import read_json, write_json
@@ -191,7 +192,8 @@ class BluetoothD:
         locate_sink = LocateSink(on_horizon=lambda h: publish_horizon_to_params(self.params, h))
         # Wi-Fi share with NavPilot, the LAN link and camera views (owner request 2026-12-30)
         self.link_share = LinkShare(NmWifi(), available_cameras=_available_cameras(self.params),
-                                    on_camera_request=_on_camera_request, is_parked=_is_parked)
+                                    on_camera_request=_on_camera_request, is_parked=_is_parked,
+                                    flag=self.params.get_bool, trip_dir=TRIP_LOG_DIR)
         self.plp_gatt = plp_gatt.PlpGATT(sink=locate_sink, companion=plp_companion, link_share=self.link_share)
 
         def _lan_setup(session) -> None:
@@ -204,6 +206,7 @@ class BluetoothD:
         self.link = LinkRunner(self.link_share, lambda: self.plp_gatt.session if self.plp_gatt.is_connected() else None,
                                _lan_setup, lan_hello, write_link_file=write_json, read_link_file=read_json)
         self.link.send_scene = plp_companion.send_perception_scene
+        self.link.trip_dir = TRIP_LOG_DIR
 
         # ONE shared session — ensures a single PubMaster per service in this process
         self._session = plp_session.PlpSession(params=self.params, ble_central=self.ble_central, plp_sink=self.plp_gatt)

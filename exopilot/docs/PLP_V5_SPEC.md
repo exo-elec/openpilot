@@ -234,6 +234,17 @@ Rules:
   no SUV or pickup split) from monod's road-camera detections, and `colour` (white, silver, grey, black, red, orange,
   yellow, green, blue, brown) from the road frame, both found while the car is in front and kept with the track id.
   No image crops are sent (number plates and faces stay on the car).
+- Traffic lights in `perception.scene` (`trafficLights: [{x, y, state: red/yellow/green/unknown, confidence}]`) come
+  from monod's road-camera detector, display only. Stop signs: `stopSigns` is defined but empty, because monod does not
+  detect COCO "stop sign" yet; adding it changes what gridd receives and needs review first.
+- Trip replay: `system.trip_list` (9, 7) and `system.trip_chunk` (9, 8), p2d requests, LAN only. Files are gzip
+  JSON lines (`exopilot/system/plp/trip_log.py`): a header, then `{t, scene}` at 5 Hz. Sync-flushed every 5 s, so a
+  power cut at car-off keeps all but the last seconds readable.
+- Toggles (Params, all on by default, in ExoPilot settings): `NavPilotWifiShare`, `NavPilotLanLink`,
+  `NavPilotCameraView`, `NavPilotRealityView`, `NavPilotTrafficLights`, `NavPilotTripLog`. Off means the feature
+  answers `turned_off` or stays silent; driving is the same either way.
+- Not built: parked guard mode (shelved, `docs/DECISIONS.md` 2026-12-30), the speed-limit display and the lane advice
+  display on openpilot's own screen (`docs/handoff`).
 - Isolation: the video runs in `camstreamd` (nice 19, little cores) from frames `uvcd` already publishes; the LAN and
   scene loops run in bluetoothd threads. None of them publishes anything driving reads.
 
