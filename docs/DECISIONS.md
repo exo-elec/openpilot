@@ -3,6 +3,11 @@
 Tee's answers, so no agent asks twice. Newest first. Add the date and Tee's words (translated to English).
 
 ## 2026-12-30
+- Reality view: "use only the front images, the side cameras' mounting angles are not known". Front cameras (road,
+  wide, stereo pair) only; side and rear feed only the blinker and reverse popups.
+- Cars beside us: "when there is a car beside us we must track and show it". Placed by CornerPilot radar, one id
+  from ahead to beside; side cameras only confirm. Drawn as low-poly icons with the class and colour the front camera
+  saw ("use the front image or low-poly icons"). EOP10 and up; NGP10 has no CornerPilot or NavPilot link.
 - Wi-Fi share and LAN link: "share the Wi-Fi login so both connect, and use it as an IP LAN channel"; first use: "side
   camera when turning, or the rear view camera" on NavPilot; also a Tesla-style 3D view. Built on EOP10 and up
   (`PLP_V5_SPEC.md` section 13); the plan for the other LAN uses is in `docs/research/LAN_LINK_2026-12-30.md`.
