@@ -200,6 +200,10 @@ Walked through in code: navpilot `master` (`src/lib/src`), openpilot `dev/01M` U
 
 ## 6. Road-test card
 
+**EOP10 through the Brown Panda is NOT ready for a road test** (B1 steering sign, B2/B3 socketd, B5).
+Only the bench steps 1-3 below apply to it, after B1 is fixed. Road-test NGP10 first.
+Fix plans waiting for Tee: `docs/integration/PLAN_BROWNPANDA_ATTO3_2026-12-30.md`.
+
 Car: BYD Atto 3. Order: bench first, then an empty car park, then a quiet road. Stop the test at the
 first unexpected steering movement; stock systems must keep working the whole time.
 
@@ -223,6 +227,8 @@ Car park / quiet road (NGP10 first, it has the fewest open items):
 Results go to `docs/DECISIONS.md` (owner answers) and the next handoff.
 
 ## 7. Plan items waiting for Tee (code that moves the car, no code written)
+
+Details and test steps: `docs/integration/PLAN_BROWNPANDA_ATTO3_2026-12-30.md`.
 
 1. B1: fix the steering sign on the Brown Panda path (one negation at one boundary), then the bench test.
 2. B4: openpilot longitudinal off on the Brown Panda Atto 3 until the gateway really sends `0x32E`.
